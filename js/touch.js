@@ -173,7 +173,7 @@
 
   // --- 屏幕区域：基岩版手感（短按=放/吃/挖一下，长按=挖或吃，拖动=转视角）---
   let lookStart = 0, lookMoved = 0, holdTimer = null, holdKind = 0; // 0=无 1=挖 2=用
-  const TAP_MS = 190, MOVE_TOL = 12;
+  const TAP_MS = 190, MOVE_TOL = 12, HOLD_TOL = 40;
   function itemDef(id) { try { return (typeof ITEMS !== 'undefined' && ITEMS[id]) || null; } catch (e) { return null; } }
   function startHold() {
     holdTimer = null;
@@ -234,7 +234,8 @@
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
     lookMoved += Math.abs(dx) + Math.abs(dy);
-    if (lookMoved > MOVE_TOL && !holdKind) { clearTimeout(holdTimer); holdTimer = null; }
+    // 长按挖掘的容错要松一点：边推摇杆边按住时手会抖，12px 就取消太高。
+    if (lookMoved > HOLD_TOL && !holdKind) { clearTimeout(holdTimer); holdTimer = null; }
     const g = G();
     if (!g || !g.player || g.state !== 'play' || !g.ui || g.ui.screen) return;
     const s = (g.settings.sens * 0.006 + 0.0006) * 1.6;
