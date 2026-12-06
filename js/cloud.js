@@ -18,7 +18,22 @@ const CLOUD = {
     try {
       const raw = localStorage.getItem('mcjs:cloud');
       if (raw) Object.assign(this.st, JSON.parse(raw));
+      this.lastUser = localStorage.getItem('mcjs:lastuser') || '';
     } catch (e) { /* 忽略 */ }
+  },
+
+  // 有 refresh token 就静默续期；只有真的过期（401/400）才清空，网络错误不清
+  async restore() {
+    if (!this.st.refresh) return false;
+    if (this.st.token && Date.now() - this.st.at < 45 * 60 * 1000) return true;
+    try { await this.refreshSession(); return true; } catch (e) { return false; }
+  },
+
+  // 续期/请求成功后刷新本地时间戳，让登录状态活得更久
+  touch() {
+    const now = Date.now();
+    if (now - (this._touched || 0) < 60000) return;
+    this._touched = now; this.st.at = now; this.persist();
   },
 
   persist() {
@@ -65,9 +80,18 @@ const CLOUD = {
 
   async refreshSession() {
     if (!this.st.refresh) throw new Error('登录已过期，请重新登录');
-    const d = await this.raw('/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST', body: { refresh_token: this.st.refresh },
-    });
+    let d;
+    try {
+      d = await this.raw('/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', body: { refresh_token: this.st.refresh },
+      });
+    } catch (e) {
+      if (e.status === 400 || e.status === 401 || e.status === 403) {
+        this.clear();
+        throw new Error('登录已过期，请重新登录');
+      }
+      throw e;
+    }
     this.applySession(d);
   },
 
@@ -83,11 +107,13 @@ const CLOUD = {
 
   async paged(path, opts) {
     opts = Object.assign({}, opts, { token: this.st.token });
-    try { return await this.raw(path, opts); }
+    try { const r = await this.raw(path, opts); this.touch(); return r; }
     catch (e) {
       if (e.status === 401 && this.st.refresh) {
         await this.refreshSession();
-        return this.raw(path, Object.assign({}, opts, { token: this.st.token }));
+        const r = await this.raw(path, Object.assign({}, opts, { token: this.st.token }));
+        this.touch();
+        return r;
       }
       throw e;
     }
@@ -113,6 +139,7 @@ const CLOUD = {
     });
     if (!d || !d.access_token) throw new Error('登录失败');
     this.applySession(d);
+    try { localStorage.setItem('mcjs:lastuser', name); this.lastUser = name; } catch (e) { /* 忽略 */ }
     return d;
   },
 
