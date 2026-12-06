@@ -1075,10 +1075,19 @@ class Game {
     const b = BLOCKS[id];
     if (!b) return;
     const key = b.key || '';
-    // 只连锁「木头」和「矿石」：木板 / 树叶 / 石头 / 泥土 / 甘蔗之类一律不连锁
+    // 只连锁「木头（连整棵树的树叶）」和「矿石」：木板 / 石头 / 泥土 / 甘蔗之类一律不连锁
     const isLog = /^(?:oak|birch|spruce|jungle|acacia|dark_oak|cherry|mangrove|crimson|warped)_(?:log|wood|stem|hyphae)$/.test(key);
+    const isLeaf = /_leaves$/.test(key);
     const isOre = /_ore$/.test(key);
-    if (!isLog && !isOre) return;
+    if (!isLog && !isLeaf && !isOre) return;
+    // 树类：同种树的原木和树叶算一家（橡木原木 → 橡木树叶也一起掉），不同树种互不牵连
+    const famOf = (k) => k.replace(/_(?:log|wood|stem|hyphae|leaves)$/, '');
+    const fam = (isLog || isLeaf) ? famOf(key) : '';
+    const allow = (cid) => {
+      if (isOre) return cid === id;
+      const k2 = (BLOCKS[cid] || {}).key || '';
+      return /_(?:log|wood|stem|hyphae|leaves)$/.test(k2) && famOf(k2) === fam;
+    };
     const w = this.world, max = Math.max(4, Math.min(128, this.settings.chainLimit || 64));
     const seen = new Set([x0 + ',' + y0 + ',' + z0]);
     const q = [[x0, y0, z0]];
@@ -1090,7 +1099,8 @@ class Game {
         const k = nx + ',' + ny + ',' + nz;
         if (seen.has(k)) continue;
         seen.add(k);
-        if (w.getBlock(nx, ny, nz) !== id) continue;
+        const cid = w.getBlock(nx, ny, nz);
+        if (!allow(cid)) continue;
         n++;
         this.breakBlock(nx, ny, nz, false, true, 1);
         q.push([nx, ny, nz]);
