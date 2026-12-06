@@ -50,7 +50,7 @@ class CloudScreen extends MenuScreen {
     super(game, '账号 / 云存档');
     this.parent = parent;
     this.bgDirt = true;
-    this.user = '';
+    this.user = (window.CLOUD && CLOUD.lastUser) || '';
     this.pass = '';
     this.field = -1;
     this.busy = false;
@@ -112,7 +112,7 @@ class CloudScreen extends MenuScreen {
     try {
       if (isSignup) await CLOUD.signup(this.user, this.pass);
       else await CLOUD.login(this.user, this.pass);
-      this.msg = '登录成功：' + CLOUD.st.name; this.msgColor = '#55FF55';
+      this.msg = '登录成功：' + CLOUD.st.name + '（会记住登录）'; this.msgColor = '#55FF55';
       this.pass = '';
     } catch (e) {
       this.msg = '失败：' + e.message; this.msgColor = '#FF5555';
@@ -181,7 +181,7 @@ class CloudScreen extends MenuScreen {
     const c = ui.ctx, cx = ui.w / 2, u = ui;
     if (!CLOUD.loggedIn) {
       Font.center(c, '不用邮箱，用户名 + 密码就是你的账号', cx, 46, '#A0A0A0');
-      Font.center(c, '注册后存档会自动跟随账号，换设备也能接着玩', cx, 58, '#808080');
+      Font.center(c, '登录状态会记住；存档只在你点了上传 / 下载时才动', cx, 58, '#808080');
       this.fields.forEach((f, i) => {
         u.nine(i === this.field ? 'text_field_hl' : 'text_field', f.x, f.y, f.w, f.h, 1);
         Font.draw(c, f.label, f.x, f.y - 11, '#A0A0A0');
@@ -192,8 +192,8 @@ class CloudScreen extends MenuScreen {
       });
     } else {
       Font.center(c, '已登录：' + (CLOUD.st.name || '玩家'), cx, 34, '#55FF55');
-      if (this.inGame) Font.center(c, '上传会把当前世界（含所有区块）覆盖到云端', cx, 46, '#808080');
-      else Font.center(c, '进入世界后可在游戏菜单里上传当前世界', cx, 46, '#808080');
+      if (this.inGame) Font.center(c, '上传会把这个世界的云端旧存档整个替换掉', cx, 46, '#808080');
+      else Font.center(c, '进游戏后在菜单里打开这里，就能上传 / 下载', cx, 46, '#808080');
       c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, this.listY, ui.w, this.listH);
       if (this.refreshing) { Font.center(c, '正在读取云端…', cx, this.listY + 20, '#AAAAAA'); }
       else if (!this.remote || !this.remote.length) Font.center(c, '云端还没有存档', cx, this.listY + 20, '#AAAAAA');
@@ -356,7 +356,7 @@ class OptionsScreen extends MenuScreen {
       bt(cx - 155, y += 24, () => '界面尺寸: ' + (s.guiScale || '自动'), () => { s.guiScale = (s.guiScale + 1) % 5; setTimeout(() => g.ui.resize(), 0); }),
       bt(cx + 5, y, () => '渲染分辨率: ' + Math.round(s.resScale * 100) + '%', () => { s.resScale = s.resScale >= 1 ? 0.5 : s.resScale + 0.25; if (window.PERF) PERF.markCustom(g); }),
       bt(cx - 155, y += 24, () => '云: ' + (s.clouds ? '开' : '关'), () => s.clouds = !s.clouds),
-      bt(cx + 5, y, () => '云同步: ' + (s.cloudAuto ? '开' : '关'), () => s.cloudAuto = !s.cloudAuto),
+      bt(cx + 5, y, () => '云存档…', () => g.ui.open(new CloudScreen(g, this))),
       bt(cx - 155, y += 24, () => '高级提示框: ' + (s.advTooltips ? '开' : '关'), () => s.advTooltips = !s.advTooltips),
       bt(cx + 5, y, () => '全屏', () => toggleFullscreen()),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
