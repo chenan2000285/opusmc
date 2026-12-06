@@ -16,8 +16,9 @@ const PERF = {
   info: { mobile: false, cores: 4, mem: 4, gpu: '' },
 
   detect() {
-    this.info.mobile = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-      || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
+    this.info.mobile = window.DEVICE ? DEVICE.isTouch()
+      : (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+        || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
     this.info.cores = navigator.hardwareConcurrency || 4;
     this.info.mem = navigator.deviceMemory || 4;
     try {

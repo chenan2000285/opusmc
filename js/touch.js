@@ -7,10 +7,9 @@
 // ---------------------------------------------------------------------------
 (function () {
   // 加 ?touch=1 可强制启用（桌面调试 / 浏览器检测不准时）
-  const forceTouch = /[?&]touch=1\b/.test(location.search);
-  const touchy = forceTouch
-    || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-    || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
+  const touchy = window.DEVICE ? DEVICE.isTouch()
+    : (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+      || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
   if (!touchy) return;
   window.__opusTouch = true;
 

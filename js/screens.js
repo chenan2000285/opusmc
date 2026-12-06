@@ -359,6 +359,8 @@ class OptionsScreen extends MenuScreen {
       bt(cx + 5, y, () => '云存档…', () => g.ui.open(new CloudScreen(g, this))),
       bt(cx - 155, y += 24, () => '高级提示框: ' + (s.advTooltips ? '开' : '关'), () => s.advTooltips = !s.advTooltips),
       bt(cx + 5, y, () => '全屏', () => toggleFullscreen()),
+      bt(cx - 155, y += 24, () => '操作方式: ' + (window.DEVICE ? (DEVICE.isAuto() ? '自动(' + (DEVICE.isTouch() ? '触屏' : '电脑') + ')' : DEVICE.label()) : '自动'), () => this.switchDevice()),
+      bt(cx + 5, y, () => '重置为默认设置', () => this.resetSettings()),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
     ];
   }
@@ -368,6 +370,26 @@ class OptionsScreen extends MenuScreen {
     let line = 'FPS ' + fps + ' · 画质 ' + (window.PERF ? PERF.label() : '自动') + ' · 渲染 ' + Math.round(g.settings.resScale * 100) + '%';
     if (window.PERF && PERF.info.gpu) line += ' · ' + PERF.info.gpu.replace(/^ANGLE \(|\)$/g, '').slice(0, 42);
     Font.center(c, line, ui.w / 2, ui.h - 44, fps && fps < 25 ? '#FF7777' : '#809080');
+  }
+  switchDevice() {
+    const g = this.game;
+    if (!window.DEVICE) { g.ui.message('这个版本还没有操作方式开关，请强制刷新页面', '#FF5555'); return; }
+    const before = DEVICE.isTouch();
+    DEVICE.cycle();
+    g.saveSettings();
+    const after = DEVICE.isTouch();
+    const lab = DEVICE.isAuto() ? '自动（本机识别为' + (after ? '触屏' : '电脑') + '）' : DEVICE.label();
+    if (before === after) { g.ui.message('操作方式：' + lab, '#AAAAAA'); return; }
+    g.ui.message('操作方式已改为「' + lab + '」，正在重新载入…', '#FFFF55');
+    setTimeout(async () => {
+      try { if (g.state === 'play') await g.saveWorld(true); } catch (e) { }
+      location.reload();
+    }, 900);
+  }
+  resetSettings() {
+    try { localStorage.removeItem('mcjs-settings'); localStorage.removeItem('mcjs-device'); } catch (e) { }
+    this.game.ui.message('已恢复默认设置，正在重新载入…', '#FFFF55');
+    setTimeout(() => location.reload(), 900);
   }
   done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
   onEsc() { this.done(); }
@@ -452,9 +474,10 @@ class HelpScreen extends MenuScreen {
   }
   drawExtra(ui) {
     const c = ui.ctx, pg = HELP_PAGES[this.page];
+    const touch = window.DEVICE ? DEVICE.isTouch() : !!window.__opusTouch;
     Font.center(c, `${pg.title}  (${this.page + 1}/${HELP_PAGES.length})`, ui.w / 2, 24, '#FFFF55');
     let y = 40;
-    for (const line of pg.lines) {
+    for (const line of (touch && this.page === 0 ? TOUCH_HELP_LINES : pg.lines)) {
       if (y > ui.h - 40) break;
       const [k, v] = line.split('|');
       if (v !== undefined) { Font.draw(c, k, ui.w / 2 - 150, y, '#FFFFA0'); Font.draw(c, v, ui.w / 2 - 60, y, '#FFFFFF'); }
@@ -464,6 +487,22 @@ class HelpScreen extends MenuScreen {
   }
   onEsc() { this.game.ui.open(this.parent); }
 }
+// 触屏模式下的操作说明（替换第一页的键鼠说明）
+const TOUCH_HELP_LINES = [
+  '左下摇杆|移动（推到底疾跑）',
+  '「跳」按钮|跳跃 / 游泳上浮；创造模式双击切飞行',
+  '「潜行」按钮|潜行开关（不会从边缘掉落）',
+  '「交互」按钮|放置 / 使用 / 打开容器 / 吃 / 拉弓',
+  '拖动画面|转动视角（摇杆那一圈不转视角）',
+  '按住画面|挖掘方块 / 攻击生物（长按持续挖）',
+  '点快捷栏|选择手持物品（底部那一排）',
+  '左上「背包」|打开物品栏',
+  '左上「暂停」|游戏菜单 / 设置',
+  '顶部 ✕|关闭当前界面（等同 Esc）',
+  '',
+  '选项 → 操作方式：可在「自动 / 触屏 / 电脑」之间切换',
+  '平板被识别成电脑时，选「触屏」即可出现摇杆',
+];
 const HELP_PAGES = [
   { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', 'Esc|游戏菜单（暂停）'] },
   { title: '物品栏操作', lines: ['左键|拿起 / 放下整组物品', '右键|拿起一半 / 放下一个', 'Shift + 左键|快速移动物品', '按住左键拖动|在多个格子之间平均分配', '按住右键拖动|每个格子放一个', '双击|收集同类物品', '悬停 + 数字键|与快捷栏交换', '悬停 + Q|丢弃物品', '', '创造模式物品栏：点击顶部标签切换分类，', '滚轮滚动；最后一个标签可以搜索物品。', '把物品放到右下角的 X 格可以删除。'] },

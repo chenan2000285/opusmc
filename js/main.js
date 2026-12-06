@@ -54,6 +54,7 @@ function bindInput(g) {
   });
   // 锁定失败时给个明确提示，而不是让玩家对着能看见的光标发呆
   document.addEventListener('pointerlockerror', () => {
+    if (window.DEVICE && DEVICE.isTouch()) return;   // 触屏模式不需要鼠标锁定，别弹提示
     const d = document.getElementById('err');
     if (!d) return;
     d.style.display = 'block'; d.style.fontSize = '15px';
