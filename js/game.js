@@ -219,12 +219,15 @@ class Game {
     const center = this.state === 'title' ? this.titleCam : this.player.pos;
     const pcx = Math.floor(center[0]) >> 4, pcz = Math.floor(center[2]) >> 4;
     const t0 = performance.now();
-    // generation queue: nearest missing chunks within R+1
+    // generation queue: nearest missing chunks。
+    // 半径要够到「渲染范围内的区块」四周一圈，否则边缘区块永远缺邻居、网格建不出来，
+    // 加载进度会卡在中间不动（渲染距离被调小到 2~3 时必现）。
     if (!this.genQueue.length || this._lastCC !== pcx + ',' + pcz) {
       this._lastCC = pcx + ',' + pcz;
       const q = [];
-      for (let dx = -R - 1; dx <= R + 1; dx++) for (let dz = -R - 1; dz <= R + 1; dz++) {
-        if (dx * dx + dz * dz > (R + 1.5) * (R + 1.5)) continue;
+      const RG = Math.SQRT2 * (R + 1.5), RGi = Math.ceil(RG);
+      for (let dx = -RGi; dx <= RGi; dx++) for (let dz = -RGi; dz <= RGi; dz++) {
+        if (dx * dx + dz * dz > RG * RG) continue;
         if (!w.chunks.has(ckey(pcx + dx, pcz + dz))) q.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
       }
       q.sort((a, b) => b[2] - a[2]);
@@ -348,7 +351,15 @@ class Game {
       this.updateChunks(30);
       const p = this.player, pcx = Math.floor(p.pos[0]) >> 4, pcz = Math.floor(p.pos[2]) >> 4;
       let ready = 0, need = 0;
-      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { need++; const ch = this.world.getChunk(pcx + dx, pcz + dz); if (ch && !ch.dirty) ready++; }
+      // 只等「真正会建网格、也一定会被渲染」的区块；渲染距离小于 2.5 时，
+      // 2 格外的斜角区块永远建不出来，会让加载卡在 50% 左右进不了游戏。
+      const lim = (this.settings.renderDist + 0.5) * (this.settings.renderDist + 0.5);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        if (dx * dx + dz * dz > lim) continue;
+        need++;
+        const ch = this.world.getChunk(pcx + dx, pcz + dz); if (ch && !ch.dirty) ready++;
+      }
+      if (!need) { need = 1; ready = 1; }
       this.loadProgress = ready / need;
       if (ready === need) {
         if (p.needsGround) {
@@ -362,6 +373,7 @@ class Game {
         this.ui.close();
         this.ui.message(`欢迎来到 ${this.worldMeta.name}！按 H 查看操作说明。`, '#FFFF55');
         this.lastSave = now;
+        this.lastCloud = now;
         Sound.init();
       }
       return;
@@ -369,6 +381,11 @@ class Game {
     if (this.state !== 'play') return;
     this.updateChunks(6);
     if (now - this.lastSave > 45000) { this.lastSave = now; this.saveWorld(true); }
+    // 云存档自动上传：默认每 60 秒一次（登录后生效，可在单人游戏页开关）
+    if (window.CLOUD && CLOUD.autoOn && CLOUD.loggedIn && now - (this.lastCloud || 0) > 60000) {
+      this.lastCloud = now;
+      CLOUD.autoUpload(this);
+    }
     Sound.updateMusic(true);
     // mouse look handled in input; continuous mining handled in tick
   }

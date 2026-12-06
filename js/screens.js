@@ -244,21 +244,44 @@ class LoadingScreen extends MenuScreen {
 class WorldListScreen extends MenuScreen {
   constructor(game) { super(game, '选择世界'); this.bgDirt = true; this.worlds = null; this.sel = -1; this.scroll = 0; DB.listWorlds().then(w => { this.worlds = w; this.layout(); }); }
   layout() {
-    const u = this.game.ui, cx = u.w / 2, by = u.h - 52;
+    const u = this.game.ui, cx = u.w / 2, by = u.h - 76;
     const has = this.sel >= 0 && this.worlds && this.worlds[this.sel];
+    const canUp = has && !this.upBusy && window.CLOUD && CLOUD.loggedIn;
     this.widgets = [
       { x: cx - 154, y: by, w: 150, h: 20, label: '进入选中的世界', enabled: !!has, onClick: () => this.play() },
       { x: cx + 4, y: by, w: 150, h: 20, label: '创建新的世界', onClick: () => this.game.ui.open(new CreateWorldScreen(this.game, this)) },
-      { x: cx - 154, y: by + 24, w: 72, h: 20, label: '删除', enabled: !!has, onClick: () => this.del() },
-      { x: cx - 78, y: by + 24, w: 72, h: 20, label: '重命名', enabled: !!has, onClick: () => this.rename() },
-      { x: cx + 4, y: by + 24, w: 150, h: 20, label: '取消', onClick: () => this.game.ui.open(new TitleScreen(this.game)) },
+      { x: cx - 154, y: by + 24, w: 98, h: 20, label: () => this.upBusy ? '上传中…' : '上传到云端', enabled: !!canUp, onClick: () => this.uploadSel() },
+      { x: cx - 52, y: by + 24, w: 98, h: 20, label: () => CLOUD.loggedIn ? '云存档…' : '登录云存档', onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
+      { x: cx + 50, y: by + 24, w: 98, h: 20, label: '取消', onClick: () => this.game.ui.open(new TitleScreen(this.game)) },
+      { x: cx - 154, y: by + 48, w: 72, h: 20, label: '删除', enabled: !!has, onClick: () => this.del() },
+      { x: cx - 78, y: by + 48, w: 72, h: 20, label: '重命名', enabled: !!has, onClick: () => this.rename() },
+      { x: cx + 4, y: by + 48, w: 150, h: 20, label: () => '自动上传：' + (CLOUD.autoOn ? '开（每 60 秒）' : '关'), onClick: () => { CLOUD.setAuto(!CLOUD.autoOn); this.layout(); } },
     ];
     this.listY = 36; this.listH = by - 8 - 36; this.titleY = 16;
+  }
+  // 在世界列表里直接把本地世界推到云端：不用先开游戏
+  async uploadSel() {
+    const w = this.worlds && this.worlds[this.sel];
+    if (!w) return;
+    if (!CLOUD.loggedIn) { this.game.ui.message('先点「登录云存档」登录，再上传', '#FFAA00'); return; }
+    if (this.upBusy) return;
+    this.upBusy = true;
+    this.game.ui.message('正在上传「' + w.name + '」…', '#FFFF55');
+    this.layout();
+    try {
+      const chunks = await DB.loadChunks(w.id);
+      await CLOUD.upload(w, chunks);
+      this.game.ui.message('已上传到云端：' + w.name, '#55FF55');
+    } catch (e) {
+      this.game.ui.message('上传失败：' + e.message, '#FF5555');
+    }
+    this.upBusy = false;
+    this.layout();
   }
   play() { const w = this.worlds[this.sel]; if (w) this.game.loadWorld(w.id); }
   async del() {
     const w = this.worlds[this.sel]; if (!w) return;
-    if (this.confirmDel !== w.id) { this.confirmDel = w.id; this.game.ui.message(`再次点击“删除”以确认删除 “${w.name}”`, '#FF5555'); this.widgets[2].label = '确认删除？'; return; }
+    if (this.confirmDel !== w.id) { this.confirmDel = w.id; this.game.ui.message(`再次点击“删除”以确认删除 “${w.name}”`, '#FF5555'); this.widgets[5].label = '确认删除？'; return; }
     await DB.deleteWorld(w.id); this.confirmDel = null; this.sel = -1;
     this.worlds = await DB.listWorlds(); this.layout();
   }

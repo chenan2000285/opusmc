@@ -14,6 +14,29 @@ const CLOUD = {
 
   get loggedIn() { return !!this.st.token && !!this.st.uid; },
 
+  // 自动上传开关（默认开，每 60 秒一次，仅登录后生效）
+  autoOn: (function () { try { return localStorage.getItem('mcjs:cloudAuto') !== '0'; } catch (e) { return true; } })(),
+  setAuto(v) {
+    this.autoOn = !!v;
+    try { localStorage.setItem('mcjs:cloudAuto', v ? '1' : '0'); } catch (e) { /* 忽略 */ }
+  },
+  // 自动上传：先落本地再传云端；用 syncing 互斥，避免和手动上传撞车
+  async autoUpload(game) {
+    if (!this.autoOn || !this.loggedIn || this.syncing || this.busy) return false;
+    if (!game || game.state !== 'play' || !game.worldMeta) return false;
+    this.syncing = true;
+    try {
+      await game.saveWorld(true);
+      await this.upload(game.worldMeta, game.world.savedChunks);
+      return true;
+    } catch (e) {
+      this.lastError = e && e.message || String(e);
+      return false;
+    } finally {
+      this.syncing = false;
+    }
+  },
+
   init() {
     try {
       const raw = localStorage.getItem('mcjs:cloud');
@@ -183,6 +206,16 @@ const CLOUD = {
 
   async upload(meta, chunksMap) {
     if (!this.loggedIn) throw new Error('请先登录');
+    if (this.uploading) throw new Error('正在上传，请稍候');
+    this.uploading = true;
+    try {
+      return await this._upload(meta, chunksMap);
+    } finally {
+      this.uploading = false;
+    }
+  },
+
+  async _upload(meta, chunksMap) {
     const body = {
       user_id: this.st.uid,
       world_id: meta.id,

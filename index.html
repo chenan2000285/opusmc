@@ -10,7 +10,10 @@
   #ui { pointer-events: none; }
   #textinput { position: absolute; display: none; background: transparent; border: none; outline: none; color: #fff;
     font-family: "Microsoft YaHei", "PingFang SC", sans-serif; padding: 0 2px; text-shadow: 2px 2px 0 #3f3f3f; z-index: 5; }
-  #err { position: absolute; left: 10%; top: 30%; width: 80%; color: #fff; font: 18px sans-serif; white-space: pre-wrap; display: none; text-align: center; }
+  #err { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); width: min(92%, 720px);
+    color: #fff; font: 13px/1.55 sans-serif; white-space: pre-wrap; display: none; text-align: center;
+    background: rgba(0,0,0,.66); border: 1px solid rgba(255,255,255,.16); border-radius: 8px;
+    padding: 9px 14px; z-index: 9; box-sizing: border-box; }
   #boot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: 16px "Microsoft YaHei", sans-serif; background: #ef323d; }
 </style>
 </head>
