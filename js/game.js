@@ -37,7 +37,7 @@ class Game {
     this.perspective = 0;
     this.weather = 0; this.rainTarget = 0; this.weatherTimer = 12000 + Math.random() * 24000;
     this.breaking = null; this.useCd = 0; this.attackCd = 0;
-    this.stats = { kills: 0, placed: 0, mined: 0 };
+    this.stats = { kills: 0, placed: 0, mined: 0, chainMined: 0 };
     this.adv = {};
     this.lastTap = {};
     this.sleepFade = 0;
@@ -1095,7 +1095,12 @@ class Game {
         if (n >= max) break;
       }
     }
-    if (n) { this.stats.chainMined = (this.stats.chainMined || 0) + n; this.flushMesh(); }
+    if (n) {
+      this.stats.chainMined = (this.stats.chainMined || 0) + n;
+      this.flushMesh();
+      this.ui.actionBar = { text: '连锁采集 +' + n, t: performance.now(), color: '#55FF55' };
+      if (this.mode !== 'creative') this.damageHeld(Math.min(4, Math.ceil(n / 8)));
+    }
   }
   damageHeld(n) {
     const p = this.player, h = p.inv.held;

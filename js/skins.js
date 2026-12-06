@@ -38,7 +38,21 @@ window.SKINS = (function () {
   }
 
   // ---- Alex 皮肤：64x64 标准布局 -------------------------------------------
-  function buildAlex() {
+  const _capeCanvas = {};
+  const _skinCanvas = {}, _skinImage = {};
+  function loadSkinImage(id, url) {
+    if (_skinImage[id]) return _skinImage[id];
+    const im = new Image();
+    im.src = url;
+    _skinImage[id] = im;
+    return im;
+  }
+  function skinSource(id) {
+    if (id === 'alex') { if (!_skinCanvas.alex) _skinCanvas.alex = buildAlexCanvas(); return _skinCanvas.alex; }
+    const im = _skinImage[id];
+    return (im && im.complete && im.naturalWidth) ? im : null;
+  }
+  function buildAlexCanvas() {
     const c = mk(64, 64), x = c.getContext('2d');
     const SKIN = '#f9c9a4', SKIN_SH = '#e0a97f', HAIR = '#d97a26', HAIR_D = '#b85f1a',
       EYE = '#2f7d32', SHIRT = '#5fa84a', SHIRT_D = '#478237', PANTS = '#6b4a2b',
@@ -93,11 +107,12 @@ window.SKINS = (function () {
       fill(x, bx, by + 10, 4, 2, SHOE);
     }
     fill(x, 20, 62, 4, 2, SHOE);
-    return c.toDataURL();
+    return c;
   }
+  function buildAlex() { return buildAlexCanvas().toDataURL(); }
 
   // ---- 披风贴图：64x32（外表面 0..10 x 0..16，内表面 11..21）---------------
-  function buildCape(def) {
+  function buildCapeCanvas(def) {
     const c = mk(64, 32), x = c.getContext('2d');
     x.clearRect(0, 0, 64, 32);
     const W = 10, H = 16;
@@ -150,13 +165,52 @@ window.SKINS = (function () {
     };
     draw(0);
     fill(x, 52, 0, 1, 16, 'rgba(0,0,0,0.15)'); // 内面占位，防止采样到空白
-    return c.toDataURL();
+    return c;
+  }
+  function buildCape(def) { return buildCapeCanvas(def).toDataURL(); }
+
+  // UI 用：披风缩略图（10x16 的外表面）
+  function capeThumb(id) {
+    const def = capeById(id);
+    if (def.id === 'none') return null;
+    if (!_capeCanvas[id]) _capeCanvas[id] = buildCapeCanvas(def);
+    return _capeCanvas[id];
   }
 
   function install(images) {
     if (!images) return;
-    images.alex = buildAlex();
+    const ac = buildAlexCanvas();
+    _skinCanvas.alex = ac;
+    images.alex = ac.toDataURL();
+    if (images.steve) loadSkinImage('steve', images.steve);
+    if (images.alex) loadSkinImage('alex', images.alex);
     for (const cape of CAPES) if (cape.id !== 'none') images['cape_' + cape.id] = buildCape(cape);
+  }
+
+  // 2D 人形预览（不依赖 WebGL，用来在设置里看皮肤与披风）
+  // cx 是模型中心，topY 是头顶，s 是每皮肤像素的屏幕像素；back=true 画背面
+  function drawPlayer2D(ctx, skinId, capeId, cx, topY, s, back) {
+    const img = skinSource(skinId);
+    if (!img) return;
+    const aw = skinId === 'alex' ? 3 : 4;
+    const cap = capeId && capeId !== 'none' ? capeThumb(capeId) : null;
+    const old = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    const part = (sx, sy, sw, sh, dx, dy) => ctx.drawImage(img, sx, sy, sw, sh, Math.round(cx + dx * s), Math.round(topY + dy * s), Math.round(sw * s), Math.round(sh * s));
+    const capeAt = () => { if (cap) ctx.drawImage(cap, 0, 0, 10, 16, Math.round(cx - 5 * s), Math.round(topY + 8 * s), Math.round(10 * s), Math.round(16 * s)); };
+    if (!back) capeAt();  // 正面：披风在身后，只从身体两侧和下方露出
+    // 腿
+    part(back ? 12 : 4, 20, 4, 12, 0, 20);
+    part(back ? 28 : 20, 52, 4, 12, -4, 20);
+    // 身体
+    part(back ? 32 : 20, 20, 8, 12, -4, 8);
+    // 手臂
+    part(back ? 52 : 44, 20, aw, 12, 4, 8);
+    part(back ? 44 : 36, 52, aw, 12, -4 - aw, 8);
+    // 头
+    part(back ? 24 : 8, 8, 8, 8, -4, 0);
+    if (back) capeAt();   // 背面：披风整块盖在背上
+    ctx.imageSmoothingEnabled = old;
   }
 
   function skinById(id) { return SKINS.find((s) => s.id === id) || SKINS[0]; }
@@ -164,5 +218,5 @@ window.SKINS = (function () {
 
   try { install(window.ASSETS && window.ASSETS.images); } catch (e) { }
 
-  return { SKINS, CAPES, install, skinById, capeById };
+  return { SKINS, CAPES, install, skinById, capeById, capeThumb, drawPlayer2D };
 })();

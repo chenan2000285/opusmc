@@ -643,10 +643,10 @@ class Renderer {
   }
 
   // 画披风（模型矩阵以玩家肩部为原点，向下 -H、向背后 +z）
-  drawCape(model, light, env, texName) {
+  drawCape(model, light, env, texName, vp) {
     const gl = this.gl, E = this.progEnt;
     gl.useProgram(E.p);
-    gl.uniformMatrix4fv(E.u.u_vp, false, this.vp);
+    gl.uniformMatrix4fv(E.u.u_vp, false, vp || this.vp);
     gl.uniform3fv(E.u.u_cam, this.camPos);
     gl.uniform2f(E.u.u_light, light[0], light[1]);
     gl.uniform1f(E.u.u_day, env.day);
@@ -660,7 +660,7 @@ class Renderer {
     gl.uniformMatrix4fv(E.u.u_model, false, model);
     gl.bindVertexArray(this.capeMesh.vao);
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0);
-    gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 16);
+    gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 24);
     gl.activeTexture(gl.TEXTURE0);
   }
 
@@ -792,6 +792,9 @@ class Renderer {
       } else gl.uniform1f(P.u.u_cloud, 0);
     } else gl.uniform1f(P.u.u_cloud, 0);
     gl.activeTexture(gl.TEXTURE0);
+    // 同一纹理单元同时挂 2D 与 2D_ARRAY 会让部分驱动（ANGLE/SwiftShader）报
+    // "Two textures of different types use the same sampler location" 并导致画面中断
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texArray);
     return P;
   }
