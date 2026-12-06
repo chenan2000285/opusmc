@@ -179,7 +179,7 @@
     holdTimer = null;
     if (lookPid === -1 || holdKind) return;
     const g = G();
-    if (!g || !g.player || g.state !== 'play' || g.ui.screen) return;
+    if (!g || !g.player || g.state !== 'play' || !g.ui || g.ui.screen) return;
     const def = itemDef(g.player.inv && g.player.inv.held && g.player.inv.held.id);
     if (def && def.food) { holdKind = 2; g.mouseBtn[2] = true; g.useCd = 0; }
     else { holdKind = 1; g.mouseBtn[0] = true; g.mouseClicked0 = true; }
@@ -194,7 +194,7 @@
   }
   function tapAction() {
     const g = G();
-    if (!g || !g.player || g.state !== 'play' || g.ui.screen) return;
+    if (!g || !g.player || g.state !== 'play' || !g.ui || g.ui.screen) return;
     const def = itemDef(g.player.inv && g.player.inv.held && g.player.inv.held.id);
     if (def && def.food) {          // 吃东西：自动按住一小会儿
       g.mouseBtn[2] = true; g.useCd = 0;
@@ -236,7 +236,7 @@
     lookMoved += Math.abs(dx) + Math.abs(dy);
     if (lookMoved > MOVE_TOL && !holdKind) { clearTimeout(holdTimer); holdTimer = null; }
     const g = G();
-    if (!g || !g.player || g.state !== 'play' || g.ui.screen) return;
+    if (!g || !g.player || g.state !== 'play' || !g.ui || g.ui.screen) return;
     const s = (g.settings.sens * 0.006 + 0.0006) * 1.6;
     g.player.yaw -= dx * s;
     g.player.pitch = clamp(g.player.pitch - dy * s, -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
@@ -259,7 +259,7 @@
   // --- 物品栏：点哪格选哪格（手机没有 1-9 数字键）---
   function hotbarIndex(e) {
     const g = G();
-    if (!g || !g.player || g.state !== 'play' || g.ui.screen) return -1;
+    if (!g || !g.player || g.state !== 'play' || !g.ui || g.ui.screen) return -1;
     const u = g.ui;
     let gx, gy;
     try { [gx, gy] = u.toGui(e); } catch (err) { return -1; }
@@ -337,15 +337,22 @@
   // --- 只在游戏内显示，打开界面时让位给原有 UI ---
   let on = false;
   (function sync() {
-    const g = G();
-    if (g) {
-      const want = g.state === 'play' && !g.ui.screen;
-      if (want !== on) {
-        on = want;
-        root.classList.toggle('on', want);
-        if (!want) releaseAll();
+    // 注意：game 实例在 load 时就有了，但 g.ui 是在异步 init() 里才创建的，
+    // 这中间会跑好几帧 rAF。以前这里直接读 g.ui.screen 会抛错，
+    // 异常一抛 rAF 循环就断了，触屏按钮再也不出来、视角也拖不动。
+    try {
+      const g = G();
+      if (g && g.ui) {
+        const want = g.state === 'play' && !g.ui.screen;
+        if (want !== on) {
+          on = want;
+          root.classList.toggle('on', want);
+          if (!want) releaseAll();
+        }
+        closeBtn.classList.toggle('on', !!g.ui.screen);
       }
-      closeBtn.classList.toggle('on', !!g.ui.screen);
+    } catch (e) {
+      // 单帧异常不能带走整个循环，下一帧继续
     }
     requestAnimationFrame(sync);
   })();
