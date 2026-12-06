@@ -372,9 +372,11 @@ class UI {
   }
   drawOverlays() {
     const g = this.game, p = g.player, c = this.ctx, W = this.w, H = this.h;
-    // 暗角：中心轻微压暗、四周更暗，让画面整体沉一点（不再是贴图 multiply 的怪效果）
-    c.fillStyle = this.vignetteGradient(c, W, H);
-    c.fillRect(0, 0, W, H);
+    // 暗角：光影关闭时才在 2D 层画；光影开启时由后处理统一处理，避免叠两层太暗
+    if (g.settings.lighting === false) {
+      c.fillStyle = this.vignetteGradient(c, W, H);
+      c.fillRect(0, 0, W, H);
+    }
     if (g.headInWater) {
       c.globalAlpha = 0.25; c.imageSmoothingEnabled = true;
       const ox = (p.yaw * 64) % 64, oy = (p.pitch * 64) % 64;

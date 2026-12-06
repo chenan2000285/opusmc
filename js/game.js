@@ -26,8 +26,8 @@ class Game {
       : (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
         || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
     const defaults = touchDev
-      ? { fov: 70, renderDist: 4, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: false, bobbing: true, advTooltips: false, resScale: 0.75, quality: 'auto', cloudAuto: true }
-      : { fov: 70, renderDist: 8, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: true, bobbing: true, advTooltips: false, resScale: 1, quality: 'auto', cloudAuto: true };
+      ? { fov: 70, renderDist: 4, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: false, bobbing: true, advTooltips: false, resScale: 0.75, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: true }
+      : { fov: 70, renderDist: 8, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: true, bobbing: true, advTooltips: false, resScale: 1, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: true };
     this.settings = Object.assign(defaults, this.loadSettings());
     this.state = 'boot';
     this.mode = 'survival';
@@ -49,6 +49,11 @@ class Game {
     this.canvas = document.getElementById('gl');
     this.renderer = new Renderer(this.canvas);
     this.renderer.resScale = this.settings.resScale;
+    // 软件渲染（没 GPU 加速）时默认关掉光影，避免卡顿；用户仍可在选项里手动打开
+    if (this.renderer.softGL) {
+      const saved = this.loadSettings();
+      if (saved.lighting === undefined) this.settings.lighting = false;
+    }
     await this.renderer.init();
     Font.init(this.renderer.images.font);
     this.renderer.buildIcons();
@@ -1030,18 +1035,21 @@ class Game {
     if (b.tool === 'shears') return true;
     return !!(def && def.tool && def.tool.type === b.tool && def.tool.level >= b.level);
   }
-  breakBlock(x, y, z, natural, silent) {
+  breakBlock(x, y, z, natural, silent, chainDepth) {
+    const cd = chainDepth || 0;
     const w = this.world, id = w.getBlock(x, y, z), meta = w.getMeta(x, y, z);
     if (!id || IS_FLUID[id]) return;
     const b = BLOCKS[id];
     const p = this.player, held = natural ? null : p.inv.held;
-    if (!silent) { Sound.block('break', b.sound, [x + 0.5, y + 0.5, z + 0.5]); this.particles.blockBreak(x, y, z, id, meta); }
-    else this.particles.blockBreak(x, y, z, id, meta);
+    if (!silent) { Sound.block('break', b.sound, [x + 0.5, y + 0.5, z + 0.5]); if (cd === 0) this.particles.blockBreak(x, y, z, id, meta); }
+    else if (cd === 0) this.particles.blockBreak(x, y, z, id, meta);
     if (this.mode !== 'creative' || natural) {
       if (natural || this.canHarvest(id, held)) this.dropBlockLoot(x, y, z, id, meta, held);
       if (!natural) {
-        p.exhaust(0.005);
-        if (held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
+        if (cd === 0) {
+          p.exhaust(0.005);
+          if (held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
+        }
         const xp = { coal_ore: [0, 2], deepslate_coal_ore: [0, 2], diamond_ore: [3, 7], deepslate_diamond_ore: [3, 7], redstone_ore: [1, 5], lapis_ore: [2, 5], emerald_ore: [3, 7] }[b.key];
         if (xp && this.canHarvest(id, held)) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
         this.stats.mined++;
@@ -1057,7 +1065,37 @@ class Game {
     // water fills in when breaking next to water? (handled by fluid ticks via notify)
     w.setBlock(x, y, z, 0, 0);
     if (id === 35 && w.getBlock(x, y - 1, z) !== 0 && this.mode !== 'creative' && !natural) w.setBlock(x, y, z, WATER, 0);
-    if (!natural) this.flushMesh();
+    if (!natural) {
+      if (cd === 0) { this.flushMesh(); this.chainBreak(x, y, z, id); }
+    }
+  }
+  // 连锁采集：挖掉一个方块后，把相连的同类方块一起挖掉（手机触屏长按同样生效）
+  chainBreak(x0, y0, z0, id) {
+    if (!this.settings.chainMine || this.ui.screen || this.mode === 'creative') return;
+    const b = BLOCKS[id];
+    if (!b) return;
+    const key = b.key || '';
+    const ok = /(?:^|_)(?:log|wood|planks|ore|leaves|stem|hyphae)(?:_|$)/.test(key) || /ore$/.test(key) || key === 'sugar_cane' || key === 'bamboo';
+    if (!ok) return;
+    const w = this.world, max = Math.max(4, Math.min(128, this.settings.chainLimit || 64));
+    const seen = new Set([x0 + ',' + y0 + ',' + z0]);
+    const q = [[x0, y0, z0]];
+    let n = 0;
+    while (q.length && n < max) {
+      const [x, y, z] = q.shift();
+      for (const d of DIRS) {
+        const nx = x + d[0], ny = y + d[1], nz = z + d[2];
+        const k = nx + ',' + ny + ',' + nz;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (w.getBlock(nx, ny, nz) !== id) continue;
+        n++;
+        this.breakBlock(nx, ny, nz, false, true, 1);
+        q.push([nx, ny, nz]);
+        if (n >= max) break;
+      }
+    }
+    if (n) { this.stats.chainMined = (this.stats.chainMined || 0) + n; this.flushMesh(); }
   }
   damageHeld(n) {
     const p = this.player, h = p.inv.held;
@@ -1381,10 +1419,21 @@ class Game {
       fog = fog.map(v => v * k + (1 - k) * 0.02);
     }
     const moonPhase = Math.floor(this.worldTime / 24000) % 8;
+    // 光影核心（Rust/WASM）：每帧算一次太阳/天空/雾/云影/后处理参数
+    const useFx = this.settings.lighting !== false;
+    const light = (useFx && window.LIGHT) ? LIGHT.update(cel, rain, this.settings.gamma, this.headInWater ? 1 : 0, 0) : null;
+    let fxTint = [1, 1, 1], fxTintAmt = 0;
+    if (this.headInWater) { fxTint = [0.30, 0.72, 1.0]; fxTintAmt = 0.55; }
+    else if (this.headInLava) { fxTint = [1.0, 0.42, 0.18]; fxTintAmt = 0.6; }
+    else if (light) {
+      const nt = (1 - clamp(light.dayFactor, 0, 1)) * 0.22;
+      fxTint = [0.72, 0.8, 1.0]; fxTintAmt = nt;
+    }
     return {
       tick: this.worldTime + a, day, fogColor: fog, skyColor: sky, sunDir, sunset, voidColor: [fog[0] * 0.3, fog[1] * 0.3, fog[2] * 0.4],
       celestial: cel, starBright: clamp((0.25 - c) * 2, 0, 1) * 0.9 * (1 - rain), sunAlpha: 1 - rain, rain, moonPhase,
       fogNear, fogFar, nightTint, cloudColor: [lerp(0.15, 1, br) * (1 - rain * 0.4), lerp(0.15, 1, br) * (1 - rain * 0.4), lerp(0.2, 1, br) * (1 - rain * 0.35)],
+      light, fxTint, fxTintAmt,
     };
   }
 
@@ -1438,6 +1487,8 @@ class Game {
         M4.rotX(v, Math.abs(Math.cos(bob - 0.2) * amt) * 0.08);
       }
     });
+    const fx = this.settings.lighting !== false && env.light && r.postOK;
+    if (fx) r.beginScene();
     if (this.headInWater || this.headInLava) { gl.clearColor(env.fogColor[0], env.fogColor[1], env.fogColor[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
     else { gl.clear(gl.DEPTH_BUFFER_BIT); r.drawSky(env); }
     r.drawTerrain(env);
@@ -1454,6 +1505,7 @@ class Game {
       this.drawWeather(env, a);
       if (this.perspective === 0 && p.deathTime === 0) this.drawHand(a, env);
     }
+    if (fx) r.endScene(env);
     this.ui.draw();
   }
 
@@ -1537,7 +1589,8 @@ class Game {
   drawMob(e, ip, a, env, l) {
     const r = this.renderer, gl = r.gl;
     const isPlayer = e === this.player;
-    const model = isPlayer ? 'steve' : e.T.model;
+    const skinId = isPlayer ? (this.settings.skin || 'steve') : null;
+    const model = isPlayer ? (skinId === 'alex' ? 'alex' : 'steve') : e.T.model;
     const m = M4.create();
     M4.translate(m, ip[0], ip[1], ip[2]);
     let by = isPlayer ? e.yaw : e.bodyYaw;
@@ -1567,7 +1620,22 @@ class Game {
       } else { M4.scale(am, 0.375, 0.375, 0.375); M4.translate(am, -0.5, -0.8, -0.5); }
       this.drawItemModel(heldId, am, lt, env, 'hand');
     } } : null;
-    r.drawModel(model, model === 'steve' ? 'steve' : e.type === 'sheep' ? 'sheep' : model, m, poses, lt, env, { overlay, attach });
+    r.drawModel(model, isPlayer ? model : (e.type === 'sheep' ? 'sheep' : model), m, poses, lt, env, { overlay, attach });
+    // 披风：跟在背部，跑动/下落时向后飘
+    const capeId = isPlayer ? (this.settings.cape || 'none') : null;
+    if (capeId && capeId !== 'none' && r.entityTex['cape_' + capeId]) {
+      const cm = new Float32Array(m);
+      M4.translate(cm, 0, 24 / 16, 0);
+      let sway = -0.1;
+      if (isPlayer) {
+        const spd = Math.hypot(e.vel ? e.vel[0] : 0, e.vel ? e.vel[2] : 0);
+        const sw = Math.sin(lerp(e.limbSwing - e.limbAmt, e.limbSwing, a) * 0.6662) * e.limbAmt;
+        sway = -0.1 - Math.min(0.55, spd * 0.12) - sw * 0.10;
+        if (!e.onGround) sway -= 0.25;
+      }
+      M4.rotX(cm, sway);
+      r.drawCape(cm, lt, env, 'cape_' + capeId);
+    }
     if (e.type === 'sheep' && !e.sheared) {
       const col = WOOL_RGB[e.woolColor] || [1, 1, 1];
       r.drawModel('sheep_wool', 'sheep_wool', m, poses, lt, env, { overlay, tint: col });

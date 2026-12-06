@@ -99,6 +99,7 @@
     '<div id="ttop">' +
     '<button class="ts" data-a="bag">背包</button>' +
     '<button class="ts" data-a="pause">暂停</button>' +
+    '<button class="ts" data-a="view">视角</button>' +
     '</div>';
   document.body.appendChild(root);
   // 关闭按钮单独挂在 body：界面打开时摇杆层会隐藏，它得一直可用
@@ -295,6 +296,7 @@
       const g = G(); if (!g) return;
       if (a === 'bag') { press('KeyE'); return; }
       if (a === 'pause') { press('Escape'); return; }
+      if (a === 'view') { g.perspective = (g.perspective + 1) % 3; btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 120); return; }
       btn.classList.add('hit');
       g.lastTap = g.lastTap || {};
       if (a === 'jump') {

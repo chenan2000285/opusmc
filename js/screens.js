@@ -383,7 +383,20 @@ class OptionsScreen extends MenuScreen {
       bt(cx - 155, y += 24, () => '高级提示框: ' + (s.advTooltips ? '开' : '关'), () => s.advTooltips = !s.advTooltips),
       bt(cx + 5, y, () => '全屏', () => toggleFullscreen()),
       bt(cx - 155, y += 24, () => '操作方式: ' + (window.DEVICE ? (DEVICE.isAuto() ? '自动(' + (DEVICE.isTouch() ? '触屏' : '电脑') + ')' : DEVICE.label()) : '自动'), () => this.switchDevice()),
-      bt(cx + 5, y, () => '重置为默认设置', () => this.resetSettings()),
+      bt(cx + 5, y, () => '视角: ' + ['第一人称', '第三人称', '第三人称(正面)'][g.perspective] + ' (F5)', () => { g.perspective = (g.perspective + 1) % 3; }),
+      bt(cx - 155, y += 24, () => '皮肤: ' + (window.SKINS ? SKINS.skinById(s.skin).name : '史蒂夫'), () => {
+        if (!window.SKINS) return;
+        const i = SKINS.SKINS.findIndex((k) => k.id === s.skin);
+        s.skin = SKINS.SKINS[(i + 1) % SKINS.SKINS.length].id;
+      }),
+      bt(cx + 5, y, () => '披风: ' + (window.SKINS ? SKINS.capeById(s.cape).name : '无'), () => {
+        if (!window.SKINS) return;
+        const i = SKINS.CAPES.findIndex((k) => k.id === s.cape);
+        s.cape = SKINS.CAPES[(i + 1) % SKINS.CAPES.length].id;
+      }),
+      bt(cx - 155, y += 24, () => '连锁采集: ' + (s.chainMine ? '开' : '关'), () => s.chainMine = !s.chainMine),
+      bt(cx + 5, y, () => '光影: ' + (s.lighting !== false ? (window.LIGHT && LIGHT.state === 'ready' ? '开' : '开(基础)') : '关'), () => s.lighting = s.lighting === false ? true : false),
+      bt(cx - 155, y += 24, () => '重置为默认设置', () => this.resetSettings()),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
     ];
   }
@@ -521,6 +534,8 @@ const TOUCH_HELP_LINES = [
   '点快捷栏|选择手持物品（底部那一排）',
   '左上「背包」|打开物品栏',
   '左上「暂停」|游戏菜单 / 设置',
+  '左上「视角」|切换 第一人称 / 第三人称 / 正面（电脑按 F5）',
+  '连锁采集|挖原木/矿石时，相连同类方块一起掉落',
   '顶部 ✕|关闭当前界面（等同 Esc）',
   '',
   '选项 → 操作方式：可在「自动 / 触屏 / 电脑」之间切换',
