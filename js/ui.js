@@ -359,44 +359,22 @@ class UI {
     if (this.screen) this.screen.draw(this);
     if (this.cursor) this.drawItem(this.cursor, this.mouse.x - 8, this.mouse.y - 8);
   }
-  // 反相后的暗角贴图（只生成一次）：中心白、四周黑
-  vignetteInv() {
-    if (this._vigInv !== undefined) return this._vigInv;
-    try {
-      const src = this.img.vignette;
-      if (!src) { this._vigInv = null; return null; }
-      const cv = document.createElement('canvas');
-      cv.width = src.width; cv.height = src.height;
-      const vc = cv.getContext('2d');
-      vc.drawImage(src, 0, 0);
-      const d = vc.getImageData(0, 0, cv.width, cv.height);
-      const px = d.data;
-      for (let i = 0; i < px.length; i += 4) {
-        px[i] = 255 - px[i];
-        px[i + 1] = 255 - px[i + 1];
-        px[i + 2] = 255 - px[i + 2];
-      }
-      vc.putImageData(d, 0, 0);
-      this._vigInv = cv;
-    } catch (e) {
-      this._vigInv = null;
+  // 暗角渐变（按尺寸缓存）：中心浅、四周深，整体压暗
+  vignetteGradient(c, W, H) {
+    if (!this._vigGrad || this._vigGradW !== W || this._vigGradH !== H) {
+      const g = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.18, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+      g.addColorStop(0, 'rgba(0,0,0,0.10)');
+      g.addColorStop(0.55, 'rgba(0,0,0,0.20)');
+      g.addColorStop(1, 'rgba(0,0,0,0.50)');
+      this._vigGrad = g; this._vigGradW = W; this._vigGradH = H;
     }
-    return this._vigInv;
+    return this._vigGrad;
   }
   drawOverlays() {
     const g = this.game, p = g.player, c = this.ctx, W = this.w, H = this.h;
-    // vignette（四周轻微压暗）
-    // 资源里的贴图是「中心黑、四角白」，直接 multiply 会得到相反的效果：
-    // 画面中间暗 35%、四周几乎不变，看着就是「旁边颜色变淡发白」。
-    // 这里把贴图反相一次（中心白、四周黑），才是正常的暗角。
-    const vig = this.vignetteInv();
-    if (vig) {
-      c.globalAlpha = 0.35; c.globalCompositeOperation = 'multiply';
-      c.imageSmoothingEnabled = true;
-      c.drawImage(vig, 0, 0, W, H);
-      c.imageSmoothingEnabled = false;
-      c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
-    }
+    // 暗角：中心轻微压暗、四周更暗，让画面整体沉一点（不再是贴图 multiply 的怪效果）
+    c.fillStyle = this.vignetteGradient(c, W, H);
+    c.fillRect(0, 0, W, H);
     if (g.headInWater) {
       c.globalAlpha = 0.25; c.imageSmoothingEnabled = true;
       const ox = (p.yaw * 64) % 64, oy = (p.pitch * 64) % 64;
