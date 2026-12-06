@@ -54,6 +54,16 @@
     '#tbu{right:14px;top:14px}',
     '#tbs{right:14px;bottom:20px}',
 
+    // ---- 顶部中间：关闭当前界面（手机没有 Esc 键）----
+    '#tclose{position:fixed;left:50%;top:14px;transform:translateX(-50%);',
+    '--cs:clamp(40px,10vh,58px);width:var(--cs);height:var(--cs);display:none;',
+    'border-radius:50%;background:rgba(18,18,18,.82);border:2px solid #c9c9c9;color:#fff;',
+    'font:700 calc(var(--cs) * 0.46)/1 "Microsoft YaHei","PingFang SC",sans-serif;',
+    'align-items:center;justify-content:center;z-index:30;touch-action:none;padding:0;',
+    '-webkit-tap-highlight-color:transparent;box-shadow:0 2px 6px rgba(0,0,0,.4)}',
+    '#tclose.on{display:flex}',
+    '#tclose.hit{filter:brightness(.7);transform:translateX(-50%) translateY(2px)}',
+
     // ---- 左上：背包 / 暂停，同样材质，矮一点 ----
     '#ttop{position:absolute;left:14px;top:14px;display:flex;gap:var(--gap)}',
     '.ts{width:calc(var(--bs) * 1.7);height:calc(var(--bs) * 0.62);',
@@ -92,6 +102,12 @@
     '<button class="ts" data-a="pause">暂停</button>' +
     '</div>';
   document.body.appendChild(root);
+  // 关闭按钮单独挂在 body：界面打开时摇杆层会隐藏，它得一直可用
+  const closeBtn = document.createElement('button');
+  closeBtn.id = 'tclose';
+  closeBtn.setAttribute('aria-label', '关闭');
+  closeBtn.textContent = '✕';
+  document.body.appendChild(closeBtn);
 
   const G = () => window.game;
   const MOVE = ['KeyW', 'KeyS', 'KeyA', 'KeyD'];
@@ -149,6 +165,13 @@
   joy.addEventListener('pointerup', joyEnd);
   joy.addEventListener('pointercancel', joyEnd);
 
+  // 摇杆热区：圆盘外再放宽一圈。按在这圈里只算移动，绝不转视角，
+  // 避免手指没按正圆盘时被 look 层当成拖拽，出现「推摇杆视角跟着转」。
+  function joyHit(e) {
+    const r = joy.getBoundingClientRect();
+    return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.62;
+  }
+
   // --- 屏幕区域：基岩版手感（短按=放/吃/挖一下，长按=挖或吃，拖动=转视角）---
   let lookStart = 0, lookMoved = 0, holdTimer = null, holdKind = 0; // 0=无 1=挖 2=用
   const TAP_MS = 190, MOVE_TOL = 12;
@@ -191,6 +214,14 @@
   look.addEventListener('pointerdown', (e) => {
     e.preventDefault(); e.stopPropagation();
     if (lookPid !== -1) return;
+    const hi = hotbarIndex(e);
+    if (hi >= 0) { const g = G(); if (g && g.player) { g.player.inv.sel = hi; Sound.init(); Sound.click(); } return; }
+    if (joyPid === -1 && joyHit(e)) {                 // 摇杆热区：只移动，不转视角
+      joyPid = e.pointerId;
+      try { look.setPointerCapture(e.pointerId); } catch (err) { }
+      joyMove(e);
+      return;
+    }
     lookPid = e.pointerId; lx = e.clientX; ly = e.clientY;
     lookStart = performance.now(); lookMoved = 0; holdKind = 0;
     try { look.setPointerCapture(e.pointerId); } catch (err) { }
@@ -198,6 +229,7 @@
     holdTimer = setTimeout(startHold, TAP_MS);
   });
   look.addEventListener('pointermove', (e) => {
+    if (e.pointerId === joyPid) { e.preventDefault(); joyMove(e); return; }
     if (e.pointerId !== lookPid) return;
     e.preventDefault();
     const dx = e.clientX - lx, dy = e.clientY - ly;
@@ -211,6 +243,12 @@
     g.player.pitch = clamp(g.player.pitch - dy * s, -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
   });
   const lookUp = (e) => {
+    if (e.pointerId === joyPid) {
+      joyPid = -1; knob.style.transform = '';
+      const g = G();
+      if (g) { for (const k of MOVE) g.keys[k] = false; g.sprintToggle = false; }
+      return;
+    }
     if (e.pointerId !== lookPid) return;
     lookPid = -1;
     const had = endHold();
@@ -218,6 +256,31 @@
   };
   look.addEventListener('pointerup', lookUp);
   look.addEventListener('pointercancel', lookUp);
+
+  // --- 物品栏：点哪格选哪格（手机没有 1-9 数字键）---
+  function hotbarIndex(e) {
+    const g = G();
+    if (!g || !g.player || g.state !== 'play' || g.ui.screen) return -1;
+    const u = g.ui;
+    let gx, gy;
+    try { [gx, gy] = u.toGui(e); } catch (err) { return -1; }
+    if (gy < u.h - 24 || gy > u.h + 2) return -1;      // 底部 22px 的快捷栏
+    const hx = Math.floor(u.w / 2 - 91);
+    if (gx < hx - 3 || gx > hx + 185) return -1;
+    const i = Math.floor((gx - hx) / 20);
+    return (i >= 0 && i < 9) ? i : -1;
+  }
+
+  // --- 关闭当前界面（背包 / 合成台 / 箱子……）---
+  closeBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    closeBtn.classList.add('hit');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }));
+  });
+  const closeUp = () => closeBtn.classList.remove('hit');
+  closeBtn.addEventListener('pointerup', closeUp);
+  closeBtn.addEventListener('pointercancel', closeUp);
+  closeBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // --- 动作按钮 ---
   function press(code) {
@@ -283,6 +346,7 @@
         root.classList.toggle('on', want);
         if (!want) releaseAll();
       }
+      closeBtn.classList.toggle('on', !!g.ui.screen);
     }
     requestAnimationFrame(sync);
   })();
