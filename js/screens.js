@@ -10,10 +10,11 @@ class TitleScreen extends MenuScreen {
     const u = this.game.ui, cx = u.w / 2, y = u.h / 4 + 48;
     this.widgets = [
       { x: cx - 100, y, w: 200, h: 20, label: '单人游戏', onClick: () => this.game.ui.open(new WorldListScreen(this.game)) },
-      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '游戏说明', onClick: () => this.game.ui.open(new HelpScreen(this.game, this)) },
-      { x: cx - 100, y: y + 52, w: 200, h: 20, label: () => (CLOUD.loggedIn ? '云存档 · ' + (CLOUD.st.name || '已登录') : '账号 / 云存档'), onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
-      { x: cx - 100, y: y + 84, w: 98, h: 20, label: '选项…', onClick: () => this.game.ui.open(new OptionsScreen(this.game, this)) },
-      { x: cx + 2, y: y + 84, w: 98, h: 20, label: '全屏', onClick: () => toggleFullscreen() },
+      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '多人游戏 · 局域网', onClick: () => this.game.ui.open(new MultiplayerScreen(this.game)) },
+      { x: cx - 100, y: y + 52, w: 200, h: 20, label: '游戏说明', onClick: () => this.game.ui.open(new HelpScreen(this.game, this)) },
+      { x: cx - 100, y: y + 80, w: 200, h: 20, label: () => (CLOUD.loggedIn ? '云存档 · ' + (CLOUD.st.name || '已登录') : '账号 / 云存档'), onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
+      { x: cx - 100, y: y + 112, w: 98, h: 20, label: '选项…', onClick: () => this.game.ui.open(new OptionsScreen(this.game, this)) },
+      { x: cx + 2, y: y + 112, w: 98, h: 20, label: '全屏', onClick: () => toggleFullscreen() },
     ];
   }
   drawExtra(ui) {
@@ -241,14 +242,143 @@ class LoadingScreen extends MenuScreen {
   }
 }
 
+// ---------------------------------------------------------------------------
+class MultiplayerScreen extends MenuScreen {
+  constructor(game) {
+    super(game, '多人游戏 · 局域网');
+    this.bgDirt = true; this.titleY = 16;
+    this.net = game.net || (game.net = new NetSession(game));
+    this.name = this.net.name || this.net.defaultName();
+    this.net.setName(this.name);
+    if (this.net.role === 'guest') { this.net.leave(); }
+    if (this.net.role !== 'host') this.net.role = null;
+    this.status = '正在扫描同一 WiFi 里的房间…';
+    this.sel = null; this.scroll = 0;
+    this.listY = 44;
+    this.startScan();
+  }
+  startScan() {
+    const n = this.net;
+    if (!n.discovering) n.startDiscovery();
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      if (this.game.ui.screen !== this) { clearInterval(this.timer); return; }
+      if (this._joining) return;
+      this.layout();
+    }, 1000);
+  }
+  stopScan() {
+    clearInterval(this.timer);
+    if (this.net && !this.net.active) this.net.stopDiscovery();
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2;
+    this.listY = 40; this.listH = Math.max(46, u.h - 40 - 100);
+    const rooms = this.rooms();
+    this.widgets = [
+      { x: cx - 100, y: u.h - 80, w: 200, h: 20, label: () => this._joining ? '连接中…' : '创建房间（选一个世界）', enabled: !this._joining, onClick: () => this.create() },
+      { x: cx - 100, y: u.h - 56, w: 96, h: 20, label: () => '名字：' + this.name, onClick: () => this.editName() },
+      { x: cx + 4, y: u.h - 56, w: 96, h: 20, label: '重新扫描', onClick: () => { this.net.sig.broadcast('m', { k: 'who', from: this.net.id }); this.game.ui.message('正在重新扫描…', '#AAAAAA'); } },
+      { x: cx - 100, y: u.h - 32, w: 96, h: 20, label: '返回', onClick: () => this.back() },
+      { x: cx + 4, y: u.h - 32, w: 96, h: 20, label: () => '加入房间', enabled: this.sel != null && !this._joining, onClick: () => this.join() },
+    ];
+    if (this.sel != null && !this.roomById(this.sel)) this.sel = null;
+  }
+  rooms() {
+    const out = [];
+    for (const [id, r] of this.net.rooms) {
+      const i = r.info;
+      if (!i || i.room !== id) continue;
+      out.push(i);
+    }
+    out.sort((a, b) => (b.players || 0) - (a.players || 0));
+    return out;
+  }
+  roomById(id) { const r = this.net.rooms.get(id); return r && r.info; }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2;
+    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, this.listY, ui.w, this.listH);
+    const rooms = this.rooms();
+    if (!rooms.length) {
+      Font.center(c, this._joining ? '正在连接房主…' : '还没有发现房间', cx, this.listY + 16, '#AAAAAA');
+      Font.center(c, '让房主在「多人游戏」里创建房间，两台设备连同一个 WiFi', cx, this.listY + 30, '#777777');
+      Font.center(c, '最多 ' + NET.MAX_PLAYERS + ' 人 · 只走局域网，不经过服务器', cx, this.listY + 44, '#777777');
+    } else {
+      const vis = Math.floor(this.listH / 36);
+      rooms.slice(this.scroll, this.scroll + vis).forEach((r, i) => {
+        const y = this.listY + 4 + i * 36, x = cx - 130, idx = rooms.indexOf(r);
+        if (r.room === this.sel) {
+          c.strokeStyle = '#FFFFFF'; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, 265, 35);
+          c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 2, y - 2, 264, 34);
+        }
+        Font.draw(c, r.world || '世界', x + 4, y + 1, '#FFFFFF');
+        Font.draw(c, '房主 ' + (r.name || '玩家') + '  ·  房间 ' + r.room, x + 4, y + 12, '#AAAAAA');
+        Font.draw(c, (r.mode === 'creative' ? '创造' : '生存') + '  ·  ' + (r.players || 1) + '/' + (r.max || NET.MAX_PLAYERS) + ' 人', x + 4, y + 23, '#FFFF55');
+      });
+    }
+    Font.draw(c, this._joining ? '正在连接房主…' : '自动扫描中 · 只显示同一 WiFi 下的房间', 2, ui.h - 8, '#808080');
+  }
+  mouseDown(ui, mx, my, b) {
+    if (my >= this.listY && my < this.listY + this.listH && Math.abs(mx - ui.w / 2) < 132) {
+      const rooms = this.rooms();
+      const vis = Math.floor(this.listH / 36);
+      const i = Math.floor((my - this.listY - 4) / 36) + this.scroll;
+      if (i < rooms.length && i >= 0) {
+        this.sel = rooms[i].room;
+        this.layout(); Sound.init(); Sound.click();
+        return;
+      }
+    }
+    super.mouseDown(ui, mx, my, b);
+  }
+  wheel(ui, dy) {
+    const rooms = this.rooms();
+    this.scroll = clamp(this.scroll + Math.sign(dy), 0, Math.max(0, rooms.length - Math.floor(this.listH / 36)));
+  }
+  editName() {
+    const u = this.game.ui, cx = u.w / 2;
+    u.showInput(cx - 100, u.h - 56, 96, 14, this.name, (v) => {
+      this.name = (v.trim() || this.net.defaultName()).slice(0, 12);
+      this.net.setName(this.name);
+      u.hideInput(); this.layout();
+    }, { max: 12, onEsc: () => u.hideInput() });
+  }
+  create() {
+    this.stopScan();
+    this.game.ui.open(new WorldListScreen(this.game, true));
+  }
+  async join() {
+    if (this.sel == null || this._joining) return;
+    const room = this.roomById(this.sel);
+    if (!room) return;
+    this._joining = true; this.status = '正在连接…';
+    this.net.setName(this.name);
+    await this.net.joinRoom(this.sel);
+    this.layout();
+    // 连接结果由 NetSession 回调处理：成功会切到加载界面，失败会提示超时
+    setTimeout(() => { if (this.game.ui.screen === this) { this._joining = false; this.layout(); } }, 16000);
+  }
+  back() {
+    this.stopScan();
+    // 正在连接中就点返回时也要真正断开：role 已经是 guest，留着会被房主拉进游戏
+    this.net.leave();
+    this.game.ui.open(new TitleScreen(this.game));
+  }
+  onEsc() { this.back(); }
+}
+
 class WorldListScreen extends MenuScreen {
-  constructor(game) { super(game, '选择世界'); this.bgDirt = true; this.worlds = null; this.sel = -1; this.scroll = 0; DB.listWorlds().then(w => { this.worlds = w; this.layout(); }); }
+  constructor(game, hostMode) {
+    super(game, hostMode ? '选择要开房的世界' : '选择世界');
+    this.bgDirt = true; this.hostMode = !!hostMode; this.worlds = null; this.sel = -1; this.scroll = 0;
+    DB.listWorlds().then(w => { this.worlds = w; this.layout(); });
+  }
   layout() {
     const u = this.game.ui, cx = u.w / 2, by = u.h - 76;
     const has = this.sel >= 0 && this.worlds && this.worlds[this.sel];
     const canUp = has && !this.upBusy && window.CLOUD && CLOUD.loggedIn;
     this.widgets = [
-      { x: cx - 154, y: by, w: 150, h: 20, label: '进入选中的世界', enabled: !!has, onClick: () => this.play() },
+      { x: cx - 154, y: by, w: 150, h: 20, label: this.hostMode ? '用这个世界开房' : '进入选中的世界', enabled: !!has, onClick: () => this.play() },
       { x: cx + 4, y: by, w: 150, h: 20, label: '创建新的世界', onClick: () => this.game.ui.open(new CreateWorldScreen(this.game, this)) },
       { x: cx - 154, y: by + 24, w: 98, h: 20, label: () => this.upBusy ? '上传中…' : '上传到云端', enabled: !!canUp, onClick: () => this.uploadSel() },
       { x: cx - 52, y: by + 24, w: 98, h: 20, label: () => CLOUD.loggedIn ? '云存档…' : '登录云存档', onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
@@ -278,7 +408,14 @@ class WorldListScreen extends MenuScreen {
     this.upBusy = false;
     this.layout();
   }
-  play() { const w = this.worlds[this.sel]; if (w) this.game.loadWorld(w.id); }
+  play() {
+    const w = this.worlds[this.sel];
+    if (!w) return;
+    if (this.hostMode) {
+      this.game.pendingHost = true;
+      this.game.loadWorld(w.id);
+    } else this.game.loadWorld(w.id);
+  }
   async del() {
     const w = this.worlds[this.sel]; if (!w) return;
     if (this.confirmDel !== w.id) { this.confirmDel = w.id; this.game.ui.message(`再次点击“删除”以确认删除 “${w.name}”`, '#FF5555'); this.widgets[5].label = '确认删除？'; return; }
@@ -319,7 +456,7 @@ class WorldListScreen extends MenuScreen {
     super.mouseDown(ui, mx, my, b);
   }
   wheel(ui, dy) { if (this.worlds) this.scroll = clamp(this.scroll + Math.sign(dy), 0, Math.max(0, this.worlds.length - Math.floor(this.listH / 36))); }
-  onEsc() { this.game.ui.open(new TitleScreen(this.game)); }
+  onEsc() { this.game.ui.open(this.hostMode ? new MultiplayerScreen(this.game) : new TitleScreen(this.game)); }
 }
 
 class CreateWorldScreen extends MenuScreen {
@@ -547,8 +684,21 @@ class PauseScreen extends MenuScreen {
       { x: cx + 4, y: y + 48, w: 98, h: 20, label: () => '模式: ' + (g.mode === 'creative' ? '创造' : '生存'), onClick: () => { g.setMode(g.mode === 'creative' ? 'survival' : 'creative'); } },
       { x: cx - 102, y: y + 72, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
       { x: cx + 4, y: y + 72, w: 98, h: 20, label: '云存档', onClick: () => g.ui.open(new CloudScreen(g, this)) },
-      { x: cx - 102, y: y + 100, w: 204, h: 20, label: '保存并退回到标题屏幕', onClick: () => g.quitToTitle() },
+      {
+        x: cx - 102, y: y + 100, w: 204, h: 20,
+        label: () => (g.net && g.net.active) ? '离开房间' : '保存并退回到标题屏幕',
+        onClick: () => { if (g.net && g.net.active) g.net.leave(); else g.quitToTitle(); },
+      },
     ];
+  }
+  drawExtra(ui) {
+    const g = this.game;
+    if (g.net && g.net.active) {
+      const t = g.net.isHost
+        ? '房间 ' + g.net.room + ' · ' + (1 + g.net.connectedCount) + '/' + NET.MAX_PLAYERS + ' 人 · 等待同一 WiFi 的玩家'
+        : '已联机 · 房间 ' + g.net.room + ' · 房主 ' + (g.net.hostInfo && g.net.hostInfo.name || '玩家');
+      Font.center(ui.ctx, t, ui.w / 2, 24, '#55FF55');
+    }
   }
   onEsc() { this.game.ui.close(); }
 }
@@ -678,7 +828,18 @@ class ChatScreen extends MenuScreen {
 
 function runCommand(g, text) {
   const p = g.player, ui = g.ui;
-  if (!text.startsWith('/')) { ui.message('<玩家> ' + text); return; }
+  if (text.startsWith('/') && g.net && g.net.active && g.net.role === 'guest') {
+    const c0 = text.slice(1).trim();
+    if (c0 !== 'help' && c0 !== 'seed') { ui.message('联机时不能使用命令（只有房主可以）', '#FF5555'); return; }
+  }
+  if (!text.startsWith('/')) {
+    if (g.net && g.net.active) {
+      const nm = g.net.name || '玩家';
+      ui.message('<' + nm + '> ' + text);
+      g.net.sendChat(text);
+    } else ui.message('<玩家> ' + text);
+    return;
+  }
   const [cmd, ...a] = text.slice(1).split(/\s+/);
   const err = (m) => ui.message(m, '#FF5555');
   try {

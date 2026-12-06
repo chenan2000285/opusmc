@@ -39,6 +39,14 @@ class Game {
     this.breaking = null; this.useCd = 0; this.attackCd = 0;
     this.stats = { kills: 0, placed: 0, mined: 0, chainMined: 0 };
     this.adv = {};
+    // ---- 局域网联机状态 ----
+    this.net = null;                 // 当前联机会话（NetSession）
+    this.netWorld = false;           // 客机：世界来自房主，不写本地存档
+    this.netPlayerList = new Map();  // id -> RemotePlayer（自己屏幕上别人的形象）
+    this.netEntities = new Map();    // 房主广播的实体
+    this.netChunkQueue = [];
+    this.netWaitChunks = false;
+    this.pendingHost = false;
     this.lastTap = {};
     this.sleepFade = 0;
   }
@@ -195,6 +203,7 @@ class Game {
   }
   async saveWorld(quiet) {
     if (!this.worldMeta || this.state !== 'play') return;
+    if (this.netWorld || (this.worldMeta && this.worldMeta.id === 'net')) return;   // 联机客机的世界来自房主，不写本地存档
     const w = this.world, p = this.player, list = [];
     for (const ch of w.chunks.values()) if (ch.modified) { const rec = encodeChunk(ch); w.savedChunks.set(ckey(ch.cx, ch.cz), rec); list.push([ch.cx, ch.cz, rec]); ch.modified = false; }
     for (const k of this.dirtySaved) { const rec = w.savedChunks.get(k); if (rec) { const cx = Math.floor(k / 65536) - 32768, cz = (k % 65536) - 32768; list.push([cx, cz, rec]); } }
@@ -212,10 +221,88 @@ class Game {
     } catch (e) { this.ui.message('保存失败: ' + e.message, '#FF5555'); }
   }
   async quitToTitle() {
+    if (this.net && this.net.active) { this._netQuitting = true; this.net.leave(); }
     await this.saveWorld(true);
     this.worldMeta = null;
     this.ui.cursor = null;
     this.startTitle();
+  }
+
+  // ---- 局域网联机 -------------------------------------------------------------------
+  // 房主：世界进入 play 后开房，等待同一 WiFi 的人自动发现
+  async startHost() {
+    if (this.net && this.net.active) return;
+    const s = this.net = new NetSession(this);
+    const room = await s.hostRoom();
+    this.ui.message('房间已开启：' + room + ' —— 同一 WiFi 的玩家会自动看到', '#55FF55');
+    this.ui.message('按 Esc → 离开房间 可结束联机', '#AAAAAA');
+  }
+  // 客机：收到房主的世界信息后加载
+  startNetClient(info) {
+    this.netWorld = true;
+    this.worldMeta = { id: 'net', name: info.world || '联机世界', seed: info.seed, mode: info.mode, flat: !!info.flat, time: info.time, spawn: info.spawn };
+    this.setupWorld(info.seed);
+    this.world.flat = !!info.flat;
+    this.world.savedChunks = new Map();
+    this.dirtySaved = new Set();
+    this.mode = info.mode;
+    this.worldTime = info.time || 1000;
+    this.weather = info.weather || 0; this.rainTarget = info.rain || 0;
+    this.adv = {}; this.stats = { kills: 0, placed: 0, mined: 0 };
+    this.tutorial = -1; this.tutStat = { moved: 0 };
+    const sp = info.spawn || [0, 80, 0];
+    const p = this.player = new Player(this, sp[0] + 0.5, sp[1] + 1, sp[2] + 0.5);
+    p.spawn = [sp[0], sp[1], sp[2]];
+    p.needsGround = true;   // 出生点如果被方块占住，加载完成后自动落到地面上
+    this.pendingMobs = []; this.blockEntities = new Map();
+    this.state = 'loading';
+    this.netWaitChunks = true;
+    this.loadStart = performance.now();
+    this.noticeNet = '已加入「' + (info.world || '联机世界') + '」（房主：' + (info.name || '玩家') + '）';
+    // 已经在房间里的其他玩家
+    const net = this.net;
+    if (net && info.players) for (const o of info.players) {
+      if (o.id === net.id) continue;
+      net._applyRemotePlayer({ id: o.id, name: o.name, x: sp[0] + 0.5, y: sp[1] + 1, z: sp[2] + 0.5, yaw: 0, pitch: 0, sneak: 0, hp: 20, food: 20, item: -1, swing: 0 });
+    }
+  }
+  netChunksDone() {
+    const w = this.world;
+    if (!w) return;
+    for (const c of (this.netChunkQueue || [])) {
+      try { w.savedChunks.set(ckey(c.cx, c.cz), netChunkUnpack(c)); } catch (e) { }
+    }
+    this.netChunkQueue = [];
+    this.netWaitChunks = false;
+  }
+  netLeft() {
+    this.netWorld = false;
+    this.pendingHost = false;
+    if (this._netQuitting) { this._netQuitting = false; return; }
+    if (this.state === 'play' || this.state === 'loading') this.quitToTitle();
+  }
+  // 远程玩家头顶名字
+  drawNametags(a) {
+    if (!this.netPlayerList || !this.netPlayerList.size) return;
+    const r = this.renderer, ui = this.ui, c = ui.ctx, vp = r.vp;
+    for (const rp of this.netPlayerList.values()) {
+      if (rp.dead) continue;
+      const ip = rp.ipos(a);
+      const x = ip[0], y = ip[1] + rp.h + 0.5, z = ip[2];
+      const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+      if (w <= 0.05) continue;
+      const nx = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / w;
+      const ny = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / w;
+      if (nx < -1.3 || nx > 1.3 || ny < -1.3 || ny > 1.3) continue;
+      const sx = (nx * 0.5 + 0.5) * ui.w, sy = (-ny * 0.5 + 0.5) * ui.h;
+      Font.center(c, rp.netName, sx, sy, '#FFFFFF');
+      // 血量
+      const hp = Math.max(0, Math.min(20, rp.netHp | 0));
+      const bw = 30, bx = Math.round(sx - bw / 2), by = Math.round(sy + 9);
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(bx - 1, by - 1, bw + 2, 4);
+      c.fillStyle = hp > 10 ? '#55FF55' : hp > 5 ? '#FFFF55' : '#FF5555';
+      c.fillRect(bx, by, Math.round(bw * hp / 20), 2);
+    }
   }
 
   // ---- chunk streaming ------------------------------------------------------------
@@ -353,6 +440,8 @@ class Game {
       return;
     }
     if (this.state === 'loading') {
+      // 客机：等房主把改动过的区块发完再开始生成，否则会先按种子生成一份再看看覆盖
+      if (this.netWaitChunks) { this.loadProgress = 0.1; return; }
       this.updateChunks(30);
       const p = this.player, pcx = Math.floor(p.pos[0]) >> 4, pcz = Math.floor(p.pos[2]) >> 4;
       let ready = 0, need = 0;
@@ -376,18 +465,22 @@ class Game {
         }
         this.state = 'play';
         this.ui.close();
-        this.ui.message(`欢迎来到 ${this.worldMeta.name}！按 H 查看操作说明。`, '#FFFF55');
+        if (this.netWaitChunks) this.netWaitChunks = false;
+        if (this.noticeNet) { this.ui.message(this.noticeNet, '#55FF55'); this.noticeNet = null; }
+        else this.ui.message(`欢迎来到 ${this.worldMeta.name}！按 H 查看操作说明。`, '#FFFF55');
         this.lastSave = now;
         this.lastCloud = now;
         Sound.init();
+        if (this.pendingHost) { this.pendingHost = false; this.startHost(); }
       }
       return;
     }
     if (this.state !== 'play') return;
     this.updateChunks(6);
+    if (this.net && this.net.active) this.net.update(dt);
     if (now - this.lastSave > 45000) { this.lastSave = now; this.saveWorld(true); }
     // 云存档自动上传：默认每 60 秒一次（登录后生效，可在单人游戏页开关）
-    if (window.CLOUD && CLOUD.autoOn && CLOUD.loggedIn && now - (this.lastCloud || 0) > 60000) {
+    if (!this.netWorld && window.CLOUD && CLOUD.autoOn && CLOUD.loggedIn && now - (this.lastCloud || 0) > 60000) {
       this.lastCloud = now;
       CLOUD.autoUpload(this);
     }
@@ -405,8 +498,9 @@ class Game {
     this.world.time++;
     this.worldTime++;
     const p = this.player;
-    // weather
-    if (--this.weatherTimer < 0) { this.rainTarget = this.rainTarget ? 0 : 1; this.weatherTimer = this.rainTarget ? 6000 + Math.random() * 12000 : 12000 + Math.random() * 36000; }
+    // weather（客机的天气由房主广播）
+    const hostSim = !this.net || this.net.isHost;
+    if (hostSim && --this.weatherTimer < 0) { this.rainTarget = this.rainTarget ? 0 : 1; this.weatherTimer = this.rainTarget ? 6000 + Math.random() * 12000 : 12000 + Math.random() * 36000; }
     this.weather += clamp(this.rainTarget - this.weather, -0.01, 0.01);
     const input = this.ui.screen ? { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false } : this.readInput();
     if (this.tickSleep()) { }
@@ -414,18 +508,28 @@ class Game {
     else p.tick(input);
     if (p.pos[1] < SEA - 30 && !this.adv.deep && p.pos[1] < 16) this.grant('deep');
     this.handleInteraction();
-    // entities
-    for (const e of this.entities) {
+    // entities（联机时只有房主模拟生物和掉落物，客机只渲染）
+    if (hostSim) for (const e of this.entities) {
       if (e.dead) continue;
+      if (window.RemotePlayer && e instanceof RemotePlayer) continue; // 位置由网络包驱动
       if (!this.world.isLoaded(Math.floor(e.pos[0]), Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) + 16, Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) - 16, Math.floor(e.pos[2]))) { e.savePrev(); continue; }
+      e.tick();
+    }
+    else for (const e of this.entities) {
+      // 客机：网络同步的实体（有 netId）位置由房主决定，只 tick 自己在本地生成的（箭、雪球等）
+      if (e.dead) continue;
+      if (e.netId) { if (e.savePrev) e.savePrev(); continue; }
+      if (!this.world.isLoaded(Math.floor(e.pos[0]), Math.floor(e.pos[2]))) { e.savePrev(); continue; }
       e.tick();
     }
     this.entities = this.entities.filter(e => !e.dead);
     this.particles.tick();
-    this.world.tickScheduled();
-    this.world.randomTick(Math.floor(p.pos[0]), Math.floor(p.pos[2]), this.rng || (this.rng = RNG(12345)));
-    this.tickFurnaces();
-    if (this.tickCount % 20 === 0) this.spawnMobs();
+    if (hostSim) {
+      this.world.tickScheduled();
+      this.world.randomTick(Math.floor(p.pos[0]), Math.floor(p.pos[2]), this.rng || (this.rng = RNG(12345)));
+      this.tickFurnaces();
+      if (this.tickCount % 20 === 0) this.spawnMobs();
+    }
     if (this.tutorial >= 0) {
       this.tutStat.moved += Math.hypot(p.pos[0] - p.prev[0], p.pos[2] - p.prev[2]);
       if (this.ui.screen instanceof ContainerScreen) this.tutStat.inv = true;
@@ -527,8 +631,24 @@ class Game {
   }
 
   // ---- hooks from world/entities ------------------------------------------------------------
+  onBlockMeta(x, y, z, meta) {
+    // 门/活板门/作物/音符盒这类只改 meta 的变化也要同步
+    if (!this.net || !this.net.active || this.net.suppress) return;
+    this.net.queueMeta(x, y, z, meta);
+  }
   onBlockChanged(x, y, z, old, id, oldMeta) {
     if (old === id) return;
+    // 应用远端方块改动时只改世界，不触发掉落/方块实体之类的本地副作用
+    if (this.net && this.net.remoteApply) {
+      // 方块没了/换了，客机本地的箱子、熔炉内容也一并清掉（掉落物由房主同步）
+      const k0 = `${x},${y},${z}`, be0 = this.blockEntities.get(k0);
+      if (be0 && this.net._beWatching !== be0) this.blockEntities.delete(k0);
+      if (this.net.isHost) { this.net.beLock.delete(k0); this.net.beLockT.delete(k0); }
+      return;
+    }
+    if (this.net && this.net.isHost) this.net.beLock.delete(`${x},${y},${z}`);
+    // 联机：把本机产生的方块变化同步出去（房主广播 / 客机发给房主）
+    if (this.net && this.net.active) this.net.queueBlock(x, y, z, id, this.world.getMeta(x, y, z));
     const k = `${x},${y},${z}`;
     const be = this.blockEntities.get(k);
     if (be && id !== 52 && id !== 20 && id !== 117) {
@@ -539,6 +659,8 @@ class Game {
     }
   }
   onNeighborUpdate(x, y, z, id) {
+    // 应用远端方块改动时不要在本机再跑一遍重力/支撑判定，否则客机会多掉一份方块
+    if (this.net && this.net.remoteApply) return;
     const w = this.world, b = BLOCKS[id];
     if (b.gravity) {
       const below = w.getBlock(x, y - 1, z);
@@ -651,11 +773,39 @@ class Game {
   }
 
   // ---- mob spawning ----------------------------------------------------------------------
+  // 联机时房主也要围着客机刷新怪，否则客人跑远一点就一只怪都没有
+  mobSpawnCenter() {
+    const p = this.player;
+    const cands = [[p.pos[0], p.pos[2]]];
+    const net = this.net;
+    if (net && net.isHost && net.remotePlayers) {
+      for (const rp of net.remotePlayers.values()) {
+        if (typeof rp.x === 'number' && typeof rp.z === 'number') cands.push([rp.x, rp.z]);
+      }
+    }
+    return cands[(Math.random() * cands.length) | 0];
+  }
+  // 离任意玩家（含客机）最近的水平距离，用来决定生物是否该消失
+  nearestPlayerDist(x, z) {
+    const p = this.player;
+    let best = Math.hypot(p.pos[0] - x, p.pos[2] - z);
+    const net = this.net;
+    if (net && net.isHost && net.remotePlayers) {
+      for (const rp of net.remotePlayers.values()) {
+        if (typeof rp.x !== 'number' || typeof rp.z !== 'number') continue;
+        const d = Math.hypot(rp.x - x, rp.z - z);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
   spawnMobs() {
     if (this.mode === 'creative' && !this.settings.creativeMobs) { }
-    const p = this.player, w = this.world;
+    const w = this.world;
+    const sc = this.mobSpawnCenter();
+    const p = { pos: [sc[0], 0, sc[1]] };
     const hostiles = this.entities.filter(e => e instanceof Mob && e.T.hostile).length;
-    const passives = this.entities.filter(e => e instanceof Mob && e.T.passive && e.distTo(p) < 96).length;
+    const passives = this.entities.filter(e => e instanceof Mob && e.T.passive && Math.hypot(e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]) < 96).length;
     const day = this.daylight();
     for (let attempt = 0; attempt < 3; attempt++) {
       const a = Math.random() * Math.PI * 2, d = 24 + Math.random() * 40;
@@ -716,7 +866,33 @@ class Game {
       }
     }
   }
-  markBlockEntity() { }
+  markBlockEntity(be) {
+    // 客机：容器内容每次变化都即时回传给房主（房主自己改的由保存流程处理）
+    if (be && this.net && this.net.active && this.net.role === 'guest' && this.net.beValid(be.pos[0], be.pos[1], be.pos[2], be.type)) this.net.sendBE(be);
+  }
+  lockBE(be) {
+    if (!be || !be.pos) return true;
+    if (!this.net || !this.net.active) return true;
+    if (!this.net.isHost) return true;         // 客机的占用在房主那边判
+    const busy = this.net.beBusyName(be.pos[0], be.pos[1], be.pos[2]);
+    if (busy) { this.ui.message(busy + ' 正在使用这个容器', '#FF5555'); return false; }
+    this.net.lockBE(be.pos[0], be.pos[1], be.pos[2]);
+    return true;
+  }
+  releaseBE(be) {
+    if (!be || !be.pos) return;
+    if (!this.net || !this.net.active) return;
+    if (this.net.isHost) this.net.unlockBE(be.pos[0], be.pos[1], be.pos[2]);
+    else if (this.net._beWatching === be) {
+      // 容器已经被拆掉时不能再回传槽位：房主会照坐标重建一个空容器把物品塞进去
+      if (this.net.beValid(be.pos[0], be.pos[1], be.pos[2], be.type)) this.net.sendBE(be);
+      this.net.stopWatch(be);
+    }
+  }
+  openNetContainer(be) {
+    if (be.type === 'chest') { this.ui.open(new ChestScreen(this, be)); Sound.door(be.pos, true); }
+    else this.ui.open(new FurnaceScreen(this, be));
+  }
   getBlockEntity(x, y, z, type) {
     const k = `${x},${y},${z}`;
     let be = this.blockEntities.get(k);
@@ -810,7 +986,13 @@ class Game {
     this.deathMsg = '玩家' + msg;
     this.ui.message(this.deathMsg, '#FFFFFF');
     // drop inventory
-    for (let i = 0; i < 40; i++) { const s = p.inv.slots[i]; if (s) { this.dropItem(p.pos[0], p.pos[1] + 1, p.pos[2], s, [(Math.random() - 0.5) * 0.5, 0.3, (Math.random() - 0.5) * 0.5]); p.inv.slots[i] = null; } }
+    if (this.net && this.net.active && this.net.role === 'guest') {
+      const list = [];
+      for (let i = 0; i < 40; i++) { const s = p.inv.slots[i]; if (s) { list.push({ id: s.id, count: s.count, dmg: s.dmg || 0 }); p.inv.slots[i] = null; } }
+      if (list.length) this.net.sendDeathDrops(p.pos, list);
+    } else {
+      for (let i = 0; i < 40; i++) { const s = p.inv.slots[i]; if (s) { this.dropItem(p.pos[0], p.pos[1] + 1, p.pos[2], s, [(Math.random() - 0.5) * 0.5, 0.3, (Math.random() - 0.5) * 0.5]); p.inv.slots[i] = null; } }
+    }
     this.deathScore = p.xp; p.xp = 0;
     setTimeout(() => { if (this.state === 'play') this.ui.open(new DeathScreen(this)); }, 1000);
   }
@@ -834,6 +1016,12 @@ class Game {
   dropFromPlayer(stack) {
     const p = this.player;
     const dir = this.lookDir();
+    if (this.net && this.net.active && this.net.role === 'guest') {
+      this.net.sendDrop(p.pos, p.eye(), dir, stack);
+      if (this.mode !== 'creative') p.inv.slots[p.inv.sel] = null;
+      p.swingT = 6;
+      return;
+    }
     const e = this.dropItem(p.pos[0], p.pos[1] + p.eye() - 0.3, p.pos[2], stack, [dir[0] * 0.3, dir[1] * 0.3 + 0.1, dir[2] * 0.3]);
     if (e) e.pickup = 40;
   }
@@ -890,7 +1078,10 @@ class Game {
       if (d > R) continue;
       const imp = 1 - d / R;
       const dir = [(e.pos[0] - x) / (d || 1), (e.pos[1] + e.h / 2 - y) / (d || 1), (e.pos[2] - z) / (d || 1)];
-      if (e instanceof Living) e.hurt(Math.floor((imp * imp + imp) / 2 * 7 * R + 1), { type: 'explosion', attacker: source && source.T ? source : null });
+      // 远端玩家/怪物由各自的一端模拟，本机不结算他们的伤害（否则本地会把别人打死卡住）
+      const guestSide = this.net && this.net.role === 'guest';
+      const skipHurt = guestSide && e !== this.player && (e.netId || (window.RemotePlayer && e instanceof RemotePlayer));
+      if (e instanceof Living && !skipHurt) e.hurt(Math.floor((imp * imp + imp) / 2 * 7 * R + 1), { type: 'explosion', attacker: source && source.T ? source : null });
       e.vel[0] += dir[0] * imp; e.vel[1] += dir[1] * imp + 0.1; e.vel[2] += dir[2] * imp;
     }
     for (let i = 0; i < 24; i++) this.particles.spawn('explosion', x + (Math.random() - 0.5) * power * 1.5, y + (Math.random() - 0.5) * power * 1.5, z + (Math.random() - 0.5) * power * 1.5, 0, 0, 0);
@@ -1035,23 +1226,34 @@ class Game {
     if (b.tool === 'shears') return true;
     return !!(def && def.tool && def.tool.type === b.tool && def.tool.level >= b.level);
   }
-  breakBlock(x, y, z, natural, silent, chainDepth) {
+  breakBlock(x, y, z, natural, silent, chainDepth, heldOverride) {
     const cd = chainDepth || 0;
     const w = this.world, id = w.getBlock(x, y, z), meta = w.getMeta(x, y, z);
     if (!id || IS_FLUID[id]) return;
     const b = BLOCKS[id];
-    const p = this.player, held = natural ? null : p.inv.held;
+    const p = this.player;
+    const localHeld = heldOverride === undefined || heldOverride === null;
+    // 房主替客机结算掉落时，要用客机手上的工具判定，但不能改房主的工具/背包
+    const held = natural ? null : (localHeld ? p.inv.held : heldOverride);
+    // 联机客机：本机只做视觉移除，方块掉落和经验交给房主决定
+    const remote = !!(this.net && this.net.suppress > 0);
+    const guest = !!(this.net && this.net.role === 'guest' && !remote);
+    const worldOnly = guest || remote;
+    if (guest) this.net.suppress++;
     if (!silent) { Sound.block('break', b.sound, [x + 0.5, y + 0.5, z + 0.5]); if (cd === 0) this.particles.blockBreak(x, y, z, id, meta); }
     else if (cd === 0) this.particles.blockBreak(x, y, z, id, meta);
-    if (this.mode !== 'creative' || natural) {
+    if (!worldOnly && (this.mode !== 'creative' || natural)) {
       if (natural || this.canHarvest(id, held)) this.dropBlockLoot(x, y, z, id, meta, held);
       if (!natural) {
         if (cd === 0) {
-          p.exhaust(0.005);
-          if (held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
+          if (localHeld) p.exhaust(0.005);
+          if (localHeld && held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
         }
         const xp = { coal_ore: [0, 2], deepslate_coal_ore: [0, 2], diamond_ore: [3, 7], deepslate_diamond_ore: [3, 7], redstone_ore: [1, 5], lapis_ore: [2, 5], emerald_ore: [3, 7] }[b.key];
-        if (xp && this.canHarvest(id, held)) this.addXp(xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
+        if (xp && this.canHarvest(id, held)) {
+          const n = xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1));
+          if (localHeld) this.addXp(n); else this._netXp = (this._netXp || 0) + n;   // 客机挖的矿，经验发回客机
+        }
         this.stats.mined++;
       }
     }
@@ -1060,13 +1262,19 @@ class Game {
     if (b.bed) {
       const R = [4, 1, 5, 0][meta & 3], D2 = DIRS[(meta & 4) ? OPP[R] : R];
       const ox = x + D2[0], oz = z + D2[2];
-      if (w.getBlock(ox, y, oz) === id) { if ((meta & 4) && this.mode !== 'creative' && !natural) this.dropBlockLoot(ox, y, oz, id, 0, null); w.setBlock(ox, y, oz, 0, 0, 1); }
+      if (w.getBlock(ox, y, oz) === id) { if ((meta & 4) && !worldOnly && this.mode !== 'creative' && !natural) this.dropBlockLoot(ox, y, oz, id, 0, null); w.setBlock(ox, y, oz, 0, 0, 1); }
     }
     // water fills in when breaking next to water? (handled by fluid ticks via notify)
     w.setBlock(x, y, z, 0, 0);
     if (id === 35 && w.getBlock(x, y - 1, z) !== 0 && this.mode !== 'creative' && !natural) w.setBlock(x, y, z, WATER, 0);
+    if (guest) {
+      // 客机：耐久在本机扣，掉落/连锁由房主按 m.held 判定
+      if (localHeld && held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
+      this.net.suppress--;
+      if (!natural) this.net.sendDig(x, y, z, held || null, id, meta);
+    }
     if (!natural) {
-      if (cd === 0) { this.flushMesh(); this.chainBreak(x, y, z, id); }
+      if (cd === 0) { this.flushMesh(); if (!guest) this.chainBreak(x, y, z, id); }
     }
   }
   // 连锁采集：挖掉一个方块后，把相连的同类方块一起挖掉（手机触屏长按同样生效）
@@ -1137,6 +1345,16 @@ class Game {
     const crit = p.vel[1] < -0.05 && !p.onGround && !p.inWater;
     if (crit) { dmg *= 1.5; for (let i = 0; i < 12; i++) this.particles.spawn('crit', e.pos[0] + (Math.random() - 0.5) * e.w, e.pos[1] + Math.random() * e.h, e.pos[2] + (Math.random() - 0.5) * e.w, (Math.random() - 0.5) * 0.3, Math.random() * 0.3, (Math.random() - 0.5) * 0.3); }
     const knock = p.sprinting ? 0.8 : 0.4;
+    // 联机客机：怪物由房主模拟，伤害发给房主结算，避免本地击杀后掉落两份
+    if (this.net && this.net.role === 'guest' && e.netId) {
+      this.net.sendHit(e.netId, Math.round(dmg), p.pos, knock, crit);
+      p.swingT = 6;
+      this.attackCd = 10;
+      if (def && def.durability) this.damageHeld(def.tool && def.tool.type === 'sword' ? 1 : 2);
+      p.exhaust(0.1);
+      if (p.sprinting) p.sprinting = false;
+      return;
+    }
     if (e.hurt(dmg, { type: 'player', attacker: p, knockFrom: p.pos, knock, player: true })) {
       if (def && def.durability) this.damageHeld(def.tool && def.tool.type === 'sword' ? 1 : 2);
       p.exhaust(0.1);
@@ -1162,6 +1380,27 @@ class Game {
     p.usingItem = null; p.useT = 0;
     this.useCd = 4;
   }
+  shearMob(e) {
+    if (!e || e.type !== 'sheep' || e.sheared) return false;
+    e.sheared = true;
+    for (let i = 0, n = 1 + ((Math.random() * 3) | 0); i < n; i++) this.dropItem(e.pos[0], e.pos[1] + 1, e.pos[2], makeStack(128 + e.woolColor, 1));
+    Sound.noise(e.pos, { freq: 3000, q: 3, dur: 0.15, vol: 0.4 });
+    return true;
+  }
+  feedMob(e) {
+    if (!e || !e.T || !e.T.food || e.loveT || e.baby) return false;
+    e.loveT = 600;
+    for (let i = 0; i < 6; i++) this.particles.spawn('heart', e.pos[0] + (Math.random() - 0.5), e.pos[1] + e.h + Math.random() * 0.5, e.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
+    const mate = this.entities.find(o => o !== e && o instanceof Mob && o.type === e.type && o.loveT > 0 && o.distTo(e) < 8);
+    if (mate) {
+      e.loveT = 0; mate.loveT = 0;
+      const baby = new Mob(this, e.type, (e.pos[0] + mate.pos[0]) / 2, e.pos[1], (e.pos[2] + mate.pos[2]) / 2).makeBaby();
+      this.entities.push(baby);
+      for (let i = 0; i < 8; i++) this.particles.spawn('heart', baby.pos[0] + (Math.random() - 0.5), baby.pos[1] + 1 + Math.random() * 0.5, baby.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
+      this.addXp(1 + ((Math.random() * 7) | 0));
+    }
+    return true;
+  }
   releaseBow() {
     const p = this.player, t = p.useT;
     let f = t / 20; f = (f * f + f * 2) / 3; if (f > 1) f = 1;
@@ -1183,12 +1422,18 @@ class Game {
     if (this.targetEntity && held) {
       const e = this.targetEntity;
       if (def.key === 'shears' && e.type === 'sheep' && !e.sheared) {
+        if (this.net && this.net.active && this.net.role === 'guest' && e.netId) { this.net.mobUse(e.netId, 'shear'); this.damageHeld(1); p.swingT = 6; return; }
         e.sheared = true;
         for (let i = 0, n = 1 + ((Math.random() * 3) | 0); i < n; i++) this.dropItem(e.pos[0], e.pos[1] + 1, e.pos[2], makeStack(128 + e.woolColor, 1));
         Sound.noise(e.pos, { freq: 3000, q: 3, dur: 0.15, vol: 0.4 });
         this.damageHeld(1); p.swingT = 6; return;
       }
       if (e.T && e.T.food && held.id === item(e.T.food) && !e.loveT && !e.baby) {
+        if (this.net && this.net.active && this.net.role === 'guest' && e.netId) {
+          this.net.mobUse(e.netId, 'feed', held.id);
+          if (this.mode !== 'creative') { held.count--; if (!held.count) p.inv.slots[p.inv.sel] = null; }
+          p.swingT = 6; return;
+        }
         e.loveT = 600;
         for (let i = 0; i < 6; i++) this.particles.spawn('heart', e.pos[0] + (Math.random() - 0.5), e.pos[1] + e.h + Math.random() * 0.5, e.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
         if (this.mode !== 'creative') { held.count--; if (!held.count) p.inv.slots[p.inv.sel] = null; }
@@ -1209,8 +1454,20 @@ class Game {
       const b = BLOCKS[t.id];
       const [x, y, z] = t.pos;
       if (b.onUse === 'crafting') { this.ui.open(new CraftingScreen(this, 3)); return; }
-      if (b.onUse === 'furnace') { this.ui.open(new FurnaceScreen(this, this.getBlockEntity(x, y, z, 'furnace'))); return; }
+      if (b.onUse === 'furnace') {
+        if (this.net && this.net.active) {
+          const be0 = this.getBlockEntity(x, y, z, 'furnace');
+          if (!this.lockBE(be0)) return;
+          if (this.net.role === 'guest' && this.net.requestBE(x, y, z, 'furnace')) return;
+        }
+        this.ui.open(new FurnaceScreen(this, this.getBlockEntity(x, y, z, 'furnace'))); return;
+      }
       if (b.onUse === 'chest') {
+        if (this.net && this.net.active) {
+          const be0 = this.getBlockEntity(x, y, z, 'chest');
+          if (!this.lockBE(be0) && this.net.isHost) return;
+          if (this.net.role === 'guest' && this.net.requestBE(x, y, z, 'chest')) return;
+        }
         const be = this.getBlockEntity(x, y, z, 'chest');
         if (w.getMeta(x, y, z) & 8) { this.fillLoot(be, x, y, z); w.setMeta(x, y, z, w.getMeta(x, y, z) & 7); }
         this.ui.open(new ChestScreen(this, be)); Sound.door([x, y, z], true); return;
@@ -1224,7 +1481,15 @@ class Game {
       }
       if (b.bed) { this.trySleep(x, y, z); p.swingT = 6; return; }
       if (b.trapdoor) { w.setMeta(x, y, z, w.getMeta(x, y, z) ^ 4); Sound.door([x, y, z], true); p.swingT = 6; this.flushMesh(); return; }
-      if (t.id === 26 && def && def.key === 'flint_and_steel') { w.setBlock(x, y, z, 0, 0); this.entities.push(new PrimedTNT(this, x, y, z)); this.damageHeld(1); p.swingT = 6; return; }
+      if (t.id === 26 && def && def.key === 'flint_and_steel') {
+        if (this.net && this.net.active && this.net.role === 'guest') {
+          // 客机点燃的 TNT 由房主模拟爆炸，掉落和伤害都在房主那边结算
+          this.net.placeTNT(x, y, z);
+          w.setBlock(x, y, z, 0, 0);
+          this.damageHeld(1); p.swingT = 6; return;
+        }
+        w.setBlock(x, y, z, 0, 0); this.entities.push(new PrimedTNT(this, x, y, z)); this.damageHeld(1); p.swingT = 6; return;
+      }
     }
     if (!held) return;
     if (def.armor) {
