@@ -1075,8 +1075,10 @@ class Game {
     const b = BLOCKS[id];
     if (!b) return;
     const key = b.key || '';
-    const ok = /(?:^|_)(?:log|wood|planks|ore|leaves|stem|hyphae)(?:_|$)/.test(key) || /ore$/.test(key) || key === 'sugar_cane' || key === 'bamboo';
-    if (!ok) return;
+    // 只连锁「木头」和「矿石」：木板 / 树叶 / 石头 / 泥土 / 甘蔗之类一律不连锁
+    const isLog = /^(?:oak|birch|spruce|jungle|acacia|dark_oak|cherry|mangrove|crimson|warped)_(?:log|wood|stem|hyphae)$/.test(key);
+    const isOre = /_ore$/.test(key);
+    if (!isLog && !isOre) return;
     const w = this.world, max = Math.max(4, Math.min(128, this.settings.chainLimit || 64));
     const seen = new Set([x0 + ',' + y0 + ',' + z0]);
     const q = [[x0, y0, z0]];
