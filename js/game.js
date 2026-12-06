@@ -203,11 +203,6 @@ class Game {
       await DB.putChunks(m.id, list);
       await DB.putWorld(m);
       if (!quiet) this.ui.message('世界已保存', '#AAAAAA');
-      // 登录且开着自动同步：节流上传到云端（不阻塞本地保存）
-      if (window.CLOUD && CLOUD.loggedIn && this.settings.cloudAuto && !CLOUD.busy && Date.now() - CLOUD.lastSync > 60000) {
-        CLOUD.busy = true;
-        CLOUD.upload(m, w.savedChunks).catch((e) => { CLOUD.lastError = e.message; }).then(() => { CLOUD.busy = false; });
-      }
     } catch (e) { this.ui.message('保存失败: ' + e.message, '#FF5555'); }
   }
   async quitToTitle() {
