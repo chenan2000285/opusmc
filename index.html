@@ -45,5 +45,28 @@
   // hide boot splash once the title screen is up
   (function wait() { if (window.game && window.game.state !== 'boot') document.getElementById('boot').style.display = 'none'; else setTimeout(wait, 100); })();
 </script>
+<script>
+  // 临时自检：地址栏加 ?diag=1 打开，左上角会显示触屏状态，方便真机反馈
+  window.__BUILD = '20261206-2005';
+  (function () {
+    if (!/[?&]diag=1/.test(location.search)) return;
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:6px;top:6px;z-index:99999;background:rgba(0,0,0,.8);color:#7fff7f;' +
+      'font:12px/1.5 monospace;padding:6px 8px;border-radius:6px;white-space:pre;pointer-events:none';
+    document.body.appendChild(d);
+    setInterval(function () {
+      var g = window.game, t = document.getElementById('tctl');
+      d.textContent = [
+        'build ' + window.__BUILD,
+        'device ' + (window.DEVICE ? DEVICE.mode() + ' / touch=' + DEVICE.isTouch() : 'no'),
+        'touchjs ' + (window.__opusTouch ? 'on' : 'off') + '  layer ' + (t ? 'yes' : 'NO'),
+        'class ' + (t ? (t.className || '(空)') : '-'),
+        'game ' + (g ? g.state : 'none') + '  ui ' + (g && g.ui ? 'ok' : 'none'),
+        'screen ' + (g && g.ui && g.ui.screen ? 'open' : 'none'),
+        'inner ' + innerWidth + 'x' + innerHeight
+      ].join('\n');
+    }, 400);
+  })();
+</script>
 </body>
 </html>
