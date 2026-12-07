@@ -1363,7 +1363,7 @@ class Game {
     const p = this.player, h = p.inv.held;
     if (!h || this.mode === 'creative') return;
     h.dmg = (h.dmg || 0) + n;
-    if (h.dmg >= ITEMS[h.id].durability) { p.inv.slots[p.inv.sel] = null; Sound.block('break', 'wood', p.pos); this.ui.actionBar = { text: ITEMS[h.id].cn + ' 损坏了', t: performance.now(), color: '#FF5555' }; }
+    if (h.dmg >= ITEMS[h.id].durability) { p.inv.slots[p.inv.sel] = null; Sound.itemBreak(p.pos); this.ui.actionBar = { text: ITEMS[h.id].cn + ' 损坏了', t: performance.now(), color: '#FF5555' }; }
   }
   flushMesh() {
     // remesh dirty sections near the player immediately for responsive edits

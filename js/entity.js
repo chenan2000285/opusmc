@@ -319,7 +319,7 @@ class Player extends Living {
     if (src && ['fall', 'drown', 'starve', 'void', 'fire'].includes(src.type)) return a;
     const armor = this.inv.armorPoints();
     if (armor) {
-      for (let i = 36; i < 40; i++) { const s = this.inv.slots[i]; if (s) { s.dmg = (s.dmg || 0) + 1; if (s.dmg >= ITEMS[s.id].durability) { this.inv.slots[i] = null; Sound.block('break', 'metal', this.pos); } } }
+      for (let i = 36; i < 40; i++) { const s = this.inv.slots[i]; if (s) { s.dmg = (s.dmg || 0) + 1; if (s.dmg >= ITEMS[s.id].durability) { this.inv.slots[i] = null; Sound.itemBreak(this.pos); } } }
     }
     return a * (1 - Math.min(20, armor) / 25);
   }
