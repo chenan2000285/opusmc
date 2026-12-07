@@ -28,17 +28,25 @@ void main(){
 const CHUNK_FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray u_tex;
+uniform sampler2DArray u_tex1; uniform float u_split;
 uniform float u_day; uniform vec3 u_fogColor; uniform vec2 u_fog; uniform float u_alphaTest; uniform vec4 u_colorMul;
 uniform float u_gamma; uniform vec3 u_nightTint;
 uniform sampler2D u_noise; uniform vec2 u_cloudOff; uniform float u_cloud;
 in vec2 v_uv; flat in uint v_layer; flat in uint v_overlay; in vec4 v_col; in vec2 v_light; in float v_dist; in vec2 v_wpos;
 out vec4 o;
 float bright(float x){ float a = x / (4.0 - 3.0 * x); float b = 1.0 - pow(1.0 - x, 3.0); return mix(a, b, u_gamma); }
+// 纹理数组可能被拆成两张（手机 GPU 层数上限 256），按层号选图
+vec4 texel(vec2 uv, uint layer){
+  float l = float(layer);
+  vec4 a = texture(u_tex, vec3(uv, min(l, u_split - 1.0)));
+  vec4 b = texture(u_tex1, vec3(uv, max(l - u_split, 0.0)));
+  return l < u_split ? a : b;
+}
 void main(){
-  vec4 t = texture(u_tex, vec3(v_uv, float(v_layer)));
+  vec4 t = texel(v_uv, v_layer);
   vec3 c;
   if (v_overlay > 0u) {
-    vec4 ov = texture(u_tex, vec3(v_uv, float(v_overlay)));
+    vec4 ov = texel(v_uv, v_overlay);
     c = mix(t.rgb, ov.rgb * v_col.rgb, ov.a);
   } else c = t.rgb * v_col.rgb;
   if (t.a < u_alphaTest) discard;
@@ -274,40 +282,52 @@ class Renderer {
     _spriteAlpha = new Uint8Array(n * 256);
     for (let i = 0; i < n * 256; i++) _spriteAlpha[i] = data[i * 4 + 3];
     this.tileData = data;
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    // 手机 GPU（Mali 等）的纹理数组层数上限通常只有 256，图集有 500+ 层时
+    // texStorage3D 会失败甚至丢上下文，表现为所有方块与图标全透明。
+    // 按上限把图集拆成 1~2 张纹理数组，着色器按层号选择。
     const levels = 5;
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, 16, 16, n);
-    let cur = new Uint8Array(data.buffer.slice(0)), size = 16;
+    const maxLayers = Math.max(1, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) || 256);
+    const base = new Uint8Array(data.buffer.slice(0));
     // pre-multiply-free mip generation that keeps color of transparent texels sane
-    for (let i = 0; i < n * 256; i++) if (cur[i * 4 + 3] === 0) { cur[i * 4] = cur[i * 4 + 1] = cur[i * 4 + 2] = 0; }
-    this.fillTransparent(cur, 16, n);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 16, 16, n, gl.RGBA, gl.UNSIGNED_BYTE, cur);
-    for (let l = 1; l < levels; l++) {
-      const ns = size >> 1;
-      const nx = new Uint8Array(ns * ns * n * 4);
-      for (let k = 0; k < n; k++) for (let y = 0; y < ns; y++) for (let x = 0; x < ns; x++) {
-        let r = 0, g = 0, b = 0, a = 0, w = 0;
-        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-          const i = ((k * size + y * 2 + dy) * size + x * 2 + dx) * 4;
-          const al = cur[i + 3];
-          a += al;
-          const ww = al + 1;
-          r += cur[i] * ww; g += cur[i + 1] * ww; b += cur[i + 2] * ww; w += ww;
+    for (let i = 0; i < n * 256; i++) if (base[i * 4 + 3] === 0) { base[i * 4] = base[i * 4 + 1] = base[i * 4 + 2] = 0; }
+    this.fillTransparent(base, 16, n);
+    const TILE_BYTES = 16 * 16 * 4;
+    this.texArrays = [];
+    for (let off = 0; off < n; off += maxLayers) {
+      const cnt = Math.min(maxLayers, n - off);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, 16, 16, cnt);
+      let cur = base.slice(off * TILE_BYTES, (off + cnt) * TILE_BYTES), size = 16;
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 16, 16, cnt, gl.RGBA, gl.UNSIGNED_BYTE, cur);
+      for (let l = 1; l < levels; l++) {
+        const ns = size >> 1;
+        const nx = new Uint8Array(ns * ns * cnt * 4);
+        for (let k = 0; k < cnt; k++) for (let y = 0; y < ns; y++) for (let x = 0; x < ns; x++) {
+          let r = 0, g = 0, b = 0, a = 0, w = 0;
+          for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+            const i = ((k * size + y * 2 + dy) * size + x * 2 + dx) * 4;
+            const al = cur[i + 3];
+            a += al;
+            const ww = al + 1;
+            r += cur[i] * ww; g += cur[i + 1] * ww; b += cur[i + 2] * ww; w += ww;
+          }
+          const o = ((k * ns + y) * ns + x) * 4;
+          nx[o] = r / w; nx[o + 1] = g / w; nx[o + 2] = b / w; nx[o + 3] = a / 4;
         }
-        const o = ((k * ns + y) * ns + x) * 4;
-        nx[o] = r / w; nx[o + 1] = g / w; nx[o + 2] = b / w; nx[o + 3] = a / 4;
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, 0, ns, ns, cnt, gl.RGBA, gl.UNSIGNED_BYTE, nx);
+        cur = nx; size = ns;
       }
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, 0, 0, ns, ns, n, gl.RGBA, gl.UNSIGNED_BYTE, nx);
-      cur = nx; size = ns;
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, levels - 1);
+      this.texArrays.push({ tex, base: off, count: cnt });
     }
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, levels - 1);
     // anisotropic filtering is intentionally off: on D3D (ANGLE) it also makes magnification linear and blurs the pixel art
-    this.texArray = tex;
+    this.texArray = this.texArrays[0].tex;
+    this.texSplit = this.texArrays[0].count;
     initAnimTable();
 
     // ---- 2D images
@@ -796,6 +816,13 @@ class Renderer {
     // "Two textures of different types use the same sampler location" 并导致画面中断
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texArray);
+    gl.uniform1i(P.u.u_tex, 0);
+    gl.uniform1f(P.u.u_split, this.texSplit);
+    // 第二张纹理数组挂在 TEXTURE2（TEXTURE1 被云影噪声占用）
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texArrays[1] ? this.texArrays[1].tex : this.texArray);
+    gl.uniform1i(P.u.u_tex1, 2);
+    gl.activeTexture(gl.TEXTURE0);
     return P;
   }
 
