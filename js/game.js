@@ -121,6 +121,8 @@ class Game {
     this.world.listener = this;
     this.entities = []; this.blockEntities = new Map(); this.particles.list = [];
     this.genQueue = []; this.meshQueue = [];
+    // 预初始化 Rust 区块生成器（异步，未就绪时自动走 JS 生成）
+    if (window.GenWasm) GenWasm.ensure(this.world);
   }
   unloadAll() {
     for (const ch of this.world.chunks.values()) this.renderer.dropChunk(ch.cx, ch.cz);
@@ -329,7 +331,20 @@ class Game {
         if (dx * dx + dz * dz > RG * RG) continue;
         if (!w.chunks.has(ckey(pcx + dx, pcz + dz))) q.push([pcx + dx, pcz + dz, dx * dx + dz * dz]);
       }
-      q.sort((a, b) => b[2] - a[2]);
+      // 朝行进方向优先：和区块流式加载模组一样，先把「要走进去的」区块排前面
+      const vel = this.player && this.player.vel;
+      if (vel) {
+        const sp = Math.hypot(vel[0], vel[2]);
+        if (sp > 0.05) {
+          const ux = vel[0] / sp, uz = vel[2] / sp, wgt = Math.min(sp, 1.2) * 1.6;
+          for (const e of q) {
+            const lx = e[0] - pcx, lz = e[1] - pcz;
+            const len = Math.hypot(lx, lz) || 1;
+            e[2] -= wgt * (lx * ux + lz * uz) / len;
+          }
+        }
+      }
+      q.sort((a, b) => b[2] - a[2]);   // 末尾 pop 取优先级最高的
       this.genQueue = q;
     }
     this.genQueueLen = this.genQueue.length;
@@ -351,11 +366,19 @@ class Game {
       if (ok) cand.push([ch, dx * dx + dz * dz]);
     }
     cand.sort((a, b) => a[1] - b[1]);
+    const perMs = this._meshMs || 0.8;
     for (const [ch] of cand) {
-      if (performance.now() - t0 > budgetMs) break;
-      this.meshChunk(ch);
+      const remain = budgetMs - (performance.now() - t0);
+      if (remain <= 0) break;
+      const limit = Math.max(1, Math.min(SECTIONS, Math.floor(remain / perMs)));
+      const t1 = performance.now();
+      const did = this.meshChunk(ch, limit);
+      const dt = performance.now() - t1;
+      if (did > 0) this._meshMs = (this._meshMs || dt / did) * 0.8 + (dt / did) * 0.2;
     }
-    this.meshPending = cand.length;
+    let left = 0;
+    for (const [ch] of cand) if (ch.dirty) left++;
+    this.meshPending = left;
     // unload far chunks
     if (this.tickCount % 40 === 0) {
       for (const ch of [...w.chunks.values()]) {
@@ -368,10 +391,16 @@ class Game {
       }
     }
   }
-  meshChunk(ch) {
+  // 建立脏分段的网格；limit>0 时本次最多处理 limit 段（剩下的下一帧继续），
+  // 返回本次处理的分段数。参考 Sodium 的分段式构建，避免整区块一次性卡帧。
+  meshChunk(ch, limit) {
     const w = this.world;
+    let done = 0;
     for (let sy = 0; sy < SECTIONS; sy++) {
       if (!(ch.dirty & (1 << sy))) continue;
+      if (limit && done >= limit) break;
+      done++;
+      ch.dirty &= ~(1 << sy);
       const key = ckey(ch.cx, ch.cz) * 16 + sy;
       if (!ch.sectionCount[sy]) {
         // also check if neighbours could make faces visible (only needed when this section has blocks)
@@ -382,7 +411,7 @@ class Game {
       const res = Mesher.build(w, ch.cx, sy, ch.cz);
       this.renderer.setSection(key, ch.cx, sy, ch.cz, res);
     }
-    ch.dirty = 0;
+    return done;
   }
   loadChunk(cx, cz) {
     const w = this.world;
@@ -399,7 +428,8 @@ class Game {
       }
       ch.recount();
     } else {
-      ch = w.generate(cx, cz);
+      // Rust/WASM 生成（与 JS 逐字节一致，约 3ms；未就绪时回退 JS）
+      ch = (window.GenWasm && GenWasm.gen(w, cx, cz)) || w.generate(cx, cz);
     }
     w.chunks.set(ckey(cx, cz), ch);
     w.initLight(ch);
