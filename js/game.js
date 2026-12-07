@@ -26,8 +26,8 @@ class Game {
       : (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
         || (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window);
     const defaults = touchDev
-      ? { fov: 70, renderDist: 4, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: false, bobbing: true, advTooltips: false, resScale: 0.75, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: true }
-      : { fov: 70, renderDist: 8, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: true, bobbing: true, advTooltips: false, resScale: 1, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: true };
+      ? { fov: 70, renderDist: 4, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: false, bobbing: true, advTooltips: false, resScale: 0.75, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: 2 }
+      : { fov: 70, renderDist: 8, sens: 0.5, volume: 0.8, music: 0.45, gamma: 0.5, guiScale: 0, clouds: true, bobbing: true, advTooltips: false, resScale: 1, quality: 'auto', cloudAuto: true, skin: 'steve', cape: 'none', chainMine: true, chainLimit: 64, lighting: 2 };
     this.settings = Object.assign(defaults, this.loadSettings());
     this.state = 'boot';
     this.mode = 'survival';
@@ -52,6 +52,13 @@ class Game {
   }
   loadSettings() { try { return JSON.parse(localStorage.getItem('mcjs-settings') || '{}'); } catch (e) { return {}; } }
   saveSettings() { try { localStorage.setItem('mcjs-settings', JSON.stringify(this.settings)); } catch (e) { } }
+  // 光影档位：0 = 关，1 = 低，2 = 中。旧存档里的 true/false 自动换算。
+  lightLevel() {
+    const v = this.settings && this.settings.lighting;
+    if (v === false || v === 0) return 0;
+    if (v === true || v === undefined) return 2;
+    return Math.max(1, Math.min(2, v | 0));
+  }
 
   async init() {
     this.canvas = document.getElementById('gl');
@@ -60,7 +67,7 @@ class Game {
     // 软件渲染（没 GPU 加速）时默认关掉光影，避免卡顿；用户仍可在选项里手动打开
     if (this.renderer.softGL) {
       const saved = this.loadSettings();
-      if (saved.lighting === undefined) this.settings.lighting = false;
+      if (saved.lighting === undefined) this.settings.lighting = 0;
     }
     await this.renderer.init();
     Font.init(this.renderer.images.font);
@@ -1702,8 +1709,9 @@ class Game {
     }
     const moonPhase = Math.floor(this.worldTime / 24000) % 8;
     // 光影核心（Rust/WASM）：每帧算一次太阳/天空/雾/云影/后处理参数
-    const useFx = this.settings.lighting !== false;
-    const light = (useFx && window.LIGHT) ? LIGHT.update(cel, rain, this.settings.gamma, this.headInWater ? 1 : 0, 0) : null;
+    const lvl = this.lightLevel(); // 0 关 / 1 低 / 2 中
+    const useFx = lvl > 0;
+    const light = (useFx && window.LIGHT) ? LIGHT.update(cel, rain, this.settings.gamma, this.headInWater ? 1 : 0, 0, lvl >= 2 ? 1 : 0) : null;
     let fxTint = [1, 1, 1], fxTintAmt = 0;
     if (this.headInWater) { fxTint = [0.30, 0.72, 1.0]; fxTintAmt = 0.55; }
     else if (this.headInLava) { fxTint = [1.0, 0.42, 0.18]; fxTintAmt = 0.6; }
@@ -1715,7 +1723,7 @@ class Game {
       tick: this.worldTime + a, day, fogColor: fog, skyColor: sky, sunDir, sunset, voidColor: [fog[0] * 0.3, fog[1] * 0.3, fog[2] * 0.4],
       celestial: cel, starBright: clamp((0.25 - c) * 2, 0, 1) * 0.9 * (1 - rain), sunAlpha: 1 - rain, rain, moonPhase,
       fogNear, fogFar, nightTint, cloudColor: [lerp(0.15, 1, br) * (1 - rain * 0.4), lerp(0.15, 1, br) * (1 - rain * 0.4), lerp(0.2, 1, br) * (1 - rain * 0.35)],
-      light, fxTint, fxTintAmt,
+      light, fxTint, fxTintAmt, lightLevel: lvl,
     };
   }
 
@@ -1769,7 +1777,7 @@ class Game {
         M4.rotX(v, Math.abs(Math.cos(bob - 0.2) * amt) * 0.08);
       }
     });
-    const fx = this.settings.lighting !== false && env.light && r.postOK;
+    const fx = this.lightLevel() > 0 && env.light && r.postOK;
     if (fx) r.beginScene();
     if (this.headInWater || this.headInLava) { gl.clearColor(env.fogColor[0], env.fogColor[1], env.fogColor[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
     else { gl.clear(gl.DEPTH_BUFFER_BIT); r.drawSky(env); }

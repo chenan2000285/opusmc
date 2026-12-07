@@ -523,7 +523,7 @@ class OptionsScreen extends MenuScreen {
       bt(cx + 5, y, () => '视角: ' + ['第一人称', '第三人称', '第三人称(正面)'][g.perspective] + ' (F5)', () => { g.perspective = (g.perspective + 1) % 3; }),
       bt(cx - 155, y += 24, () => '个性化…', () => g.ui.open(new PersonalizeScreen(g, this))),
       bt(cx + 5, y, () => '连锁采集: ' + (s.chainMine ? '开' : '关'), () => s.chainMine = !s.chainMine),
-      bt(cx - 155, y += 24, () => '光影: ' + (s.lighting !== false ? (window.LIGHT && LIGHT.state === 'ready' ? '开' : '开(基础)') : '关'), () => s.lighting = s.lighting === false ? true : false),
+      bt(cx - 155, y += 24, () => '光影: ' + (['关', '低', '中'][g.lightLevel()] || '中'), () => { s.lighting = (g.lightLevel() + 1) % 3; if (s.lighting > 0 && window.LIGHT && LIGHT.state === 'off') g.ui.message('光影核心没加载成功，先用基础效果', '#FFAA55'); }),
       bt(cx + 5, y, () => '重置为默认设置', () => this.resetSettings()),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
     ];

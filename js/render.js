@@ -229,7 +229,7 @@ class Renderer {
           s.renderDist = Math.max(2, Math.min(4, s.renderDist - 2));
           s.resScale = Math.max(0.5, s.resScale * 0.75);
           s.clouds = false;
-          s.lighting = false;
+          s.lighting = 0;
           g.saveSettings();
         }
       } catch (err) { }
@@ -763,7 +763,7 @@ class Renderer {
     gl.uniform1f(P.u.u_exposure, lt.exposure || 1);
     gl.uniform1f(P.u.u_sat, lt.saturation || 1);
     gl.uniform1f(P.u.u_contrast, lt.contrast || 1);
-    gl.uniform1f(P.u.u_vignette, 0.75 + (lt.heat || 0) * 0.45);
+    gl.uniform1f(P.u.u_vignette, 0.75 + (lt.heat || 0) * 0.45 + ((env.lightLevel | 0) >= 2 ? 0.22 : 0));
     const tint = env.fxTint || [1, 1, 1], amt = env.fxTintAmt || 0;
     gl.uniform3fv(P.u.u_tint, tint);
     gl.uniform1f(P.u.u_tintAmt, amt);

@@ -45,7 +45,7 @@ window.LIGHT = (function () {
       ex = r.instance ? r.instance.exports : r.exports;
       if (typeof ex.light_version !== 'function') throw new Error('缺少导出函数');
       const ver = ex.light_version();
-      if (ver !== 3) throw new Error('版本不匹配: ' + ver);
+      if (ver !== 4) throw new Error('版本不匹配: ' + ver);
       mem = ex.memory;
       ex.light_init();
       const nw = ex.light_noise_w();
@@ -59,8 +59,16 @@ window.LIGHT = (function () {
     }
   }
 
-  function update(cel, rain, gamma, underwater, nightExtra) {
+  let curLevel = -1;
+
+  /// level: 0 = 低（克制），1 = 中（默认，参考 Java 版光影包）
+  function update(cel, rain, gamma, underwater, nightExtra, level) {
+    const lv = (level | 0) > 0 ? 1 : 0;
     if (state === 'ready') {
+      if (lv !== curLevel) {
+        try { ex.light_set_level(lv); } catch (e) { }
+        curLevel = lv;
+      }
       ex.light_update(cel, rain, gamma, underwater, nightExtra || 0);
       // wasm 内存可能增长，每次重新取视图
       out = new Float32Array(mem.buffer, ex.light_out_ptr(), 32);
@@ -74,7 +82,7 @@ window.LIGHT = (function () {
 
   function noiseTex() { return noise; }
 
-  const p = load('js/opusmc_light.wasm?v=1');
+  const p = load('js/opusmc_light.wasm?v=2');
   if (p && p.catch) p.catch(function () { });
 
   return {
