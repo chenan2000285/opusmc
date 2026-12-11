@@ -305,7 +305,7 @@ class Game {
     }
     this.state = 'loading';
     this.loadStart = performance.now();
-    this.loadForced = false; this.loadDiagText = ''; this.loadDiagText2 = '';
+    this.loadForced = false; this.loadForceMesh = false; this.loadDiagText = ''; this.loadDiagText2 = '';
   }
   // vanilla spawn_bonus_chest: a chest on the surface near spawn, a torch on each side
   placeBonusChest(sx, sz) {
@@ -848,7 +848,19 @@ class Game {
       : (cw.ready ? '区块线程正常' : '区块线程还没就绪') + (cw.restarts ? '，重启过 ' + cw.restarts + ' 次' : '');
     this.loadDiagText = `等了 ${Math.round(el / 1000)} 秒 · 就绪 ${ready}/${need} · 缺区块 ${miss.length} · 没画完 ${dirty.length}`;
     this.loadDiagText2 = `${ws} · 已加载 ${w.chunks.size} 个区块`;
-    if (el > 25000 && !this.loadForced) {
+    // 12 秒还没好：不再等「旁边的区块都到齐」——把内圈没画完的区块在页面里直接建一次网格。
+    // 这些区块几乎都是因为邻居缺了一块，永远过不了 updateChunks 的「3 x 3 邻居都在才建网格」那一关，
+    // 于是 ch.dirty 一直不为 0，加载判定 ready 永远差一口，停在「区块: 69」再也不动（2026-12-12 的反馈）。
+    // 同步建网格会把 dirty 清掉，加载就能往下走；缺的邻居随走动再补
+    if (el > 12000 && !this.loadForceMesh) {
+      this.loadForceMesh = true;
+      for (let dx = -R - 1; dx <= R + 1; dx++) for (let dz = -R - 1; dz <= R + 1; dz++) {
+        const ch = w.getChunk(pcx + dx, pcz + dz);
+        if (ch && ch.dirty) this.guard('mesh ' + ch.cx + ',' + ch.cz, () => this.meshChunk(ch));
+      }
+    }
+    // 16 秒还缺区块：用空区块顶上，先放人进去（总比一直停在加载画面强）
+    if (el > 16000 && !this.loadForced) {
       this.loadForced = true;
       for (const k of miss) this.finishStub(w, Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
       for (const ch of dirty) ch.dirty = 0;
