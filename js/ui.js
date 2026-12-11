@@ -62,17 +62,14 @@ const Font = {
     if (!str) return x;
     if (!this.atlas) return x + this.width(str);
     const cv = this.render(str, color);
-    // force nearest-neighbour and whole-pixel positions: anything that re-enables smoothing (an item icon, the
-    // logo) made the glyphs resample to a soft edge
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(cv, 0, 0, cv.width, cv.height, Math.round(x), Math.round(y), cv.width / 2, cv.height / 2);
+    ctx.drawImage(cv, 0, 0, cv.width, cv.height, x, y, cv.width / 2, cv.height / 2);
     return x + this.width(str);
   },
   draw(ctx, str, x, y, color = '#FFFFFF', shadow = true) {
     if (shadow) { this.noEmo = true; this.drawRaw(ctx, str, x + 1, y + 1, shade(color)); this.noEmo = false; }
     return this.drawRaw(ctx, str, x, y, color);
   },
-  center(ctx, str, cx, y, color, shadow = true) { this.draw(ctx, str, Math.round(cx - this.width(str) / 2), Math.round(y), color, shadow); },
+  center(ctx, str, cx, y, color, shadow = true) { this.draw(ctx, str, Math.round(cx - this.width(str) / 2), y, color, shadow); },
 };
 function shade(c) {
   const n = parseInt(c.slice(1), 16);
