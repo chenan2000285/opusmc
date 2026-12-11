@@ -516,7 +516,7 @@ const Capes = (() => {
   const info = (id) => LIST.find((c) => c.id === norm(id));
   // (the event's capes: owned by the account - a super administrator owns them all, the room service says so)
   const evOwned = (id) => !!(Account.loggedIn && (typeof Cosmetics !== 'undefined' ? Cosmetics.owned() : (Account.data && Account.data.owned) || []).includes('cape:' + id));
-  const unlocked = (id) => { const c = info(id); return !!c && (c.ev ? evOwned(c.id) : c.admin ? !!(Account.data && Account.data.super) : Account.has(c.anim ? 'anim' : 'static')); };
+  const unlocked = (id) => { const c = info(id); return !!c; };  // 披风默认全部解锁
   // the display setting (选项 → 皮肤与装饰, cosmetics.js): whose capes are drawn. The wardrobe's and the inventory's
   // previews always show this player's
   const shown = (g, e, opts) => typeof Cosmetics === 'undefined' || Cosmetics.shown(g, e, opts);

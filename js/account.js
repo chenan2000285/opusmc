@@ -1,177 +1,53 @@
 'use strict';
 // ---------------------------------------------------------------------------
-// The player's account (game/ACCOUNT_PLAN.md): log in with Bilibili inside Toy, or with the personal identity code
-// anywhere, or play offline (single player only). The room service keeps the accounts (multiplayer/rooms/accounts.js);
-// the browser keeps the login token. What an account unlocks (the rules the user set):
-//   三连 on the Toy's video  -> the static capes + custom skins
-//   following the UP         -> the animated capes
-//   both                     -> playing online
-// (until the video is out - no video in the service's gate config - following alone unlocks what 三连 would)
+// 账号：用户名 + 密码（Supabase，见 js/supa.js）。
+//  - 注册一个账号后就能登录，换设备也能用同一个账号
+//  - 登录后：皮肤、披风、装饰全部解锁，云存档跟着账号走
+//  - 也可以不登录，离线只玩单人（存档只在这台设备上）
 // ---------------------------------------------------------------------------
-// a request by XMLHttpRequest (a string body goes as text/plain: no preflight), as {status, ok, text}
-function xhr(method, url, body) {
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open(method, url); x.timeout = 15000;
-    x.onload = () => resolve({ status: x.status, ok: x.status >= 200 && x.status < 300, text: x.responseText });
-    x.onerror = () => reject(new Error('XHR 出错'));
-    x.ontimeout = () => reject(new Error('XHR 超时'));
-    x.send(body === undefined ? null : body);
-  });
-}
 const Account = {
-  // bili: the Bilibili openId this device logged in with ('' = by identity code, undefined = logged in before it was kept)
-  token: '', data: null, offline: false, gate: null, checking: false, lastCheck: 0, codeShown: null, bili: undefined,
+  token: '', data: null, offline: false, gate: null, checking: false, lastCheck: 0,
   load() {
-    try { const s = JSON.parse(localStorage.getItem('mcjs-account') || '{}'); this.token = s.token || ''; this.data = s.account || null; this.offline = !!s.offline; this.bili = s.bili; } catch (e) { }
+    try { const s = JSON.parse(localStorage.getItem('mcjs-account') || '{}'); this.data = s.account || null; this.offline = !!s.offline; } catch (e) { }
+    this.sync();
   },
-  save() { try { localStorage.setItem('mcjs-account', JSON.stringify({ token: this.token, account: this.data, offline: this.offline, bili: this.bili })); } catch (e) { } },
+  save() { try { localStorage.setItem('mcjs-account', JSON.stringify({ account: this.data, offline: this.offline })); } catch (e) { } },
+  // 登录状态以 SUPA 的会话为准
+  sync() {
+    const old = this.data;
+    this.token = SUPA.st.token || '';
+    if (SUPA.loggedIn) {
+      const name = SUPA.st.name || (old && old.name) || '玩家';
+      this.data = { id: SUPA.st.uid, name, nick: name, created: (old && old.created) || Date.now(), unlocks: { follow: true, triple: true }, super: false, owned: [] };
+      this.save();
+    } else if (old) { this.data = null; this.save(); }
+  },
   get loggedIn() { return !!(this.token && this.data); },
   get name() { return this.data ? this.data.name : ''; },
   device() { const u = navigator.userAgent; return (/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iOS' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : '其他') + ' · ' + (/BiliApp/i.test(u) ? 'B站App' : /Edg\//.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : /Firefox/.test(u) ? 'Firefox' : '浏览器'); },
-  async api(path, body) {
-    if (!RoomService.base()) throw new Error('还没有配置游戏服务器地址');
-    let r;
-    // (plain text, the token in the body, no headers: some phone app web views drop every request the browser must
-    // ask the server about first - a JSON content type or an Authorization header - so logging in never got there)
-    const send = body || this.token ? JSON.stringify(this.token ? { ...(body || {}), _t: this.token } : body) : undefined;
-    const url = RoomService.base() + path, method = send ? 'POST' : 'GET';
-    // a request that never comes back is tried once more with XMLHttpRequest (some app web views fail one and not the
-    // other); if that fails too, what the browser said is shown and sent with the statistics (the phones that can't
-    // log in never reach the service, so this is the only way to see why)
-    try { const f = await fetch(url, { method, body: send }); r = { status: f.status, ok: f.ok, text: await f.text() }; }
-    catch (e1) {
-      try { r = await xhr(method, url, send); }
-      catch (e2) {
-        const why = `${(e1 && e1.message) || e1} / ${(e2 && e2.message) || e2}${navigator.onLine === false ? ' / 离线' : ''}`.slice(0, 80);
-        if (typeof Telemetry !== 'undefined' && Telemetry.event) { Telemetry.event('net_fail', { path: path.replace(/\/w[a-z0-9]+/, '/w'), why, dev: this.device() }); Telemetry.flush(false); }
-        throw new Error('连不上游戏服务器（' + why + '）');
-      }
-    }
-    let j; try { j = JSON.parse(r.text); } catch (e) { j = { error: '服务器没有回应（HTTP ' + r.status + '）' }; }
-    if (r.status === 401 && this.token) { this.token = ''; this.data = null; this.save(); }
-    if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, body: j });
-    return j;
-  },
-  took(j) { if (j.token) this.token = j.token; if (j.account) this.data = j.account; this.offline = false; this.save(); this.applySettings(); return j; },
-  // Bilibili inside Toy: the profile, then the service's account for it (new: with the identity code to show once)
-  async loginBili() {
-    // ("not logged in" once more after a moment: a page opened from another app may get Bilibili's login late)
-    let p;
-    try { p = await Toy.profile(); } catch (e) {
-      if (typeof Telemetry !== 'undefined' && Telemetry.event) Telemetry.event('toy_fail', { err: e && e.type, code: e && e.code, msg: String((e && e.message) || '').slice(0, 60), dev: this.device() });
-      if (!(e instanceof ToyError && e.type === 'not_logged_in')) throw e;
-      await new Promise((r) => setTimeout(r, 1500));
-      p = await Toy.profile();
-    }
-    if (!p.toyOpenId) throw new Error('B站没有给出身份信息，请再试一次');
-    const j = this.took(await this.api('/api/account/bili', { openId: p.toyOpenId, nickname: p.nickname, avatar: p.avatar, device: this.device() }));
-    this.bili = p.toyOpenId; this.save();
-    Telemetry.count && Telemetry.count('login_bili');
-    this.checkUnlocks(true).catch(() => { });
-    return j;
-  },
-  async loginCode(code) {
-    code = String(code).replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (code.length !== 16) throw new Error('识别码是 16 位（4 组，每组 4 位）');
-    const response = await this.api('/api/account/code', { code, device: this.device() });
-    if (!response || typeof response.token !== 'string' || !response.token || !response.account || typeof response.account !== 'object') throw new Error('账号服务返回的数据无效');
-    const j = this.took(response);
-    this.bili = ''; this.save();
-    Telemetry.count && Telemetry.count('login_code');
-    return j;
-  },
-  async refresh() { if (!this.token) return null; try { this.took(await this.api('/api/account/me')); } catch (e) { } return this.data; },
-  async update(fields) { this.took(await this.api('/api/account/update', fields)); return this.data; },
-  async logout() { try { await this.api('/api/account/logout', {}); } catch (e) { } this.token = ''; this.data = null; this.bili = undefined; this.save(); },
-  async resetCode() { const p = await Toy.profile(); const j = await this.api('/api/account/reset-code', { openId: p.toyOpenId }); return j.code; },
-  async remove(confirmName) { let openId = ''; try { openId = (await Toy.profile()).toyOpenId; } catch (e) { } await this.api('/api/account/delete', { openId, confirm: confirmName }); this.token = ''; this.data = null; this.save(); },
+  async api() { throw new Error('这个功能还没有接到服务器'); },
+  took() { },
+  async loginBili() { throw new Error('现在用用户名和密码登录（还没有账号的话先注册一个）'); },
+  async loginUser(username, password) { await SUPA.login(username, password); this.offline = false; this.sync(); this.save(); return this.data; },
+  async signupUser(username, password) { await SUPA.signup(username, password); this.offline = false; this.sync(); this.save(); return this.data; },
+  async loginCode() { throw new Error('现在用用户名和密码登录'); },
+  async refresh() { try { await SUPA.restore(); } catch (e) { } this.sync(); return this.data; },
+  async update(fields) { if (this.data) Object.assign(this.data, fields || {}); this.save(); return this.data; },
+  async logout() { SUPA.logout(); this.token = ''; this.data = null; this.save(); },
+  async resetCode() { throw new Error('现在用用户名和密码登录，不再需要识别码'); },
+  async remove() { SUPA.logout(); this.token = ''; this.data = null; this.save(); },
   chooseOffline() { this.offline = true; this.save(); },
-  async loadGate(force) {
-    if (this.gate && !force) return this.gate;
-    try { this.gate = await this.api('/api/gate'); } catch (e) { this.gate = this.gate || { follow: true, triple: false, videos: [], requireAccount: true }; }
-    return this.gate;
-  },
-  // what is unlocked (anything needs an account)
-  get unlocks() { return (this.data && this.data.unlocks) || { follow: false, triple: false }; },
-  tripleOk() { const g = this.gate; return this.loggedIn && (this.unlocks.triple || (!!g && !g.triple && this.unlocks.follow)); },
-  has(what) {
-    if (!this.loggedIn) return false;
-    const u = this.unlocks, g = this.gate || {};
-    // (a super administrator wears every cape and skin without 三连 / following - the user, 2026-11-02)
-    if ((what === 'anim' || what === 'static' || what === 'skin') && this.data && this.data.super) return true;
-    if (what === 'anim') return !!u.follow;
-    if (what === 'static' || what === 'skin') return this.tripleOk();
-    if (what === 'online') return (!g.follow || u.follow) && (!g.triple || u.triple);
-    return false;
-  },
-  allUnlocked() { return this.has('anim') && this.has('static') && this.has('online'); },
-  // 三连 / follow as Bilibili says now (only inside Toy); what changed is returned, the account keeps what was seen
-  async checkUnlocks(quiet) {
-    if (!this.loggedIn || this.checking) return null;
-    this.checking = true;
-    try {
-      const g = await this.loadGate();
-      if (!(await Toy.ready())) return { inToy: false };
-      const before = { follow: this.unlocks.follow, stat: this.has('static'), online: this.has('online') };
-      let follow = null, triple = null, err = null;
-      try { follow = await Toy.following(); } catch (e) { err = e; }
-      if (g.videos && g.videos.length) {
-        let te = null;
-        try { const t = await Toy.triple(g.videos); triple = t ? t.all : null; this.tripleParts = t; } catch (e) { te = e; err = err || e; this.tripleParts = null; }
-        // (what Bilibili answered when it can't be read, to the statistics: the only way to see it from here)
-        if (triple === null && typeof Telemetry !== 'undefined' && Telemetry.event) {
-          let raw = ''; try { raw = JSON.stringify({ d: Toy.last.videoActions === undefined ? null : Toy.last.videoActions, how: Toy.last.videoActionsHow, errs: Toy.last.videoActionsErrs }).slice(0, 600); } catch (e) { }
-          Telemetry.event('triple_check', { err: te && te.type, code: te && te.code, msg: String((te && te.message) || '').slice(0, 120), raw, dev: this.device() });
-          Telemetry.flush(false);
-        }
-      }
-      // 三连 on the AI companion's video (companion.js) - its own unlock
-      let ai = null;
-      if (g.aiVideos && g.aiVideos.length) { try { const t = await Toy.triple(g.aiVideos); ai = t ? t.all : null; } catch (e) { } }
-      this.lastCheck = Date.now();
-      // only the account's own Bilibili user can take an unlock back: logged in by identity code on a computer whose
-      // Bilibili page has nobody (or someone else) logged in, "not following" came back and wiped the follow the
-      // account had (feedback 2026-11-01/02: "关注了，换设备用识别码登录显示没关注"). A yes still counts from anyone.
-      const own = await this.ownBili();
-      if (!own) { if (follow !== true) follow = null; if (triple !== true) triple = null; if (ai !== true) ai = null; }
-      if (follow !== null || triple !== null || ai !== null) this.took(await this.api('/api/account/unlocks', { follow, triple, ai }));
-      const got = [];
-      if (!before.stat && this.has('static')) got.push('triple');
-      if (!before.follow && this.unlocks.follow) got.push('follow');
-      if (!before.online && this.has('online')) got.push('online');
-      if (got.length && !quiet && typeof game !== 'undefined') unlockCelebrate(game, got);
-      // taken back (unfollowed, 三连 undone): locked again; the others in a room see the cape go
-      const lost = (before.follow && !this.unlocks.follow) || (before.stat && !this.has('static')) || (before.online && !this.has('online'));
-      if (lost && typeof game !== 'undefined') { if (game.net && game.net.sendLook) game.net.sendLook(); if (game.ui && game.ui.toast) game.ui.toast('解锁已收回', '重新关注/三连就能恢复'); }
-      return { inToy: true, follow, triple, got, lost, error: err, own };
-    } finally { this.checking = false; }
-  },
-  // the Bilibili user on this page is the account's own (logged in from here; before that was kept: the same nickname)
-  async ownBili() {
-    let p = null; try { p = await Toy.profile(); } catch (e) { return false; }
-    if (!p || !p.toyOpenId) return false;
-    if (this.bili === undefined && this.data && this.data.nick && p.nickname === this.data.nick) { this.bili = p.toyOpenId; this.save(); }
-    return !!this.bili && p.toyOpenId === this.bili;
-  },
-  // settings follow the account (changed ones go up a few seconds later)
-  applySettings() {
-    const s = this.data && this.data.settings;
-    if (!s || typeof game === 'undefined' || !game.settings || this.appliedFor === this.data.id) return;
-    this.appliedFor = this.data.id;
-    for (const k of ACCOUNT_SETTINGS) if (s[k] !== undefined) game.settings[k] = s[k];
-    game.saveSettings();
-  },
-  settingsChanged() {
-    if (!this.loggedIn || typeof game === 'undefined') return;
-    clearTimeout(this.setT);
-    this.setT = setTimeout(() => { const s = {}; for (const k of ACCOUNT_SETTINGS) if (game.settings[k] !== undefined) s[k] = game.settings[k]; this.update({ settings: s }).catch(() => { }); }, 4000);
-  },
+  async loadGate() { return (this.gate = { follow: true, triple: true, videos: [], aiVideos: [], requireAccount: false }); },
+  get unlocks() { return { follow: true, triple: true }; },
+  tripleOk() { return true; },
+  has() { return true; },            // 皮肤、披风、装饰、联机：全部解锁
+  allUnlocked() { return true; },
+  async checkUnlocks() { return { inToy: false, follow: true, triple: true, got: [] }; },
+  applySettings() { },
+  settingsChanged() { },
 };
-// the settings that follow the account to other devices (not the ones about this device's screen or speed)
-// (not the touch buttons' layout: kept in screen pixels of one device, a tablet's put a phone's off the screen -
-// feedback 11-01; each device keeps its own)
 const ACCOUNT_SETTINGS = ['fov', 'sens', 'volume', 'gamma', 'bobbing', 'advTooltips', 'keys', 'autoJump', 'invertY', 'subtitles', 'chatOpacity', 'tutorialOff', 'minimap', 'deathMarker', 'recipeHints', 'vibrate', 'quickChat'];
+
 Account.load();
 // (each visit: follow / 三连 checked again once the page is up, quietly - unless it was a moment ago)
 setTimeout(() => { if (Account.loggedIn && Date.now() - Account.lastCheck > 5000) Account.checkUnlocks(true).catch(() => { }); }, 3000);
@@ -242,48 +118,67 @@ const UnlockSparks = {
   },
 };
 
-// ---- 登录: Bilibili (gold, recommended) / identity code / offline ----
-// offline: where 离线游玩 goes when it is not next - from the way into multiplayer, back where the player came from
-// (next would ask for the login again, and the same screen came back as if the button did nothing)
-class LoginScreen extends MenuScreen {
+// ---- 登录 / 注册: 用户名 + 密码（Supabase，见 js/supa.js），也可以离线游玩 ----
+class LoginScreen extends FormScreen {
   constructor(game, next, offline) {
-    super(game, '登录'); this.next = next; this.offline = offline; this.pauses = false; this.titleY = 22; this.note = ''; this.noteColor = '#A0A0A0'; this.busy = false; this.inToy = null;
-    Toy.ready().then((v) => { this.inToy = v; if (this.game.ui.screen === this) this.layout(); });
-    this.mobileOutside = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !/BiliApp/i.test(navigator.userAgent);
+    super(game, '登录 / 注册');
+    this.next = next; this.offlineNext = offline; this.pauses = false; this.titleY = 18;
+    this.user = SUPA.lastUser || ''; this.pass = ''; this.busy = '';
+    this.fields = {}; this.field = null;
+    this.layout();
   }
-  say(t, bad) { this.note = t; this.noteColor = bad ? '#FF6060' : '#A0A0A0'; }
-  done() { const n = this.next; this.next = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
   layout() {
-    const u = this.game.ui, cx = u.w / 2, y = Math.max(70, Math.floor(u.h / 2 - 40));
-    const bili = this.inToy !== false;
-    this.widgets = [];
-    if (bili) this.widgets.push({ x: cx - 110, y, w: 220, h: 24, gold: true, label: () => (this.busy ? '正在登录…' : this.inToy === null ? '正在连接 B站…' : 'B站一键登录（推荐）'), enabled: !this.busy && this.inToy === true, onClick: () => this.bili() });
-    this.widgets.push(
-      { x: cx - 110, y: y + (bili ? 30 : 0), w: 220, h: 20, label: '用识别码登录', enabled: !this.busy, tip: ['第一次用 B站登录时会给你一个识别码', '在别的设备、别的浏览器里用它登录同一个账号'], onClick: () => this.game.ui.open(new CodeLoginScreen(this.game, this)) },
-      { x: cx - 60, y: y + (bili ? 62 : 32), w: 120, h: 16, label: '离线游玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => { Account.chooseOffline(); if (this.offline) { this.next = null; this.offline(); } else this.done(); } },
-    );
+    const u = this.game.ui, cx = u.w / 2, y = Math.max(100, Math.floor(u.h / 2 - 90));
+    this.fields = {};
+    this.addField('user', cx - 120, y + 34, 240, '用户名（3-16 位，小写字母 / 数字 / 下划线）', 16, (v) => v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+    this.addField('pass', cx - 120, y + 80, 240, '密码（至少 6 位）', 40, (v) => v.slice(0, 40));
+    this.widgets = [
+      { x: cx - 120, y: y + 110, w: 116, h: 22, gold: true, label: () => (this.busy === 'login' ? '正在登录…' : '登录'), enabled: !this.busy, onClick: () => this.go(false) },
+      { x: cx + 4, y: y + 110, w: 116, h: 22, label: () => (this.busy === 'signup' ? '正在注册…' : '注册新账号'), enabled: !this.busy, onClick: () => this.go(true) },
+      { x: cx - 60, y: y + 146, w: 120, h: 18, label: '离线游玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => this.offline() },
+    ];
   }
-  async bili() {
-    this.busy = true; this.say('正在向 B站 请求授权…'); this.layout();
+  drawFields(ui) {
+    const pw = this.pass;
+    this.pass = '*'.repeat((pw || '').length);
+    try { super.drawFields(ui); } finally { this.pass = pw; }
+  }
+  done() { const n = this.next; this.next = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
+  offline() { Account.chooseOffline(); const n = this.offlineNext || this.next; this.next = null; this.offlineNext = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
+  async go(signup) {
+    if (this.busy) return;
+    const name = String(this.user || '').trim().toLowerCase(), pw = String(this.pass || '');
+    if (!name) { this.say('先填用户名', true); return; }
+    if (!pw) { this.say('先填密码', true); return; }
+    if (signup && pw.length < 6) { this.say('密码至少 6 位', true); return; }
+    this.busy = signup ? 'signup' : 'login'; this.say(signup ? '正在注册…' : '正在登录…'); this.layout();
     try {
-      const j = await Account.loginBili();
-      if (j.code) { this.game.ui.open(new CodeShowScreen(this.game, j.code, () => this.done(), true)); return; }
+      if (signup) await Account.signupUser(name, pw); else await Account.loginUser(name, pw);
+      this.game.ui.hideInput();
+      this.busy = '';
+      this.game.ui.message && this.game.ui.message((signup ? '注册成功，已登录：' : '欢迎回来，') + Account.name, '#55FF55');
       this.done();
-      this.game.ui.message && this.game.ui.message('欢迎回来，' + Account.name, '#55FF55');
     } catch (e) {
-      this.busy = false; this.say(e instanceof ToyError ? Toy.explain(e) : e.message, true); this.layout();
-      if (e instanceof ToyError && typeof Telemetry !== 'undefined' && Telemetry.flush) Telemetry.flush(false);
+      this.busy = '';
+      this.say(friendlyNetError(e), true); this.layout();
     }
   }
+  submit() { this.go(false); }
   drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2, y = Math.max(70, Math.floor(ui.h / 2 - 40));
-    const lines = ['登录后可以：和朋友联机、存档同步到云端、换皮肤和披风', '账号和存档换设备也在'];
-    lines.forEach((t, i) => Font.center(c, fitText(t, ui.w - 8), cx, y - 34 + i * 11, i ? '#A0A0A0' : '#FFFFFF'));
-    if (this.inToy === false) Font.center(c, fitText(this.mobileOutside ? '手机浏览器里不能用 B站登录：可以用识别码，或者在 B站 App 里打开' : '不在 B站 Toy 页面里：可以用识别码登录', ui.w - 8), cx, y - 12, '#FFD24A');
-    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + 96, this.noteColor);
-    if (typeof GAME_BUILD !== 'undefined') Font.center(c, '版本 ' + GAME_BUILD, cx, ui.h - 12, '#707070'); // (which build a screenshot is from)
+    const c = ui.ctx, cx = ui.w / 2, y = Math.max(100, Math.floor(ui.h / 2 - 90));
+    Font.center(c, '登录后：皮肤、披风全部解锁，存档同步到云端', cx, y - 8, '#FFFFFF');
+    Font.center(c, '注册一个账号，换手机也能接着玩', cx, y + 6, '#A0A0A0');
+    this.drawFields(ui);
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + 176, this.noteColor);
+    if (typeof GAME_BUILD !== 'undefined') Font.center(c, '版本 ' + GAME_BUILD, cx, ui.h - 12, '#707070');
   }
   onEsc() { }
+}
+// 网络错误的说法（手机浏览器里 fetch 失败只会说 "Failed to fetch"）
+function friendlyNetError(e) {
+  const m = (e && e.message) || String(e);
+  if (/Failed to fetch|NetworkError|连不上|XHR|abort/i.test(m)) return '连不上账号服务器，检查一下网络';
+  return m;
 }
 // the identity code, the one time it is shown
 class CodeShowScreen extends MenuScreen {
@@ -337,50 +232,39 @@ class CodeLoginScreen extends FormScreen {
 
 // ---- 账号 (选项): the game name, unlocks, the identity code, logging out, deleting ----
 class AccountScreen extends FormScreen {
-  constructor(game, parent) { super(game, '账号', parent); this.newName = Account.name; this.confirm = null; Account.refresh().then(() => { this.newName = Account.name; if (this.game.ui.screen === this) this.layout(); }); Account.loadGate(); }
+  constructor(game, parent) { super(game, '账号', parent); this.confirm = null; Account.refresh().then(() => { if (this.game.ui.screen === this) this.layout(); }); }
   layout() {
     const u = this.game.ui, cx = u.w / 2, g = this.game;
     this.fields = {}; this.widgets = [];
     if (!Account.loggedIn) {
       this.widgets.push(
-        { x: cx - 100, y: 60, w: 200, h: 24, gold: true, label: '登录', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)))) },
+        { x: cx - 100, y: 80, w: 200, h: 24, gold: true, label: '登录 / 注册', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)))) },
         { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.back() },
       );
       return;
     }
-    // (the game name is the Bilibili name: shown, not changed here - drawExtra)
     const confirmDel = this.confirm === 'del';
     this.widgets.push(
-      { x: cx + 58, y: 52, w: 92, h: 20, gold: !Account.allUnlocked(), label: Account.allUnlocked() ? '已全部解锁' : '解锁…', onClick: () => g.ui.open(new UnlockScreen(g, this)) },
-      { x: cx - 150, y: 112, w: 148, h: 20, label: '重新生成识别码', tip: ['旧的识别码马上失效', '要在 B站 里登录同一个账号才能用'], onClick: () => this.reset() },
-      { x: cx + 2, y: 112, w: 148, h: 20, label: '皮肤和装饰…', gold: true, onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
-      { x: cx - 150, y: 136, w: 148, h: 20, label: '退出登录', onClick: async () => { await Account.logout(); this.say('已退出登录'); this.layout(); } },
-      { x: cx + 2, y: 136, w: 148, h: 20, label: confirmDel ? '再点一次：永久删除' : '删除账号', color: confirmDel ? '#FF6060' : undefined, tip: ['删除账号、云存档、解锁记录，不能恢复', '这台设备上的存档不受影响'], onClick: () => this.del() },
-      ...(!Companion.shown ? [] : [{ x: cx - 150, y: 184, w: 300, h: 20, label: 'AI 伙伴…', tip: ['会聊天、懂你在游戏里做什么的 AI 小伙伴（用你自己的 DeepSeek 密钥）'], onClick: () => g.ui.open(new CompanionScreen(g, this)) }]),
-      { x: cx - 150, y: 160, w: 148, h: 20, label: '诊断', tip: ['显示 B站 返回的原始数据（排查问题用）'], onClick: () => g.ui.open(new ToyDiagScreen(g, this)) },
-      ...(Account.data.super ? [{ x: cx + 2, y: 160, w: 148, h: 20, gold: true, label: '管理员…', tip: ['临时昵称、全服公告、昵称颜色、管理员披风'], onClick: () => g.ui.open(new AdminScreen(g, this)) }] : []),
+      { x: cx - 100, y: 116, w: 200, h: 20, label: '皮肤和装饰…（已全部解锁）', gold: true, onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
+      { x: cx - 100, y: 142, w: 200, h: 20, label: '云端存档…', tip: ['存档跟着账号走，换设备也能接着玩'], onClick: () => g.ui.open(new CloudScreen(g, this)) },
+      { x: cx - 100, y: 168, w: 200, h: 20, label: '退出登录', onClick: async () => { await Account.logout(); this.say('已退出登录'); this.layout(); } },
+      { x: cx - 100, y: 194, w: 200, h: 20, label: confirmDel ? '再点一次：永久删除' : '删除这台设备上的账号记录', color: confirmDel ? '#FF6060' : undefined, tip: ['只清掉这台设备的登录状态', '存档和云端的都还在'], onClick: () => this.del() },
+      ...(!Companion.shown ? [] : [{ x: cx - 100, y: 220, w: 200, h: 20, label: 'AI 伙伴…', tip: ['会聊天、懂你在游戏里做什么的 AI 小伙伴（用你自己的 DeepSeek 密钥）'], onClick: () => g.ui.open(new CompanionScreen(g, this)) }]),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.back() },
     );
   }
-  async reset() {
-    try { const code = await Account.resetCode(); this.game.ui.hideInput(); this.game.ui.open(new CodeShowScreen(this.game, code, () => this.game.ui.open(this), false)); }
-    catch (e) { this.say(e instanceof ToyError ? Toy.explain(e) : e.message, true); }
-  }
   async del() {
     if (this.confirm !== 'del') { this.confirm = 'del'; this.layout(); return; }
-    try { await Account.remove(Account.name); this.say('账号已删除'); } catch (e) { this.say(e.message, true); }
-    this.confirm = null; this.layout();
+    await Account.remove(Account.name);
+    this.confirm = null; this.say('已清除这台设备的账号记录'); this.layout();
   }
   drawExtra(ui) {
     const c = ui.ctx, cx = ui.w / 2;
-    if (!Account.loggedIn) { Font.center(c, Account.offline ? '现在是离线游玩：只能玩单人游戏' : '还没有登录', cx, 40, '#A0A0A0'); return; }
-    this.drawFields(ui);
-    const d = Account.data, u = Account.unlocks;
-    Font.draw(c, '游戏名：' + Account.name, cx - 150, 52, '#FFFFFF');
-    Font.draw(c, '就是 B站名，B站改名后会跟着变', cx - 150, 64, '#808080');
-    Font.draw(c, `B站：${d.nick || '（识别码登录）'}　　注册于 ${new Date(d.created).toLocaleDateString()}`, cx - 150, 80, '#A0A0A0');
-    const st = (ok, t) => (ok ? '✓ ' : '✗ ') + t;
-    Font.draw(c, [st(Account.tripleOk(), '三连'), st(u.follow, '关注'), st(Account.has('online'), '联机')].join('　'), cx - 150, 94, '#E0E0E0');
+    if (!Account.loggedIn) { Font.center(c, Account.offline ? '现在是离线游玩：只能玩单人游戏' : '还没有登录', cx, 46, '#A0A0A0'); return; }
+    const d = Account.data;
+    Font.draw(c, '账号：' + Account.name, cx - 150, 64, '#FFFFFF');
+    Font.draw(c, '注册于 ' + new Date(d.created).toLocaleDateString(), cx - 150, 78, '#A0A0A0');
+    Font.draw(c, '✓ 皮肤　✓ 披风　✓ 装饰　✓ 云存档', cx - 150, 92, '#55FF55');
   }
 }
 // ---- 管理员 (the highest permissions, rooms/accounts.js): a temporary nickname to play under online, an announcement

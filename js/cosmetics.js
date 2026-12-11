@@ -23,8 +23,8 @@ const Cosmetics = (() => {
   const KIND = { hat: '帽子', pet: '宠物', pre: '名字前缀', cape: '披风' };
   const info = (id) => LIST.find((d) => d.id === id) || null;
   const name = (id) => { const d = info(id); return d ? d.name : ''; }; // ('' for one this game doesn't know yet)
-  const owned = () => (typeof Account !== 'undefined' && Account.loggedIn && Account.data && Array.isArray(Account.data.owned) ? Account.data.owned : []);
-  const has = (id) => owned().includes(id);
+  const owned = () => LIST.map((d) => d.id);  // 装饰默认全部解锁
+  const has = (id) => !!info(id);
 
   // ---- the display setting: 'all' (the default), 'mine' (others' hidden), 'none' (this player's too) ----
   // The previews (the wardrobe's, the inventory's: opts.inv) always show this player's. With the graphics on 流畅 and

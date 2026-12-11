@@ -343,6 +343,7 @@ class World {
     this.seed = seed | 0;
     this.dim = dim; this.hasSky = dim === 'overworld';
     this.structCache = new Map();
+    this.lootQueue = new Map();   // end city chests: chunk key -> [[x, y, z, table, item], ...]
     this.nNether = new Noise(seed + 101); this.nNether2 = new Noise(seed + 102); this.nEnd = new Noise(seed + 201);
     if (dim === 'end') this.initEnd();
     this.chunks = new Map();
@@ -867,16 +868,40 @@ class World {
     this.endTop0 = this.endTop(0, 0);
   }
   endTop(x, z) { const d = Math.hypot(x, z), R = 88 + this.nEnd.fbm2(x / 40, z / 40, 3) * 12; return Math.round(60 + this.nEnd.n2(x / 60 + 50, z / 60) * 3 - Math.pow(Math.min(1, d / R), 4) * 6); }
+  // the outer islands: a ring of small islands past the main one, some of them carrying an end city
+  endIslands() {
+    if (this.endIsl) return this.endIsl;
+    const r = RNG(hashStr('endislands' + this.seed)), out = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + (r() - 0.5) * 0.6;
+      out.push({ i, x: Math.round(Math.cos(a) * (112 + r() * 84)), z: Math.round(Math.sin(a) * (112 + r() * 84)),
+        r: Math.round(19 + r() * 13), top: Math.round(56 + r() * 9), city: i % 2 === 0, ship: i % 4 === 0 });
+    }
+    return (this.endIsl = out);
+  }
+  endIslandTop(is, x, z) {
+    const d = Math.hypot(x - is.x, z - is.z), k = Math.max(0, 1 - (d / is.r) ** 2);
+    return Math.round(is.top - (1 - Math.sqrt(k)) * 3 + this.nEnd.n2((x - is.x) / 18 + 30, (z - is.z) / 18 + 30) * 2);
+  }
   generateEnd(cx, cz) {
     const ch = new Chunk(cx, cz).beginFlat(), B = ch.blocks;
-    const x0 = cx * 16, z0 = cz * 16;
+    const x0 = cx * 16, z0 = cz * 16, isl = this.endIslands();
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
       const wx = x0 + x, wz = z0 + z, d = Math.hypot(wx, wz);
       ch.biome[z * 16 + x] = BI.END;
       const R = 88 + this.nEnd.fbm2(wx / 40, wz / 40, 3) * 12;
-      if (d >= R) continue;
-      const top = this.endTop(wx, wz), thick = Math.sqrt(R * R - d * d) * 0.45 + 3;
-      for (let y = Math.max(1, Math.round(top - thick)); y <= top; y++) B[(y << 8) | (z << 4) | x] = 172;
+      if (d < R) {
+        const top = this.endTop(wx, wz), thick = Math.sqrt(R * R - d * d) * 0.45 + 3;
+        for (let y = Math.max(1, Math.round(top - thick)); y <= top; y++) B[(y << 8) | (z << 4) | x] = 172;
+        continue;
+      }
+      for (const is of isl) {
+        const dd = Math.hypot(wx - is.x, wz - is.z);
+        if (dd >= is.r) continue;
+        const top = this.endIslandTop(is, wx, wz), thick = Math.sqrt(is.r * is.r - dd * dd) * 0.55 + 2;
+        for (let y = Math.max(1, Math.round(top - thick)); y <= top; y++) B[(y << 8) | (z << 4) | x] = 172;
+        break;
+      }
     }
     for (const p of this.endPillars) {
       if (p.x + p.r < x0 || p.x - p.r > x0 + 15 || p.z + p.r < z0 || p.z - p.r > z0 + 15) continue;
@@ -901,8 +926,68 @@ class World {
     for (const [dx, dz, m] of [[1, 0, 0], [-1, 0, 1], [0, 1, 4], [0, -1, 5]]) {
       if (dx >= x0 && dx <= x0 + 15 && dz >= z0 && dz <= z0 + 15) { const i = ((yb + 3) << 8) | ((dz - z0) << 4) | (dx - x0); B[i] = 21; ch.meta[i] = m; }
     }
+    for (const is of isl) if (is.city) this.endCity(is, x0, z0, B, ch.meta);
     ch.recount();
     return ch;
+  }
+  // an end city on its island: a purpur tower with loot chests, and on some islands the end ship
+  // beside it (its hold holds the elytra)
+  endCity(is, x0, z0, B, M) {
+    const set = (wx, wy, wz, id, meta = 0) => {
+      const lx = wx - x0, lz = wz - z0;
+      if (lx < 0 || lx > 15 || lz < 0 || lz > 15 || wy < 1 || wy >= HEIGHT - 1) return;
+      const i = (wy << 8) | (lz << 4) | lx;
+      B[i] = id; M[i] = meta;
+    };
+    const loot = (wx, wy, wz, table, item) => {
+      const lx = wx - x0, lz = wz - z0;
+      if (lx < 0 || lx > 15 || lz < 0 || lz > 15) return;
+      const k = ckey(wx >> 4, wz >> 4);
+      let list = this.lootQueue.get(k);
+      if (!list) this.lootQueue.set(k, list = []);
+      list.push([wx, wy, wz, table, item || null]);
+    };
+    const ESB = BID.end_stone_bricks ?? 173, PB = BID.purpur_block ?? 0, PP = BID.purpur_pillar ?? 0;
+    const GL = BID.glass ?? 16, CH = BID.chest ?? 52, WO = BID.white_wool ?? 128;
+    const X = is.x, Z = is.z, base = is.top;
+    for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) set(X + x, base, Z + z, ESB);
+    // four storeys of 7 x 7 purpur walls, glass windows, a chest on every floor
+    for (let s = 0; s < 4; s++) {
+      const y0 = base + 1 + s * 6;
+      for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) {
+        for (let y = y0; y <= y0 + 5; y++) {
+          if (!(Math.abs(x) === 3 || Math.abs(z) === 3 || y === y0 + 5)) continue;
+          const corner = Math.abs(x) === 3 && Math.abs(z) === 3;
+          set(X + x, y, Z + z, corner ? PP : (y === y0 + 5 ? ESB : PB));
+        }
+      }
+      for (const [a, b] of [[0, -3], [0, 3], [-3, 0], [3, 0]]) {
+        for (let y = y0 + 2; y <= y0 + 3; y++) {
+          set(X + a, y, Z + b, GL);
+          if (b !== 0) { set(X + a - 1, y, Z + b, GL); set(X + a + 1, y, Z + b, GL); }
+          else { set(X + a, y, Z + b - 1, GL); set(X + a, y, Z + b + 1, GL); }
+        }
+      }
+      if (s < 3) for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) set(X + x, y0 + 5, Z + z, ESB);
+      set(X + 2, y0 + 1, Z + 2, CH, 0);
+      loot(X + 2, y0 + 1, Z + 2, 'chests/end_city_treasure');
+    }
+    // the crown
+    for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) set(X + x, base + 25, Z + z, ESB);
+    for (const [a, b] of [[-3, -3], [-3, 3], [3, -3], [3, 3]]) for (let y = base + 26; y <= base + 29; y++) set(X + a, y, Z + b, PP);
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) if (Math.abs(x) === 4 || Math.abs(z) === 4) set(X + x, base + 30, Z + z, PB);
+    if (!is.ship) return;
+    // the ship: a purpur hull with mast and sail in the void beside the island
+    const sx = X + is.r + 18, sz = Z, sy = base + 4;
+    for (let dx = -8; dx <= 8; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 0; dy <= 4; dy++) {
+      if (!(dy === 0 || dy === 4 || Math.abs(dz) === 3 || Math.abs(dx) === 8)) continue;
+      set(sx + dx, sy + dy, sz + dz, PB);
+    }
+    for (let dx = 9; dx <= 11; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 0; dy <= 2; dy++) if (Math.abs(dx - 10) + Math.abs(dz) < 3) set(sx + dx, sy + dy, sz + dz, PB);
+    for (let y = 5; y <= 13; y++) set(sx, sy + y, sz, PP);
+    for (let y = 7; y <= 12; y++) for (let dx = -3; dx <= 3; dx++) set(sx + dx, sy + y, sz, WO);
+    set(sx, sy + 1, sz + 2, CH, 0);
+    loot(sx, sy + 1, sz + 2, 'chests/end_city_treasure', 'elytra');
   }
 
   structuresFor(cx, cz) {

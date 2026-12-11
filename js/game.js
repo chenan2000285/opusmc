@@ -145,15 +145,17 @@ class Game {
     // screen at once and fades into the live world when it is built (panorama.js)
     // (extras.js TITLE_SCENES: one of the chosen scenes each time - its seed, place, time of day and weather)
     const S = typeof TITLE_SCENES !== 'undefined' && this.settings.titleScenes !== false ? TITLE_SCENES[(Math.random() * TITLE_SCENES.length) | 0] : null;
-    const P = S ? null : window.PANORAMA;
+    // the panorama is always underneath: until the live title world is built (slow devices took seconds and
+    // showed a plain grey screen) the picture of the title world is what is on screen, then it fades out
+    const P = window.PANORAMA;
     this.titleScene = S;
     this.setupWorld(S ? parseSeed(S.seed) : P ? P.seed : parseSeed(''), true);
     const epoch = this.genEpoch;
     this.player = new Player(this, 0.5, 200, 0.5);
     this.titleCam = [0.5, 200, 0.5];
     this.panoAlpha = P ? 1 : 0; this.panoT = 0; this.panoFading = false;
-    if (P) { this.titleCam = [...P.pos]; this.player.pos = [...P.pos]; this.player.prev = [...P.pos]; this.titleGround = false; }
-    else if (S) { this.titleCam = [S.x + 0.5, 200, S.z + 0.5]; this.player.pos = [...this.titleCam]; this.player.prev = [...this.titleCam]; this.titleGround = true; this.titleYaw = S.yaw || 0; }
+    if (S) { this.titleCam = [S.x + 0.5, 200, S.z + 0.5]; this.player.pos = [...this.titleCam]; this.player.prev = [...this.titleCam]; this.titleGround = true; this.titleYaw = S.yaw || 0; }
+    else if (P) { this.titleCam = [...P.pos]; this.player.pos = [...P.pos]; this.player.prev = [...P.pos]; this.titleGround = false; }
     else this.genSpawn().then(([x, z]) => {
       if (this.genEpoch !== epoch) return;
       this.titleCam = [x + 0.5, 200, z + 0.5]; this.player.pos = [x + 0.5, 200, z + 0.5]; this.player.prev = [...this.player.pos];
@@ -516,6 +518,21 @@ class Game {
   finishChunk(ch, saved) {
     const w = this.world, cx = ch.cx, cz = ch.cz;
     w.chunks.set(ckey(cx, cz), ch);
+    if (!saved && w.lootQueue && w.lootQueue.size) {
+      // end city chests: the structure generator queued them as this chunk was built
+      const pend = w.lootQueue.get(ckey(cx, cz));
+      if (pend) {
+        for (const [x, y, z, table, item] of pend) {
+          const k = x + ',' + y + ',' + z;
+          if (this.blockEntities.has(k)) continue;
+          const be = { type: 'chest', pos: [x, y, z], slots: new Array(27).fill(null) };
+          if (item && typeof makeStack === 'function') be.slots[13] = makeStack(item, 1);
+          if (table) be.loot = table;
+          this.blockEntities.set(k, be);
+        }
+        w.lootQueue.delete(ckey(cx, cz));
+      }
+    }
     ch.dirty = ALL_SECTIONS;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const n = w.getChunk(cx + a, cz + b); if (n && n !== ch) n.dirty |= ALL_SECTIONS; }
     // (a failure in either still leaves the chunk in the world and on its way to being drawn)

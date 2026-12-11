@@ -90,7 +90,7 @@ Game.prototype.titleWorldReady = function () {
 Game.prototype.updatePanorama = function (dt) {
   if (!(this.panoAlpha > 0)) return;
   this.panoT = (this.panoT || 0) + dt;
-  if (!this.panoFading && (this.titleWorldReady() || this.panoT > 20000)) this.panoFading = true;
+  if (!this.panoFading && (this.titleWorldReady() || this.panoT > 90000)) this.panoFading = true;
   if (this.panoFading) this.panoAlpha = Math.max(0, this.panoAlpha - dt / 1000);
 };
 

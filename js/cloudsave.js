@@ -77,68 +77,42 @@ const CloudSave = (() => {
   // the world record as it goes up (without its cloud bookkeeping)
   const metaOut = (m) => { const o = { ...m }; delete o.cloud; return o; };
   let busy = false;
+  // 云存档现在放在账号服务（Supabase，js/supa.js）里：每个世界一份，整份上传
   const api = {
     get busy() { return busy; },
     dirtyCount(wid) { return dirtyOf(wid).size; },
-    // send what changed (opts.force: this device's copy wins - the whole world goes up again)
     async sync(meta, opts = {}) {
-      if (!Account.loggedIn || !meta || !RoomService.base()) return { skipped: true };
+      if (!Account.loggedIn || !meta) return { skipped: true };
       if (busy) return { busy: true };
       busy = true;
       try {
-        const cl = meta.cloud || {}, whole = !cl.rev || opts.force, set = dirtyOf(meta.id);
-        let keys;
-        if (whole) {
-          keys = [];
-          for (const d of ['o', 'n', 'e']) for (const k of await DB.chunkKeys(sidOf(meta.id, d))) keys.push(`${d}:${Math.floor(k / 65536) - 32768}:${(k % 65536) - 32768}`);
-        } else keys = [...set];
-        if (!whole && !keys.length && cl.played === meta.lastPlayed) return { upToDate: true };
-        let rev = cl.rev || 0, first = true, res = null, i = 0, sent = 0;
-        do {
-          const batch = []; let size = 0;
-          for (; i < keys.length && size < BATCH; i++) {
-            const [d, cx, cz] = keys[i].split(':'), rec = await DB.getChunk(sidOf(meta.id, d), +cx, +cz);
-            if (!rec) continue;
-            const b = await encode(rec); batch.push([keys[i], b]); size += b.length;
-          }
-          const head = { wid: meta.id, meta: metaOut(meta), base: rev, device: Account.device(), force: !!opts.force && first, replace: !!opts.force && first };
-          const { status, j } = await post('/api/cloud/push', pack(head, batch));
-          if (j.conflict) return { conflict: true, cloud: j };
-          if (j.full) return { full: true, used: j.used, quota: j.quota };
-          if (status !== 200) throw new Error(j.error || '云存档同步失败');
-          rev = j.rev; res = j; first = false; sent += batch.length;
-          opts.progress && opts.progress(keys.length ? i / keys.length : 1);
-        } while (i < keys.length);
-        for (const k of keys) set.delete(k);
-        persist();
-        meta.cloud = { rev, at: Date.now(), played: meta.lastPlayed, size: res.size, expires: res.expires };
+        const r = await SUPA.upload(meta);
+        const set = dirtyOf(meta.id); set.clear(); persist();
+        meta.cloud = { rev: Date.now(), at: Date.now(), played: meta.lastPlayed, size: r.size };
         await DB.putWorld(meta);
         if (typeof game !== 'undefined' && game.worldMeta && game.worldMeta.id === meta.id && game.worldMeta !== meta) game.worldMeta.cloud = meta.cloud;
-        return { ok: true, sent, rev, used: res.used, quota: res.quota };
+        opts.progress && opts.progress(1);
+        return { ok: true, sent: r.count, rev: meta.cloud.rev, used: r.size, quota: 100 * 1048576 };
       } finally { busy = false; }
     },
-    async list() { return Account.api('/api/cloud'); },
-    // the cloud's copy of a world onto this device (chunks after the revision this device has, or all of it)
-    async download(wid, progress) {
-      const local = await DB.getWorld(wid), since = local && local.cloud && !dirtyOf(wid).size ? local.cloud.rev || 0 : 0;
-      const r = await fetch(RoomService.base() + '/api/cloud/' + wid, { method: 'POST', body: JSON.stringify({ _t: Account.token, since }) });
-      if (!r.ok) throw new Error('下载失败');
-      const { head, chunks } = unpack(new Uint8Array(await r.arrayBuffer()));
-      quiet++;
-      try {
-        if (!since) await DB.deleteWorld(wid);
-        const byDim = { o: [], n: [], e: [] };
-        let n = 0;
-        for (const [k, b] of chunks) { const [d, cx, cz] = k.split(':'); byDim[d].push([+cx, +cz, await decode(b)]); if (++n % 50 === 0) { progress && progress(n / chunks.length); await new Promise((res) => setTimeout(res, 0)); } }
-        for (const d of ['o', 'n', 'e']) for (let i = 0; i < byDim[d].length; i += 64) await DB.putChunks(sidOf(wid, d), byDim[d].slice(i, i + 64));
-        const meta = Object.assign({}, head.meta, { id: wid, cloud: { rev: head.rev, at: Date.now(), played: head.meta.lastPlayed } });
-        await DB.putWorld(meta);
-        dirtyOf(wid).clear(); persist();
-        return meta;
-      } finally { quiet--; }
+    async list() {
+      const rows = await SUPA.listRemote();
+      const worlds = (rows || []).map((w) => {
+        const t = Date.parse(w.updated_at) || Date.now();
+        return { wid: w.world_id, name: w.name || (w.meta && w.meta.name) || '云端世界', rev: t, size: 0,
+          updated: t, expires: t + 7 * 86400e3, device: '', played: (w.meta && w.meta.lastPlayed) || 0, mode: w.mode };
+      });
+      return { worlds, used: 0, quota: 100 * 1048576, expireDays: 7 };
     },
-    async remove(wid) { await Account.api('/api/cloud/' + wid + '/delete', {}); const m = await DB.getWorld(wid); if (m && m.cloud) { delete m.cloud; await DB.putWorld(m); } },
-    touch(wid) { if (Account.loggedIn && RoomService.base()) Account.api('/api/cloud/' + wid + '/touch', {}).catch(() => { }); },
+    async download(wid, progress) {
+      progress && progress(0.1);
+      const meta = await SUPA.download(wid);
+      progress && progress(1);
+      dirtyOf(wid).clear(); persist();
+      return meta;
+    },
+    async remove(wid) { await SUPA.removeRemote(wid); const m = await DB.getWorld(wid); if (m && m.cloud) { delete m.cloud; await DB.putWorld(m); } },
+    touch(wid) { },
   };
   return api;
 })();
@@ -172,7 +146,7 @@ const CloudSave = (() => {
     if (!g || g.state !== 'play' || g.net || !g.worldMeta) return;
     g.saveWorld(true).then(() => CloudSave.sync(g.worldMeta)).catch(() => { });
   };
-  Toy.onPageClose(closing).catch(() => { });
+  try { Toy.onPageClose(closing).catch(() => { }); } catch (e) { }
   document.addEventListener('visibilitychange', () => { if (document.hidden) closing(); });
 })();
 
@@ -259,7 +233,7 @@ class CloudConflictScreen extends MenuScreen {
 (() => {
   const load = Game.prototype.loadWorld;
   Game.prototype.loadWorld = async function (id, ...rest) {
-    if (Account.loggedIn && RoomService.base() && !this.cloudChecked) {
+    if (Account.loggedIn && !this.cloudChecked) {
       try {
         const meta = await DB.getWorld(id), list = await CloudSave.list(), cw = list.worlds.find((w) => w.wid === id);
         if (meta && cw && (!meta.cloud || cw.rev > meta.cloud.rev)) {
@@ -305,7 +279,7 @@ class CloudConflictScreen extends MenuScreen {
   const st = Game.prototype.startTitle;
   Game.prototype.startTitle = function (...a) {
     const r = st.apply(this, a);
-    if (Account.loggedIn && RoomService.base() && !this.cloudWarned) {
+    if (Account.loggedIn && !this.cloudWarned) {
       this.cloudWarned = true;
       CloudSave.list().then((l) => {
         const soon = l.worlds.filter((w) => w.expires - Date.now() < 2 * 86400e3);
