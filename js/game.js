@@ -121,6 +121,7 @@ class Game {
     this.world.listener = this;
     this.entities = []; this.blockEntities = new Map(); this.particles.list = [];
     this.genQueue = []; this.meshQueue = [];
+    this.animalChunks = new Set();
     // 预初始化 Rust 区块生成器（异步，未就绪时自动走 JS 生成）
     if (window.GenWasm) GenWasm.ensure(this.world);
   }
@@ -452,11 +453,24 @@ class Game {
     }
   }
   spawnAnimals(ch) {
+    // 每个区块只刷一次：以前只在「未从存档读出的区块」刷，未改动的自然区块不会进存档，
+    // 走出渲染距离再走回来就当成新区块又刷一群，来回几趟动物就堆成一大堆。
+    if (!this.animalChunks) this.animalChunks = new Set();
+    const akey = ch.cx + ':' + ch.cz;
+    if (this.animalChunks.has(akey)) return;
+    this.animalChunks.add(akey);
     const r = RNG(hashStr('animals' + this.world.seed + ch.cx + ':' + ch.cz));
     if (r() > 0.1) return;
+    // 附近已经够多被动生物就不再生成，避免羊群越积越密
+    const pp = this.player && this.player.pos ? this.player.pos : [ch.cx * 16 + 8, 0, ch.cz * 16 + 8];
+    let nearby = 0;
+    for (const e of this.entities) {
+      if (e instanceof Mob && e.T.passive && Math.hypot(e.pos[0] - pp[0], e.pos[2] - pp[2]) < 96) nearby++;
+    }
+    if (nearby >= 16) return;
     const types = ['pig', 'cow', 'sheep', 'sheep', 'chicken'];
     const t = types[r.int(types.length)];
-    const n = 2 + r.int(3);
+    const n = 2 + r.int(2);
     for (let i = 0; i < n; i++) {
       const x = ch.cx * 16 + r.int(16), z = ch.cz * 16 + r.int(16);
       for (let y = HEIGHT - 2; y > SEA; y--) {
@@ -843,7 +857,7 @@ class Game {
     const sc = this.mobSpawnCenter();
     const p = { pos: [sc[0], 0, sc[1]] };
     const hostiles = this.entities.filter(e => e instanceof Mob && e.T.hostile).length;
-    const passives = this.entities.filter(e => e instanceof Mob && e.T.passive && Math.hypot(e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]) < 96).length;
+    let passives = this.entities.filter(e => e instanceof Mob && e.T.passive && Math.hypot(e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]) < 96).length;
     const day = this.daylight();
     for (let attempt = 0; attempt < 3; attempt++) {
       const a = Math.random() * Math.PI * 2, d = 24 + Math.random() * 40;
@@ -864,9 +878,12 @@ class Game {
         const m = new Mob(this, type, x + 0.5, y, z + 0.5);
         m.persistent = false;
         if (!m.collides(m.box())) this.entities.push(m);
-      } else if (passives < 12 && day > 0.8 && w.getBlock(x, y - 1, z) === 2 && sky >= 9 && Math.random() < 0.02) {
+      } else if (passives < 10 && day > 0.8 && w.getBlock(x, y - 1, z) === 2 && sky >= 9 && Math.random() < 0.008) {
         const t = ['pig', 'cow', 'sheep', 'chicken'][(Math.random() * 4) | 0];
-        for (let i = 0; i < 2 + Math.random() * 2; i++) this.entities.push(new Mob(this, t, x + 0.5 + Math.random(), y, z + 0.5 + Math.random()));
+        // 一次只来 1~2 只，并立刻计入本帧数量，避免同一帧连续刷出好几群
+        const cnt = 1 + (Math.random() < 0.5 ? 1 : 0);
+        for (let i = 0; i < cnt; i++) this.entities.push(new Mob(this, t, x + 0.5 + Math.random(), y, z + 0.5 + Math.random()));
+        passives += cnt;
       }
     }
   }
