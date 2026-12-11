@@ -32,8 +32,8 @@ const Cosmetics = (() => {
   // doesn't list yet: a preview's new ones, 11-13)
   const owned = () => {
     if (typeof Account === 'undefined' || !Account.loggedIn || !Account.data) return [];
-    if (Account.data.super) return [...new Set([...LIST.map((d) => d.id), ...(Account.data.owned || [])])];
-    return Array.isArray(Account.data.owned) ? Account.data.owned : [];
+    // 帽子、宠物、名字前缀、披风：全部免费，登录就全都有
+    return [...new Set([...LIST.map((d) => d.id), ...(Account.data.owned || [])])];
   };
   const has = (id) => owned().includes(id);
 
