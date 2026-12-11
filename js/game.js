@@ -124,6 +124,7 @@ class Game {
     this.animalChunks = new Set();
     // 预初始化 Rust 区块生成器（异步，未就绪时自动走 JS 生成）
     if (window.GenWasm) GenWasm.ensure(this.world);
+    this.initDims();
   }
   unloadAll() {
     for (const ch of this.world.chunks.values()) this.renderer.dropChunk(ch.cx, ch.cz);
@@ -183,6 +184,11 @@ class Game {
     this.world.flat = !!meta.flat;
     this.world.savedChunks = await DB.loadChunks(id);
     this.dirtySaved = new Set();
+    this.animalChunks = new Set();
+    if (this.dimStates && this.dimStates.overworld) {
+      this.dimStates.overworld.dirtySaved = this.dirtySaved;
+      this.dimStates.overworld.animalChunks = this.animalChunks;
+    }
     this.mode = meta.mode;
     this.worldTime = meta.time || 1000;
     this.weather = meta.weather || 0; this.rainTarget = meta.rainTarget || 0;
@@ -214,18 +220,45 @@ class Game {
   async saveWorld(quiet) {
     if (!this.worldMeta || this.state !== 'play') return;
     if (this.netWorld || (this.worldMeta && this.worldMeta.id === 'net')) return;   // 联机客机的世界来自房主，不写本地存档
-    const w = this.world, p = this.player, list = [];
-    for (const ch of w.chunks.values()) if (ch.modified) { const rec = encodeChunk(ch); w.savedChunks.set(ckey(ch.cx, ch.cz), rec); list.push([ch.cx, ch.cz, rec]); ch.modified = false; }
-    for (const k of this.dirtySaved) { const rec = w.savedChunks.get(k); if (rec) { const cx = Math.floor(k / 65536) - 32768, cz = (k % 65536) - 32768; list.push([cx, cz, rec]); } }
-    this.dirtySaved.clear();
     const m = this.worldMeta;
+    m.dims = m.dims || {};
+    const names = ['overworld'];
+    if (this.dimStates) for (const k of Object.keys(this.dimStates)) if (k !== 'overworld' && this.dimStates[k].world) names.push(k);
+    const dumpMobs = (list) => (list || []).filter(e => e instanceof Mob && e.persistent && !e.dead)
+      .map(e => ({ type: e.type, pos: [...e.pos], yaw: e.yaw, health: e.health, sheared: e.sheared, wool: e.woolColor, baby: e.baby ? e.growT : 0 }));
+    for (const name of names) {
+      const st = this.dimStates && this.dimStates[name];
+      const w = name === this.dim ? this.world : (st && st.world);
+      if (!w) continue;
+      const list = [];
+      for (const ch of w.chunks.values()) if (ch.modified) {
+        const rec = encodeChunk(ch);
+        w.savedChunks.set(ckey(ch.cx, ch.cz), rec);
+        list.push([ch.cx, ch.cz, rec]);
+        ch.modified = false;
+      }
+      const dirty = name === this.dim ? this.dirtySaved : (st && st.dirtySaved);
+      if (dirty) {
+        for (const k of dirty) {
+          const rec = w.savedChunks.get(k);
+          if (rec) list.push([Math.floor(k / 65536) - 32768, (k % 65536) - 32768, rec]);
+        }
+        dirty.clear();
+      }
+      if (list.length) await DB.putChunks(this.dimStoreId(name), list);
+      m.dims[name] = {
+        blockEntities: Object.fromEntries(name === this.dim ? this.blockEntities : (st ? st.blockEntities : new Map())),
+        mobs: dumpMobs(name === this.dim ? this.entities : (st && st.entities)),
+      };
+    }
+    const p = this.player;
     m.lastPlayed = Date.now(); m.time = this.worldTime; m.mode = this.mode; m.weather = this.weather; m.rainTarget = this.rainTarget;
     m.spawn = p.spawn; m.adv = this.adv; m.stats = this.stats; m.tutorial = this.tutorial;
+    m.dim = this.dim;
     m.player = { pos: [...p.pos], yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, xp: p.xp, inv: p.inv.slots, sel: p.inv.sel, flying: p.flying };
-    m.blockEntities = Object.fromEntries(this.blockEntities);
-    m.mobs = this.entities.filter(e => e instanceof Mob && e.persistent && !e.dead).map(e => ({ type: e.type, pos: [...e.pos], yaw: e.yaw, health: e.health, sheared: e.sheared, wool: e.woolColor, baby: e.baby ? e.growT : 0 }));
+    m.blockEntities = (m.dims.overworld && m.dims.overworld.blockEntities) || {};
+    m.mobs = (m.dims.overworld && m.dims.overworld.mobs) || [];
     try {
-      await DB.putChunks(m.id, list);
       await DB.putWorld(m);
       if (!quiet) this.ui.message('世界已保存', '#AAAAAA');
     } catch (e) { this.ui.message('保存失败: ' + e.message, '#FF5555'); }
@@ -421,11 +454,15 @@ class Game {
     if (saved) {
       ch = new Chunk(cx, cz);
       decodeChunk(saved, ch);
-      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-        const c = w.flat ? { temp: 0.3, humid: 0.2, h: 60, river: 0, cont: 0.3, mount: 0 } : w.column(cx * 16 + x, cz * 16 + z);
-        ch.biome[z * 16 + x] = w.biomeOf(c);
-        w.tintFor(w.grassMap, c.temp, c.humid, ch.grass, (z * 16 + x) * 3);
-        w.tintFor(w.foliageMap, c.temp, c.humid, ch.foliage, (z * 16 + x) * 3);
+      if (w.dim === 'overworld') {
+        for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+          const c = w.flat ? { temp: 0.3, humid: 0.2, h: 60, river: 0, cont: 0.3, mount: 0 } : w.column(cx * 16 + x, cz * 16 + z);
+          ch.biome[z * 16 + x] = w.biomeOf(c);
+          if (w.grassMap) w.tintFor(w.grassMap, c.temp, c.humid, ch.grass, (z * 16 + x) * 3);
+          if (w.foliageMap) w.tintFor(w.foliageMap, c.temp, c.humid, ch.foliage, (z * 16 + x) * 3);
+        }
+      } else {
+        ch.biome.fill(w.dim === 'nether' ? 12 : 13);
       }
       ch.recount();
     } else {
@@ -507,6 +544,7 @@ class Game {
       if (!need) { need = 1; ready = 1; }
       this.loadProgress = ready / need;
       if (ready === need) {
+        if (this.pendingPlace) this.settleAfterDim();
         if (p.needsGround) {
           const x = Math.floor(p.pos[0]), z = Math.floor(p.pos[2]);
           let y = HEIGHT - 2;
@@ -560,6 +598,7 @@ class Game {
     else p.tick(input);
     if (p.pos[1] < SEA - 30 && !this.adv.deep && p.pos[1] < 16) this.grant('deep');
     this.handleInteraction();
+    this.checkPortal();
     // entities（联机时只有房主模拟生物和掉落物，客机只渲染）
     if (hostSim) for (const e of this.entities) {
       if (e.dead) continue;

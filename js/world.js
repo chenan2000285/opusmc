@@ -40,8 +40,11 @@ const BIOMES = ['海洋', '沙滩', '平原', '森林', '桦木森林', '针叶�
 const BI = { OCEAN: 0, BEACH: 1, PLAINS: 2, FOREST: 3, BIRCH: 4, TAIGA: 5, SNOWY: 6, DESERT: 7, MOUNTAIN: 8, RIVER: 9, SNOWPEAK: 10, FROZEN_OCEAN: 11 };
 
 class World {
-  constructor(seed) {
+  constructor(seed, dim) {
     this.seed = seed | 0;
+    this.dim = dim || 'overworld';
+    this.skyLight = this.dim !== 'nether';   // 下界没有天空光，末地保留（天色另处理）
+    this.ceiling = this.dim === 'overworld' ? HEIGHT : 128;
     this.chunks = new Map();
     this.nCont = new Noise(seed);
     this.nErosion = new Noise(seed + 1);
@@ -139,6 +142,113 @@ class World {
   }
 
   // ---- generation ------------------------------------------------------------
+  // ---- 下界 / 末地（WASM 不可用时的回退，算法与 Rust 侧一致）---------------
+  generateNether(cx, cz) {
+    // 原版 vanilla 下界生成器（搬运自 OpusMC-OpenSource 的 worldgen.js）
+    if (window.GenDim) return GenDim.nether(this, cx, cz);
+    const ch = new Chunk(cx, cz);
+    const B = ch.blocks, M = ch.meta;
+    const x0 = cx * 16, z0 = cz * 16;
+    const seed = this.seed;
+    const topcol = new Int32Array(256), floorcol = new Int32Array(256);
+    const soulcol = new Float64Array(256), blackcol = new Float64Array(256);
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      const i = z * 16 + x, wx = x0 + x, wz = z0 + z;
+      topcol[i] = (110 - 22 * (0.5 + 0.5 * this.nHills.fbm2(wx / 70, wz / 70, 3))) | 0;
+      floorcol[i] = (30 + 26 * (0.5 + 0.5 * this.nCave1.fbm2(wx / 55, wz / 55, 3))) | 0;
+      soulcol[i] = this.nTemp.fbm2(wx / 90, wz / 90, 2);
+      blackcol[i] = this.nErosion.fbm2(wx / 120, wz / 120, 2);
+      ch.biome[i] = 12;
+    }
+    const NETHERRACK = 176, SOUL_SAND = 177, QUARTZ_ORE = 180, BLACKSTONE = 181, BASALT = 182,
+      WART_BLOCK = 184, SHROOMLIGHT = 185, GLOWSTONE = 27, LAVA_B = 8, AIR_B = 0, BEDROCK = 6;
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      const i = z * 16 + x, top = topcol[i], flo = floorcol[i];
+      const soul = soulcol[i], black = blackcol[i];
+      const wx = x0 + x, wz = z0 + z;
+      for (let y = 0; y < 128; y++) {
+        const idx = (y << 8) | (z << 4) | x;
+        let id = AIR_B;
+        if (y === 0 || y === 127) id = BEDROCK;
+        else if (y <= flo) {
+          if (soul > 0.24 && y >= flo - 4) id = SOUL_SAND;
+          else if (black < -0.42) id = BLACKSTONE;
+          else if (black < -0.3 && y < flo - 8) id = BASALT;
+          else id = NETHERRACK;
+        } else if (y >= top) id = NETHERRACK;
+        else {
+          const mid = this.nCave2.fbm3(wx / 26, y / 20, wz / 26, 3);
+          if (mid > 0.08) id = NETHERRACK;
+          else if (y <= 31) id = LAVA_B;
+        }
+        if (id === NETHERRACK && hash3(x0 + x, y, z0 + z, seed) < 0.014) id = QUARTZ_ORE;
+        if (id === NETHERRACK && soul > 0.55 && y > flo + 2 && y < flo + 6) id = WART_BLOCK;
+        B[idx] = id; M[idx] = 0;
+      }
+      const gn = this.nCave3.fbm2(wx / 13, wz / 13, 2);
+      if (gn > 0.48) {
+        const len = Math.min(6, (1 + (gn - 0.48) * 18) | 0);
+        for (let k = 1; k <= len; k++) {
+          const yy = top - k;
+          if (yy > flo && yy > 0 && yy < 127) {
+            const idx = (yy << 8) | (z << 4) | x;
+            if (B[idx] === AIR_B || B[idx] === LAVA_B) B[idx] = GLOWSTONE;
+          }
+        }
+      }
+      const sn = this.nSurf.fbm2(wx / 11 + 40, wz / 11, 2);
+      if (sn > 0.62 && flo + 1 < 127) {
+        const idx = ((flo + 1) << 8) | (z << 4) | x;
+        if (B[idx] === AIR_B) B[idx] = SHROOMLIGHT;
+      }
+    }
+    ch.recount();
+    return ch;
+  }
+
+  generateEnd(cx, cz) {
+    // 原版末地生成（搬运自 OpusMC-OpenSource 的 world.js initEnd/generateEnd）
+    if (window.GenDim) return GenDim.end(this, cx, cz);
+    const ch = new Chunk(cx, cz);
+    const B = ch.blocks;
+    const x0 = cx * 16, z0 = cz * 16;
+    const seed = this.seed;
+    const PILLARS = [[3, 0, 18], [0, 3, 24], [-3, 0, 30], [0, -3, 36], [8, 8, 26], [-8, 8, 33], [8, -8, 40], [-8, -8, 46]];
+    const END_STONE = 190, END_BRICKS = 191, OBSIDIAN = 28;
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      const i = z * 16 + x, wx = x0 + x, wz = z0 + z;
+      ch.biome[i] = 13;
+      const d = Math.sqrt(wx * wx + wz * wz);
+      let top = 0, bot = 0;
+      if (d < 48) {
+        const n = this.nHills.fbm2(wx / 18, wz / 18, 3);
+        const edge = smoothstep(48, 40, d);
+        top = 44 + 16 * edge + 1.2 * n;
+        bot = top - 5 - 4 * (0.5 + 0.5 * this.nCave1.fbm2(wx / 22, wz / 22, 2));
+      } else if (d > 190 && d < 300) {
+        const n = this.nCave2.fbm2(wx / 42, wz / 42, 3);
+        if (n > 0.44) { top = 50 + 6 * n; bot = top - 5; }
+      }
+      if (top > 1) {
+        const y0 = Math.max(1, bot | 0), y1 = Math.min(126, top | 0);
+        for (let y = y0; y <= y1; y++) {
+          const idx = (y << 8) | (z << 4) | x;
+          B[idx] = ((y1 - y) < 2 && hash3(x0 + x, y, z0 + z, seed) < 0.3) ? END_BRICKS : END_STONE;
+        }
+      }
+      if (d < 4) for (let y = 58; y <= 62; y++) B[(y << 8) | (z << 4) | x] = y === 62 ? END_BRICKS : OBSIDIAN;
+      for (const p of PILLARS) {
+        const dx = x0 + x - p[0], dz = z0 + z - p[1];
+        if (dx * dx + dz * dz <= 2.2) {
+          const y1 = Math.min(126, 56 + p[2]);
+          for (let y = 58; y <= y1; y++) B[(y << 8) | (z << 4) | x] = OBSIDIAN;
+        }
+      }
+    }
+    ch.recount();
+    return ch;
+  }
+
   generateFlat(cx, cz) {
     const ch = new Chunk(cx, cz);
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
@@ -151,6 +261,8 @@ class World {
     return ch;
   }
   generate(cx, cz) {
+    if (this.dim === 'nether') return this.generateNether(cx, cz);
+    if (this.dim === 'end') return this.generateEnd(cx, cz);
     if (this.flat) return this.generateFlat(cx, cz);
     const ch = new Chunk(cx, cz);
     const B = ch.blocks, M = ch.meta;
@@ -431,9 +543,10 @@ class World {
     const B = ch.blocks, L = ch.light;
     L.fill(0);
     const heights = new Int16Array(256);
+    const skyTop = this.ceiling;
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-      let l = 15, top = 0;
-      for (let y = HEIGHT - 1; y >= 0; y--) {
+      let l = this.skyLight ? 15 : 0, top = 0;
+      for (let y = skyTop - 1; y >= 0; y--) {
         const i = (y << 8) | (z << 4) | x, op = OPACITY[B[i]];
         if (op >= 15) l = 0; else if (op > 0 || l < 15) l = Math.max(0, l - Math.max(1, op));
         if (l === 15) top = y;

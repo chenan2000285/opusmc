@@ -255,6 +255,37 @@ const CONCRETE = [['white', '白色'], ['orange', '橙色'], ['yellow', '黄色'
 CONCRETE.forEach(([c, cn], i) => defBlock(160 + i, c + '_concrete', cn + '混凝土', { tex: c + '_concrete', hardness: 1.8, tool: 'pickaxe', needsTool: true }));
 
 // ---------------------------------------------------------------------------
+// Nether & End blocks
+// ---------------------------------------------------------------------------
+// 下界
+defBlock(176, 'netherrack', '下界岩', { tex: 'netherrack', hardness: 0.4, tool: 'pickaxe', needsTool: true });
+defBlock(177, 'soul_sand', '灵魂沙', { tex: 'soul_sand', hardness: 0.5, tool: 'shovel', slip: 0.4, sound: 'sand' });
+defBlock(178, 'soul_soil', '灵魂土', { tex: 'soul_soil', hardness: 0.5, tool: 'shovel', sound: 'sand' });
+defBlock(179, 'nether_bricks', '下界砖块', { tex: 'nether_bricks', hardness: 2, tool: 'pickaxe', needsTool: true });
+defBlock(180, 'nether_quartz_ore', '下界石英矿石', { tex: 'nether_quartz_ore', hardness: 3, tool: 'pickaxe', needsTool: true, drops: drop('quartz'), xp: 2 });
+defBlock(181, 'blackstone', '黑石', { tex: { top: 'blackstone_top', bottom: 'blackstone_top', side: 'blackstone' }, hardness: 1.5, tool: 'pickaxe', needsTool: true });
+defBlock(182, 'basalt', '玄武岩', { tex: { top: 'basalt_top', side: 'basalt_side' }, hardness: 1.25, tool: 'pickaxe', needsTool: true, axis: true, texFn: logTex });
+defBlock(183, 'crying_obsidian', '哭泣的黑曜石', { tex: 'crying_obsidian', hardness: 50, tool: 'pickaxe', level: 3, needsTool: true, light: 10 });
+defBlock(184, 'nether_wart_block', '下界疣块', { tex: 'nether_wart_block', hardness: 1, tool: 'hoe', sound: 'grass' });
+defBlock(185, 'shroomlight', '菌光体', { tex: 'shroomlight', light: 15, hardness: 0.3, sound: 'grass' });
+// 下界绯红/诡异森林的地表（原版 vanilla 生成器的 palette 会用到）
+defBlock(198, 'crimson_nylium', '绯红菌岩', { tex: { top: 'crimson_nylium', bottom: 'netherrack', side: 'crimson_nylium_side' }, hardness: 0.4, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: drop('netherrack') });
+defBlock(199, 'warped_nylium', '诡异菌岩', { tex: { top: 'warped_nylium', bottom: 'netherrack', side: 'warped_nylium_side' }, hardness: 0.4, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: drop('netherrack') });
+defBlock(200, 'warped_wart_block', '诡异疣块', { tex: 'warped_wart_block', hardness: 1, tool: 'hoe', sound: 'grass' });
+defBlock(186, 'nether_portal', '下界传送门', { tex: 'nether_portal', render: 'translucent', opaque: false, solid: false, light: 11, hardness: -1, noItem: true, portal: true });
+defBlock(187, 'nether_brick_fence', '下界砖栅栏', { shape: SH_BOXES, boxes: () => [[6, 0, 6, 10, 16, 10]], tex: 'nether_bricks', render: 'cutout', hardness: 2, tool: 'pickaxe', needsTool: true, opaque: false, opacity: 0 });
+defBlock(188, 'gilded_blackstone', '镶金黑石', { tex: { top: 'blackstone_top', bottom: 'blackstone_top', side: 'blackstone' }, hardness: 1.5, tool: 'pickaxe', needsTool: true });
+// 末地
+defBlock(190, 'end_stone', '末地石', { tex: 'end_stone', hardness: 3, tool: 'pickaxe', needsTool: true });
+defBlock(191, 'end_stone_bricks', '末地石砖', { tex: 'end_stone_bricks', hardness: 3, tool: 'pickaxe', needsTool: true });
+defBlock(192, 'purpur_block', '紫珀块', { tex: 'purpur_block', hardness: 1.5, tool: 'pickaxe', needsTool: true });
+defBlock(193, 'purpur_pillar', '紫珀柱', { tex: { top: 'purpur_pillar_top', side: 'purpur_pillar_side' }, hardness: 1.5, tool: 'pickaxe', needsTool: true, axis: true, texFn: logTex });
+defBlock(194, 'end_rod', '末地烛', { shape: SH_BOXES, boxes: () => [[6, 0, 6, 10, 16, 10]], tex: 'end_rod', render: 'cutout', light: 14, hardness: 0, sound: 'wood', opaque: false, opacity: 0 });
+defBlock(195, 'dragon_egg', '龙蛋', { shape: SH_BOXES, boxes: () => [[2, 0, 2, 14, 14, 14]], tex: 'dragon_egg', render: 'cutout', hardness: 3, light: 1, opaque: false, opacity: 0 });
+defBlock(196, 'end_portal_frame', '末地传送门框', { tex: { top: 'end_portal_frame_top', bottom: 'end_stone_bricks', side: 'end_portal_frame_side' }, hardness: -1, light: 1, facing: true });
+defBlock(197, 'end_portal', '末地传送门', { tex: 'end_portal_marker', render: 'translucent', opaque: false, solid: false, light: 15, hardness: -1, noItem: true, portal: true });
+
+// ---------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------
 let nextItem = 256;
@@ -338,6 +369,24 @@ for (const mat of ['leather', 'iron', 'diamond']) {
 }
 
 for (const [m, cn] of [['pig', '猪'], ['cow', '牛'], ['sheep', '羊'], ['chicken', '鸡'], ['zombie', '僵尸'], ['skeleton', '骷髅'], ['creeper', '苦力怕'], ['spider', '蜘蛛']]) defItem(m + '_spawn_egg', cn + '刷怪蛋', { spawnEgg: m });
+
+// ---- 下界 / 末地物品 ----
+defItem('quartz', '下界石英');
+defItem('blaze_rod', '烈焰棒', { fuel: 2400 });
+defItem('blaze_powder', '烈焰粉');
+defItem('ender_pearl', '末影珍珠', { stack: 16 });
+defItem('ender_eye', '末影之眼');
+defItem('nether_star', '下界之星', { stack: 1 });
+defItem('fire_charge', '火焰弹');
+defItem('nether_wart', '下界疣');
+defItem('glowstone_dust', '荧石粉');
+defItem('magma_cream', '岩浆膏');
+defItem('ghast_tear', '恶魂之泪');
+defItem('end_crystal', '末地水晶', { stack: 1 });
+defItem('dragon_breath', '龙息');
+defItem('netherite_ingot', '下界合金锭');
+defItem('netherite_scrap', '下界合金碎片', { texKey: 'netherite_ingot' });
+for (const [m, cn] of [['zombified_piglin', '僵尸猪灵'], ['ghast', '恶魂'], ['blaze', '烈焰人'], ['magma_cube', '岩浆怪'], ['enderman', '末影人'], ['endermite', '末影螨'], ['shulker', '潜影贝'], ['ender_dragon', '末影龙']]) defItem(m + '_spawn_egg', cn + '刷怪蛋', { spawnEgg: m });
 
 function item(key) { const id = ITEM_KEY[key]; if (id === undefined) throw new Error('no item ' + key); return id; }
 function itemDef(id) { return ITEMS[id]; }
@@ -494,7 +543,10 @@ const CREATIVE_TABS = [
   { name: '自然方块', icon: 'grass_block', items: ['grass_block', 'dirt', 'farmland', 'sand', 'red_sand', 'gravel', 'clay', 'snow_block', 'snow', 'ice', 'packed_ice', 'moss_block', 'magma_block',
     'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'redstone_ore', 'lapis_ore', 'emerald_ore', 'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_gold_ore', 'deepslate_diamond_ore',
     'oak_leaves', 'birch_leaves', 'spruce_leaves', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'short_grass', 'fern', 'dead_bush', ...FLOWERS.map(f => f[0]),
-    'red_mushroom', 'brown_mushroom', 'cactus', 'sugar_cane', 'pumpkin', 'melon', 'bedrock'] },
+    'red_mushroom', 'brown_mushroom', 'cactus', 'sugar_cane', 'pumpkin', 'melon', 'bedrock',
+    'netherrack', 'soul_sand', 'soul_soil', 'magma_block', 'glowstone', 'nether_bricks', 'blackstone', 'basalt', 'gilded_blackstone',
+    'nether_wart_block', 'shroomlight', 'crimson_nylium', 'warped_nylium', 'warped_wart_block',
+    'end_stone', 'end_stone_bricks', 'purpur_block', 'purpur_pillar', 'obsidian'] },
   { name: '功能方块', icon: 'crafting_table', items: ['crafting_table', 'furnace', 'chest', 'red_bed', 'torch', 'jack_o_lantern', 'bookshelf', 'ladder', 'oak_door', 'oak_trapdoor', 'tnt', 'note_block'] },
   { name: '工具与战斗', icon: 'diamond_pickaxe', items: [] },
   { name: '食物与材料', icon: 'apple', items: [] },
