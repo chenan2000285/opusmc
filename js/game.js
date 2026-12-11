@@ -534,6 +534,7 @@ class Game {
     this.tickCount++;
     this.world.time++;
     this.worldTime++;
+    this.tickChainKey();
     const p = this.player;
     // weather（客机的天气由房主广播）
     const hostSim = !this.net || this.net.isHost;
@@ -1314,6 +1315,29 @@ class Game {
       if (cd === 0) { this.flushMesh(); if (!guest) this.chainBreak(x, y, z, id); }
     }
   }
+  // 长按 A 键 5 秒：开关连锁采集（触屏设备用界面上的「连锁」按钮，避免和摇杆冲突）
+  tickChainKey() {
+    const touch = window.DEVICE && DEVICE.isTouch();
+    const held = !touch && this.keys && this.keys.KeyA;
+    if (held && this.state === 'play' && !(this.ui && this.ui.screen) && this.player && !this.player.dead) {
+      this.aHold = (this.aHold || 0) + 1;
+      if (this.aHold === 60) this.ui.actionBar = { text: '再按住 2 秒：开关连锁采集', t: performance.now(), color: '#FFFF55' };
+      if (this.aHold >= 100) { this.aHold = -1e9; this.toggleChainMine(); }
+    } else if (!held) {
+      this.aHold = 0;
+    }
+  }
+  // 连锁采集开关：存进本机设置，所有世界通用
+  toggleChainMine(force) {
+    const on = force === undefined ? !this.settings.chainMine : !!force;
+    this.settings.chainMine = on;
+    this.saveSettings();
+    if (this.ui) {
+      this.ui.message(on ? '连锁采集已开启' : '连锁采集已关闭', on ? '#55FF55' : '#AAAAAA');
+      this.ui.actionBar = { text: on ? '连锁采集 开' : '连锁采集 关', t: performance.now(), color: on ? '#55FF55' : '#AAAAAA' };
+    }
+    return on;
+  }
   // 连锁采集：挖掉一个方块后，把相连的同类方块一起挖掉（手机触屏长按同样生效）
   chainBreak(x0, y0, z0, id) {
     if (!this.settings.chainMine || this.ui.screen || this.mode === 'creative') return;
@@ -1331,7 +1355,10 @@ class Game {
     const allow = (cid) => {
       if (isOre) return cid === id;
       const k2 = (BLOCKS[cid] || {}).key || '';
-      return /_(?:log|wood|stem|hyphae|leaves)$/.test(k2) && famOf(k2) === fam;
+      if (!/_(?:log|wood|stem|hyphae|leaves)$/.test(k2) || famOf(k2) !== fam) return false;
+      // 撸什么掉什么：从树叶开始只连树叶，不会把整棵树的木头也带下来
+      if (isLeaf) return /_leaves$/.test(k2);
+      return true;
     };
     const w = this.world, max = Math.max(4, Math.min(128, this.settings.chainLimit || 64));
     const seen = new Set([x0 + ',' + y0 + ',' + z0]);

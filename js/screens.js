@@ -13,8 +13,9 @@ class TitleScreen extends MenuScreen {
       { x: cx - 100, y: y + 24, w: 200, h: 20, label: '多人游戏 · 局域网', onClick: () => this.game.ui.open(new MultiplayerScreen(this.game)) },
       { x: cx - 100, y: y + 52, w: 200, h: 20, label: '游戏说明', onClick: () => this.game.ui.open(new HelpScreen(this.game, this)) },
       { x: cx - 100, y: y + 80, w: 200, h: 20, label: () => (CLOUD.loggedIn ? '云存档 · ' + (CLOUD.st.name || '已登录') : '账号 / 云存档'), onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
-      { x: cx - 100, y: y + 112, w: 98, h: 20, label: '选项…', onClick: () => this.game.ui.open(new OptionsScreen(this.game, this)) },
-      { x: cx + 2, y: y + 112, w: 98, h: 20, label: '全屏', onClick: () => toggleFullscreen() },
+      { x: cx - 100, y: y + 112, w: 64, h: 20, label: '选项…', onClick: () => this.game.ui.open(new OptionsScreen(this.game, this)) },
+      { x: cx - 32, y: y + 112, w: 64, h: 20, label: '模组…', onClick: () => this.game.ui.open(new ModsScreen(this.game, this)) },
+      { x: cx + 36, y: y + 112, w: 64, h: 20, label: '全屏', onClick: () => toggleFullscreen() },
     ];
   }
   drawExtra(ui) {
@@ -522,7 +523,7 @@ class OptionsScreen extends MenuScreen {
       bt(cx - 155, y += 24, () => '操作方式: ' + (window.DEVICE ? (DEVICE.isAuto() ? '自动(' + (DEVICE.isTouch() ? '触屏' : '电脑') + ')' : DEVICE.label()) : '自动'), () => this.switchDevice()),
       bt(cx + 5, y, () => '视角: ' + ['第一人称', '第三人称', '第三人称(正面)'][g.perspective] + ' (F5)', () => { g.perspective = (g.perspective + 1) % 3; }),
       bt(cx - 155, y += 24, () => '个性化…', () => g.ui.open(new PersonalizeScreen(g, this))),
-      bt(cx + 5, y, () => '连锁采集: ' + (s.chainMine ? '开' : '关'), () => s.chainMine = !s.chainMine),
+      bt(cx + 5, y, () => '模组…', () => g.ui.open(new ModsScreen(g, this))),
       bt(cx - 155, y += 24, () => '光影: ' + (['关', '低', '中'][g.lightLevel()] || '中'), () => { s.lighting = (g.lightLevel() + 1) % 3; if (s.lighting > 0 && window.LIGHT && LIGHT.state === 'off') g.ui.message('光影核心没加载成功，先用基础效果', '#FFAA55'); }),
       bt(cx + 5, y, () => '重置为默认设置', () => this.resetSettings()),
       { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
@@ -554,6 +555,44 @@ class OptionsScreen extends MenuScreen {
     try { localStorage.removeItem('mcjs-settings'); localStorage.removeItem('mcjs-device'); } catch (e) { }
     this.game.ui.message('已恢复默认设置，正在重新载入…', '#FFFF55');
     setTimeout(() => location.reload(), 900);
+  }
+  done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
+  onEsc() { this.done(); }
+}
+
+// ---------------------------------------------------------------------------
+// 模组：所有玩法扩展的独立开关，保存在本机，所有世界通用
+// ---------------------------------------------------------------------------
+class ModsScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '模组');
+    this.parent = parent;
+    this.bgDirt = true;
+    this.titleY = 26;
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, g = this.game, s = g.settings;
+    this.widgets = [
+      {
+        x: cx - 110, y: 54, w: 220, h: 22,
+        label: () => '连锁采集：' + (s.chainMine ? '已开启' : '已关闭'),
+        onClick: () => { g.toggleChainMine(); },
+      },
+      { x: cx - 110, y: 96, w: 220, h: 20, label: '完成', onClick: () => this.done() },
+    ];
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2;
+    const lines = [
+      ['开关保存在本机，所有世界通用', '#808080'],
+      ['', ''],
+      ['连锁采集：挖原木 / 矿石时，相连的同类方块一起掉落；', '#AAAAAA'],
+      ['挖树叶只掉树叶，不会把木头也带下来。', '#AAAAAA'],
+      ['电脑：长按 A 键 5 秒 开 / 关（聊天栏会提示）', '#FFFFFF'],
+      ['手机：点屏幕上方「连锁」按钮 开 / 关', '#FFFFFF'],
+    ];
+    let y = 120;
+    for (const [t, col] of lines) { if (t) Font.center(c, t, cx, y, col); y += 13; }
   }
   done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
   onEsc() { this.done(); }
@@ -682,8 +721,9 @@ class PauseScreen extends MenuScreen {
       { x: cx + 4, y: y + 24, w: 98, h: 20, label: '统计信息', onClick: () => g.ui.open(new StatsScreen(g, this)) },
       { x: cx - 102, y: y + 48, w: 98, h: 20, label: '游戏说明', onClick: () => g.ui.open(new HelpScreen(g, this)) },
       { x: cx + 4, y: y + 48, w: 98, h: 20, label: () => '模式: ' + (g.mode === 'creative' ? '创造' : '生存'), onClick: () => { g.setMode(g.mode === 'creative' ? 'survival' : 'creative'); } },
-      { x: cx - 102, y: y + 72, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
-      { x: cx + 4, y: y + 72, w: 98, h: 20, label: '云存档', onClick: () => g.ui.open(new CloudScreen(g, this)) },
+      { x: cx - 102, y: y + 72, w: 66, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
+      { x: cx - 33, y: y + 72, w: 66, h: 20, label: '模组…', onClick: () => g.ui.open(new ModsScreen(g, this)) },
+      { x: cx + 36, y: y + 72, w: 66, h: 20, label: '云存档', onClick: () => g.ui.open(new CloudScreen(g, this)) },
       {
         x: cx - 102, y: y + 100, w: 204, h: 20,
         label: () => (g.net && g.net.active) ? '离开房间' : '保存并退回到标题屏幕',
@@ -789,14 +829,14 @@ const TOUCH_HELP_LINES = [
   '左上「背包」|打开物品栏',
   '左上「暂停」|游戏菜单 / 设置',
   '左上「视角」|切换 第一人称 / 第三人称 / 正面（电脑按 F5）',
-  '连锁采集|挖原木/矿石时，相连同类方块一起掉落',
+  '顶部「连锁」|开 / 关 连锁采集（挖原木/矿石时连挖同类方块）',
   '顶部 ✕|关闭当前界面（等同 Esc）',
   '',
   '选项 → 操作方式：可在「自动 / 触屏 / 电脑」之间切换',
   '平板被识别成电脑时，选「触屏」即可出现摇杆',
 ];
 const HELP_PAGES = [
-  { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', 'Esc|游戏菜单（暂停）'] },
+  { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', '长按 A 5 秒|开 / 关 连锁采集', 'Esc|游戏菜单（暂停）'] },
   { title: '物品栏操作', lines: ['左键|拿起 / 放下整组物品', '右键|拿起一半 / 放下一个', 'Shift + 左键|快速移动物品', '按住左键拖动|在多个格子之间平均分配', '按住右键拖动|每个格子放一个', '双击|收集同类物品', '悬停 + 数字键|与快捷栏交换', '悬停 + Q|丢弃物品', '', '创造模式物品栏：点击顶部标签切换分类，', '滚轮滚动；最后一个标签可以搜索物品。', '把物品放到右下角的 X 格可以删除。'] },
   { title: '生存入门', lines: ['1. 徒手撸树获得原木，合成木板（在物品栏 2x2 合成格）', '2. 4 个木板合成工作台，右键打开 3x3 合成', '3. 木板竖放 2 个合成木棍，制作木镐', '4. 挖石头获得圆石，制作石镐、熔炉', '5. 煤炭 + 木棍合成火把，照亮洞穴防止怪物生成', '6. 用熔炉把粗铁冶炼成铁锭，制作铁镐与铁甲', '7. 铁镐可以挖掘钻石矿（在 Y<16 的深层）', '', '饥饿值不足时无法疾跑、不能回血，记得吃东西！', '夜晚会生成僵尸、骷髅、苦力怕和蜘蛛。', '摔落、溺水、岩浆、仙人掌都会造成伤害。', '按 Esc → 进度 查看你的成就目标。'] },
   { title: '常用配方', lines: ['工作台|4 木板 (2x2)', '木棍|2 木板竖放', '镐|上排 3 材料 + 中间竖放 2 木棍', '斧 / 锹 / 剑 / 锄|同原版摆法', '熔炉|8 圆石围一圈', '箱子|8 木板围一圈', '火把|煤炭/木炭 在 木棍 上方', '面包|3 小麦横排', 'TNT|火药与沙子交错 (5 火药 + 4 沙子)', '床|3 羊毛 + 3 木板，夜晚右键睡觉跳过黑夜', '弓 / 箭|木棍+线 / 燧石+木棍+羽毛', '桶|3 铁锭 V 形；可装水和熔岩', '盔甲|皮革/铁/钻石，同原版摆法', '其他: 楼梯、台阶、门、梯子、书架、砖块…'] },

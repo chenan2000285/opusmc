@@ -72,8 +72,10 @@
 
     // 按下：换成高亮贴图再压暗一点 + 整体下沉 2px，跟原版手感一致
     '.tb.hit,.ts.hit{filter:brightness(.72);transform:translateY(2px)}',
-    // 潜行开关常亮状态
-    '.tb.tg{filter:brightness(.66);box-shadow:inset 0 0 0 calc(var(--bw) * 0.6) #55ff55}'
+    // 潜行 / 连锁采集等开关的常亮状态
+    '.tb.tg,.ts.tg{filter:brightness(.66);box-shadow:inset 0 0 0 calc(var(--bw) * 0.6) #55ff55}',
+    // 连锁采集开关：右上角「交互」下面，狭长的次要位置，不挤顶栏
+    '#tbchain{position:absolute;right:14px;top:calc(var(--bs) + 24px);width:calc(var(--bs) * 1.1);font-size:calc(var(--bs) * 0.24)}'
   ].join('');
 
   if (hasTex) {
@@ -96,6 +98,7 @@
     '<button class="tb" id="tbs" data-a="sneak">潜行</button>' +
     '<button class="tb" id="tbj" data-a="jump">跳</button>' +
     '<button class="tb" id="tbu" data-a="use">交互</button>' +
+    '<button class="ts" id="tbchain" data-a="chain">连锁</button>' +
     '<div id="ttop">' +
     '<button class="ts" data-a="bag">背包</button>' +
     '<button class="ts" data-a="pause">暂停</button>' +
@@ -297,6 +300,12 @@
       if (a === 'bag') { press('KeyE'); return; }
       if (a === 'pause') { press('Escape'); return; }
       if (a === 'view') { g.perspective = (g.perspective + 1) % 3; btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 120); return; }
+      if (a === 'chain') {
+        const on = g.toggleChainMine();
+        btn.classList.toggle('tg', on);
+        btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 120);
+        return;
+      }
       btn.classList.add('hit');
       g.lastTap = g.lastTap || {};
       if (a === 'jump') {
@@ -353,6 +362,8 @@
           if (!want) releaseAll();
         }
         closeBtn.classList.toggle('on', !!g.ui.screen);
+        const chainBtn = document.getElementById('tbchain');
+        if (chainBtn) chainBtn.classList.toggle('tg', !!g.settings.chainMine);
       }
     } catch (e) {
       // 单帧异常不能带走整个循环，下一帧继续
