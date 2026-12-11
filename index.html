@@ -1,82 +1,130 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Minecraft JS 复刻版</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>OpusMC</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
-  canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; }
-  #ui { pointer-events: none; }
-  #textinput { position: absolute; display: none; background: transparent; border: none; outline: none; color: #fff;
-    font-family: "Microsoft YaHei", "PingFang SC", sans-serif; padding: 0 2px; text-shadow: 2px 2px 0 #3f3f3f; z-index: 5; }
-  #err { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); width: min(92%, 720px);
-    color: #fff; font: 13px/1.55 sans-serif; white-space: pre-wrap; display: none; text-align: center;
-    background: rgba(0,0,0,.66); border: 1px solid rgba(255,255,255,.16); border-radius: 8px;
-    padding: 9px 14px; z-index: 9; box-sizing: border-box; }
-  #boot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font: 16px "Microsoft YaHei", sans-serif; background: #ef323d; }
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;overscroll-behavior:none;user-select:none}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+#ui{pointer-events:none}
+#textinput{position:absolute;display:none;background:transparent;border:none;outline:none;color:transparent;caret-color:transparent;font-family:monospace;padding:0 2px;z-index:5}
+#boot{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ef323d;color:white;font:16px sans-serif}
+#boot b{font-size:30px;margin-bottom:18px}
+#bootbar{width:280px;height:10px;border:2px solid white;padding:2px;margin:12px}
+#bootbar i{display:block;height:100%;width:0;background:white}
+#err{position:absolute;left:10%;top:30%;width:80%;display:none;color:white;white-space:pre-wrap;font:18px sans-serif;z-index:20}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
 <canvas id="ui"></canvas>
 <input id="textinput" type="text" autocomplete="off" spellcheck="false">
-<div id="boot">Minecraft JS 复刻版 · 正在加载…</div>
+<div id="boot"><b>OpusMC</b><div id="bootbar"><i></i></div><div id="boottext">正在加载游戏</div></div>
 <div id="err"></div>
-<script src="js/assets.js?v=1796987702"></script>
-<script src="js/skins-data.js?v=1796987702"></script>
-<script src="js/capes-data.js?v=1796987702"></script>
-<script src="js/skins.js?v=1796987702"></script>
-<script src="js/device.js?v=1796987702"></script>
-<script src="js/util.js?v=1796987702"></script>
-<script src="js/blocks.js?v=1796987702"></script>
-<script src="js/worldgen_data.js?v=1796987702"></script>
-<script src="js/worldgen.js?v=1796987702"></script>
-<script src="js/world.js?v=1796987702"></script>
-<script src="js/gen-dim.js?v=1796987702"></script>
-<script src="js/mesher.js?v=1796987702"></script>
-<script src="js/wasm-mesher.js?v=1796987702"></script>
-<script src="js/wasm-gen.js?v=1796987702"></script>
-<script src="js/wasm-light.js?v=1796987702"></script>
-<script src="js/render.js?v=1796987702"></script>
-<script src="js/audio.js?v=1796987702"></script>
-<script src="js/entity.js?v=1796987702"></script>
-<script src="js/net.js?v=1796987702"></script>
-<script src="js/ui.js?v=1796987702"></script>
-<script src="js/save.js?v=1796987702"></script>
-<script src="js/cloud.js?v=1796987702"></script>
-<script src="js/perf.js?v=1796987702"></script>
-<script src="js/game.js?v=1796987702"></script>
-<script src="js/dims.js?v=1796987702"></script>
-<script src="js/screens.js?v=1796987702"></script>
-<script src="js/main.js?v=1796987702"></script>
-<script src="js/touch.js?v=1796987702"></script>
 <script>
-  // hide boot splash once the title screen is up
-  (function wait() { if (window.game && window.game.state !== 'boot') document.getElementById('boot').style.display = 'none'; else setTimeout(wait, 100); })();
+window.addEventListener('error',function(e){
+const el=document.getElementById('err');
+el.style.display='block';
+el.textContent=e.message||(e.target&&e.target.src?'资源加载失败：'+e.target.src:'游戏加载失败');
+},true);
 </script>
+<script src="js/assets.js"></script>
+<script src="js/font.js"></script>
+<script src="js/emoji.js"></script>
+<script src="js/texts.js"></script>
+<script src="js/util.js"></script>
+<script src="js/worldgen_data.js"></script>
+<script src="js/worldgen.js"></script>
+<script src="js/blockdata.js"></script>
+<script src="js/itemdata.js"></script>
+<script src="js/recipedata.js"></script>
+<script src="js/blocks.js"></script>
+<script src="js/world.js"></script>
+<script src="js/mesher.js"></script>
+<script src="js/models.js"></script>
+<script src="js/vmodels.js"></script>
+<script src="js/render.js"></script>
+<script src="js/render2.js"></script>
+<script src="js/shaders.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/subtitles.js"></script>
+<script src="js/entity.js"></script>
+<script src="js/mobs2.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/save.js"></script>
+<script src="js/game.js"></script>
+<script src="js/terrain2.js"></script>
+<script src="js/features.js"></script>
+<script src="js/trees.js"></script>
+<script src="js/structures_data.js"></script>
+<script src="js/structgen.js"></script>
+<script src="js/structtypes.js"></script>
+<script src="js/gen_worker.js"></script>
+<script src="js/structures.js"></script>
+<script src="js/nbt.js"></script>
+<script src="js/anvil.js"></script>
+<script src="js/export.js"></script>
+<script src="js/screens.js"></script>
+<script src="js/commands.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/dims.js"></script>
+<script src="js/nether_mobs.js"></script>
+<script src="js/village_mobs.js"></script>
+<script src="js/merchant.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/enchant.js"></script>
+<script src="js/workstations.js"></script>
+<script src="js/equip.js"></script>
+<script src="js/vehicles.js"></script>
+<script src="js/redstone.js"></script>
+<script src="js/itemuse.js"></script>
+<script src="js/entitydata.js"></script>
+<script src="js/etex.js"></script>
+<script src="js/emodel.js"></script>
+<script src="js/vmobs.js"></script>
+<script src="js/mobs_animals.js"></script>
+<script src="js/mobs_water.js"></script>
+<script src="js/mobs_hostile.js"></script>
+<script src="js/mobitems.js"></script>
+<script src="js/spawning.js"></script>
+<script src="js/draw2.js"></script>
+<script src="js/blockents.js"></script>
+<script src="js/decor.js"></script>
+<script src="js/items3.js"></script>
+<script src="js/specials.js"></script>
+<script src="js/raids.js"></script>
+<script src="js/cmdrun.js"></script>
+<script src="js/main.js"></script>
+<script src="js/touch.js"></script>
+<script src="js/perf.js"></script>
+<script src="js/netconfig.js"></script>
+<script src="js/net.js"></script>
+<script src="js/beacon.js"></script>
+<script src="js/cmdblock.js"></script>
+<script src="js/telemetry.js"></script>
+<script src="js/toy.js"></script>
+<script src="js/account.js"></script>
+<script src="js/capes.js"></script>
+<script src="js/skins.js"></script>
+<script src="js/cloudsave.js"></script>
+<script src="js/social.js"></script>
+<script src="js/mobile.js"></script>
+<script src="js/onboard.js"></script>
+<script src="js/companion.js"></script>
+<script src="js/extras.js"></script>
+<script src="js/cosmetics.js"></script>
+<script src="js/news.js"></script>
+<script src="js/checkin.js"></script>
+<script src="js/p2p.js"></script>
+<script src="js/panorama_data.js"></script>
+<script src="js/panorama.js"></script>
 <script>
-  // 临时自检：地址栏加 ?diag=1 打开，左上角会显示触屏状态，方便真机反馈
-  window.__BUILD = '20261206-2139';
-  (function () {
-    if (!/[?&]diag=1/.test(location.search)) return;
-    var d = document.createElement('div');
-    d.style.cssText = 'position:fixed;left:6px;top:6px;z-index:99999;background:rgba(0,0,0,.8);color:#7fff7f;' +
-      'font:12px/1.5 monospace;padding:6px 8px;border-radius:6px;white-space:pre;pointer-events:none';
-    document.body.appendChild(d);
-    setInterval(function () {
-      var g = window.game, t = document.getElementById('tctl');
-      d.textContent = [
-        'build ' + window.__BUILD,
-        'device ' + (window.DEVICE ? DEVICE.mode() + ' / touch=' + DEVICE.isTouch() : 'no'),
-        'touchjs ' + (window.__opusTouch ? 'on' : 'off') + '  layer ' + (t ? 'yes' : 'NO'),
-        'class ' + (t ? (t.className || '(空)') : '-'),
-        'game ' + (g ? g.state : 'none') + '  ui ' + (g && g.ui ? 'ok' : 'none'),
-        'screen ' + (g && g.ui && g.ui.screen ? 'open' : 'none'),
-        'inner ' + innerWidth + 'x' + innerHeight
-      ].join('\n');
-    }, 400);
-  })();
+(function wait(){
+if(window.game&&window.game.state!=='boot'){
+document.getElementById('boot').style.display='none';
+}else{setTimeout(wait,100);}
+})();
 </script>
 </body>
 </html>

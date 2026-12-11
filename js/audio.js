@@ -1,34 +1,35 @@
 'use strict';
 // ---------------------------------------------------------------------------
-// 原版音效（Minecraft assets 采样，sfx/*.ogg）+ 程序合成兜底
-// 加载失败、或原版没有对应音效（提示音、环境钢琴）时自动回退到合成音
+// Procedural sound effects (WebAudio, no sound files). There is no music: the background music and the music
+// discs were taken out (user, 2026-10-29) - jukeboxes take discs but play nothing.
 // ---------------------------------------------------------------------------
 const Sound = {
-  ctx: null, master: null, sfx: null, music: null, noiseBuf: null, reverb: null,
-  volume: 0.8, musicVolume: 0.45, listener: { x: 0, y: 0, z: 0, yaw: 0 },
-  // 原版音效：manifest.json 的键是事件组名，值是组内每段 [起, 止] 秒
-  orig: { base: 'sfx/', manifest: null, groups: {}, failed: {}, loading: false },
+  ctx: null, master: null, sfx: null, noiseBuf: null,
+  volume: 0.8, listener: { x: 0, y: 0, z: 0, yaw: 0 },
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    // iPhones: web audio follows the ring / silent switch unless the page says it plays media (iOS 16.4+), or plays
+    // through an <audio> element once (older) - with the switch on silent the game had no sound while videos did
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      else if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
+        const a = this.unmute = document.createElement('audio');
+        a.setAttribute('x-webkit-airplay', 'deny'); a.preload = 'auto'; a.loop = true;
+        a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAA';
+        const pr = a.play(); if (pr && pr.catch) pr.catch(() => { });
+      }
+    } catch (e) { }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
     const c = this.ctx;
     this.master = c.createGain(); this.master.gain.value = 1; this.master.connect(c.destination);
     this.sfx = c.createGain(); this.sfx.gain.value = this.volume; this.sfx.connect(this.master);
-    this.music = c.createGain(); this.music.gain.value = this.musicVolume; this.music.connect(this.master);
     const len = c.sampleRate * 2;
     this.noiseBuf = c.createBuffer(1, len, c.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    // reverb impulse
-    const rl = c.sampleRate * 3, ir = c.createBuffer(2, rl, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const x = ir.getChannelData(ch); for (let i = 0; i < rl; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 3); }
-    this.reverb = c.createConvolver(); this.reverb.buffer = ir;
-    const rg = c.createGain(); rg.gain.value = 0.5; this.reverb.connect(rg); rg.connect(this.music);
-    this.nextMusic = c.currentTime + 20 + Math.random() * 30;
-    this.origInit();
+    if (this.packReady && this.predecode) this.predecode();
   },
   setVolume(v) { this.volume = v; if (this.sfx) this.sfx.gain.value = v; },
-  setMusic(v) { this.musicVolume = v; if (this.music) this.music.gain.value = v; },
   // spatial output node
   out(pos, vol = 1) {
     const c = this.ctx;
@@ -48,71 +49,6 @@ const Sound = {
     } else g.connect(this.sfx);
     g.gain.value = v;
     return g;
-  },
-  // ---- 原版音效采样（Minecraft 原版资源，sprite 形式）------------------------
-  // manifest 先到，再按并发上限抓取各事件组的 ogg，解码后常驻内存。
-  origInit() {
-    if (this.orig.loading || this.orig.manifest || !this.ctx) return;
-    this.orig.loading = true;
-    const S = this;
-    fetch(this.orig.base + 'manifest.json')
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((m) => {
-        S.orig.manifest = m;
-        // 先抓最常听到的，再补齐其余
-        const hot = ['step_stone', 'step_grass', 'step_wood', 'dig_stone', 'dig_grass', 'dig_wood',
-          'explode', 'hurt', 'pop', 'click', 'break', 'glass', 'eat', 'splash', 'fuse', 'fizz', 'levelup'];
-        const names = Object.keys(m);
-        const order = hot.filter((n) => m[n]).concat(names.filter((n) => hot.indexOf(n) < 0));
-        let i = 0, live = 0;
-        const pump = () => {
-          while (live < 3 && i < order.length) {
-            const name = order[i++];
-            live++;
-            S.loadGroup(name).then(done, done);
-          }
-          function done() { live--; pump(); }
-        };
-        pump();
-      })
-      .catch(() => { S.orig.failed.all = 1; });
-  },
-  loadGroup(name) {
-    const o = this.orig;
-    if (o.groups[name]) return Promise.resolve(o.groups[name]);
-    if (o.failed[name]) return Promise.reject(new Error('failed'));
-    if (!o.manifest || !o.manifest[name]) return Promise.reject(new Error('unknown'));
-    const S = this;
-    return fetch(o.base + name + '.ogg')
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
-      .then((b) => new Promise((res, rej) => S.ctx.decodeAudioData(b, res, rej)))
-      .then((buf) => {
-        const segs = o.manifest[name] && o.manifest[name].length ? o.manifest[name] : [[0, buf.duration]];
-        return (o.groups[name] = { buf, segs });
-      })
-      .catch((e) => { o.failed[name] = 1; throw e; });
-  },
-  // 播一组原版音效；返回 false 表示这组还没就绪（或不存在），调用方回退合成音
-  sample(name, pos, opt) {
-    const o = this.orig, g = o.groups[name];
-    if (!g || !this.ctx) return false;
-    const { vol = 1, rate = 1, jitter = 0.07, delay = 0, maxDur = 0 } = opt || {};
-    const out = this.out(pos, vol);
-    if (!out) return true; // 在听距之外，按已处理算
-    const c = this.ctx, t = c.currentTime + delay;
-    const seg = g.segs[(Math.random() * g.segs.length) | 0] || [0, g.buf.duration];
-    let dur = Math.max(0.02, Math.min(seg[1] - seg[0], g.buf.duration - seg[0]));
-    if (maxDur) dur = Math.min(dur, maxDur);
-    const src = c.createBufferSource();
-    src.buffer = g.buf;
-    src.playbackRate.value = Math.max(0.25, Math.min(3, rate * (1 + (Math.random() * 2 - 1) * jitter)));
-    src.connect(out);
-    src.start(t, seg[0], dur);
-    return true;
-  },
-  MATGROUP: {
-    stone: 'stone', wood: 'wood', grass: 'grass', gravel: 'gravel', sand: 'sand',
-    snow: 'snow', glass: 'stone', wool: 'cloth', metal: 'stone'
   },
   noise(pos, { dur = 0.15, vol = 0.5, type = 'bandpass', freq = 1000, q = 1, freqEnd, attack = 0.005, delay = 0 }) {
     if (!this.ctx) return;
@@ -148,14 +84,6 @@ const Sound = {
   },
   block(kind, mat, pos) {
     if (!this.ctx) return;
-    const grp = this.MATGROUP[mat] || 'stone';
-    if (kind === 'step') { if (this.sample('step_' + grp, pos, { vol: 0.42, jitter: 0.1, maxDur: 0.5 })) return; }
-    else if (kind === 'hit') { if (this.sample('dig_' + grp, pos, { vol: 0.32, rate: 0.55, jitter: 0.07, maxDur: 0.55 })) return; }
-    else if (kind === 'place') { if (this.sample('dig_' + grp, pos, { vol: 0.8, rate: 1, jitter: 0.06, maxDur: 0.6 })) return; }
-    else if (kind === 'break') {
-      if (mat === 'glass' && this.sample('glass', pos, { vol: 0.95, jitter: 0.08 })) return;
-      if (this.sample('dig_' + grp, pos, { vol: 0.95, rate: 1, jitter: 0.06 })) return;
-    }
     const m = this.MAT[mat] || this.MAT.stone;
     if (kind === 'step') this.noise(pos, { ...m, vol: 0.18, dur: m.dur * 0.8 });
     else if (kind === 'hit') this.noise(pos, { ...m, vol: 0.22, dur: m.dur * 0.6 });
@@ -166,78 +94,26 @@ const Sound = {
       if (mat === 'glass') for (let i = 0; i < 4; i++) this.tone(pos, { freq: 2000 + Math.random() * 3000, dur: 0.15, vol: 0.12, delay: i * 0.03, type: 'sine' });
     }
   },
-  pop(pos) {
-    if (this.sample('pop', pos, { vol: 0.65, jitter: 0.05 })) return;
-    this.tone(pos, { freq: 600 + Math.random() * 300, freqEnd: 1400 + Math.random() * 300, dur: 0.08, vol: 0.25, type: 'sine' });
-  },
-  click() {
-    if (this.sample('click', null, { vol: 0.5, jitter: 0.02 })) return;
-    this.tone(null, { freq: 800, freqEnd: 500, dur: 0.05, vol: 0.25, type: 'square' });
-  },
-  hurt(pos) {
-    if (this.sample('hurt', pos, { vol: 0.9, jitter: 0.06 })) return;
-    this.tone(pos, { freq: 330, freqEnd: 180, dur: 0.18, vol: 0.4, type: 'sawtooth' });
-    this.noise(pos, { freq: 600, dur: 0.12, vol: 0.3, type: 'lowpass' });
-  },
+  pop(pos) { this.tone(pos, { freq: 600 + Math.random() * 300, freqEnd: 1400 + Math.random() * 300, dur: 0.08, vol: 0.25, type: 'sine' }); },
+  click() { this.tone(null, { freq: 800, freqEnd: 500, dur: 0.05, vol: 0.25, type: 'square' }); },
+  hurt(pos) { this.tone(pos, { freq: 330, freqEnd: 180, dur: 0.18, vol: 0.4, type: 'sawtooth' }); this.noise(pos, { freq: 600, dur: 0.12, vol: 0.3, type: 'lowpass' }); },
   explode(pos) {
-    if (this.sample('explode', pos, { vol: 1.15, jitter: 0.05 })) return;
     this.noise(pos, { type: 'lowpass', freq: 1500, freqEnd: 60, dur: 1.8, vol: 1.2, q: 0.5 });
     this.noise(pos, { type: 'lowpass', freq: 300, freqEnd: 40, dur: 2.5, vol: 1.0, q: 0.3 });
   },
-  fuse(pos) {
-    if (this.sample('fuse', pos, { vol: 0.9, jitter: 0.04 })) return;
-    this.noise(pos, { type: 'highpass', freq: 4000, dur: 1.2, vol: 0.4, attack: 0.05 });
-  },
-  fizz(pos) {
-    if (this.sample('fizz', pos, { vol: 0.8 })) return;
-    this.noise(pos, { type: 'highpass', freq: 3000, dur: 0.5, vol: 0.4 });
-  },
-  splash(pos) {
-    if (this.sample('splash', pos, { vol: 0.85, jitter: 0.08, maxDur: 1.2 })) return;
-    this.noise(pos, { type: 'lowpass', freq: 2000, freqEnd: 300, dur: 0.5, vol: 0.5 });
-  },
-  eat(pos) {
-    if (this.sample('eat', pos, { vol: 0.7, jitter: 0.08 })) return;
-    this.noise(pos, { type: 'bandpass', freq: 900 + Math.random() * 400, q: 1.5, dur: 0.1, vol: 0.45 });
-  },
-  burp(pos) {
-    if (this.sample('burp', pos, { vol: 0.85, jitter: 0.05 })) return;
-    this.tone(pos, { freq: 120, freqEnd: 80, dur: 0.3, vol: 0.4, type: 'sawtooth' });
-  },
-  bow(pos) {
-    if (this.sample('bow', pos, { vol: 0.8, jitter: 0.05 })) return;
-    this.tone(pos, { freq: 300, freqEnd: 900, dur: 0.15, vol: 0.3, type: 'triangle' });
-    this.noise(pos, { freq: 2000, dur: 0.15, vol: 0.2 });
-  },
-  arrowHit(pos) {
-    if (this.sample('bowhit', pos, { vol: 0.85, jitter: 0.07 })) return;
-    this.noise(pos, { freq: 800, dur: 0.08, vol: 0.4, q: 2 });
-  },
-  door(pos, open) {
-    if (this.sample(open ? 'door_open' : 'door_close', pos, { vol: 0.85, jitter: 0.03 })) return;
-    this.tone(pos, { freq: open ? 200 : 160, freqEnd: open ? 140 : 100, dur: 0.18, vol: 0.4, type: 'triangle' });
-    this.noise(pos, { freq: 500, q: 3, dur: 0.15, vol: 0.3 });
-  },
-  itemBreak(pos) {
-    if (this.sample('break', pos, { vol: 0.85, jitter: 0.05 })) return;
-    this.block('break', 'stone', pos);
-  },
-  levelup() {
-    if (this.sample('levelup', null, { vol: 0.55, jitter: 0.02 })) return;
-    [0, 4, 7, 12].forEach((n, i) => this.tone(null, { freq: 523 * Math.pow(2, n / 12), dur: 0.35, vol: 0.18, type: 'triangle', delay: i * 0.09 }));
-  },
-  toast() {
-    // 原版没有「提示」音效，保留合成
-    [0, 7].forEach((n, i) => this.tone(null, { freq: 880 * Math.pow(2, n / 12), dur: 0.3, vol: 0.15, type: 'sine', delay: i * 0.12 }));
-  },
-  note(pos, pitch) {
-    // 原版音符盒：harp 采样按音高移调（pitch 0..24，12 为基准）
-    if (this.sample('note', pos, { vol: 0.85, rate: Math.pow(2, ((pitch | 0) - 12) / 12), jitter: 0.005 })) return;
-    this.tone(pos, { freq: 185 * Math.pow(2, pitch / 12), dur: 0.8, vol: 0.4, type: 'triangle' });
-  },
+  fuse(pos) { this.noise(pos, { type: 'highpass', freq: 4000, dur: 1.2, vol: 0.4, attack: 0.05 }); },
+  fizz(pos) { this.noise(pos, { type: 'highpass', freq: 3000, dur: 0.5, vol: 0.4 }); },
+  splash(pos) { this.noise(pos, { type: 'lowpass', freq: 2000, freqEnd: 300, dur: 0.5, vol: 0.5 }); },
+  eat(pos) { this.noise(pos, { type: 'bandpass', freq: 900 + Math.random() * 400, q: 1.5, dur: 0.1, vol: 0.45 }); },
+  burp(pos) { this.tone(pos, { freq: 120, freqEnd: 80, dur: 0.3, vol: 0.4, type: 'sawtooth' }); },
+  bow(pos) { this.tone(pos, { freq: 300, freqEnd: 900, dur: 0.15, vol: 0.3, type: 'triangle' }); this.noise(pos, { freq: 2000, dur: 0.15, vol: 0.2 }); },
+  arrowHit(pos) { this.noise(pos, { freq: 800, dur: 0.08, vol: 0.4, q: 2 }); },
+  door(pos, open) { this.tone(pos, { freq: open ? 200 : 160, freqEnd: open ? 140 : 100, dur: 0.18, vol: 0.4, type: 'triangle' }); this.noise(pos, { freq: 500, q: 3, dur: 0.15, vol: 0.3 }); },
+  levelup() { [0, 4, 7, 12].forEach((n, i) => this.tone(null, { freq: 523 * Math.pow(2, n / 12), dur: 0.35, vol: 0.18, type: 'triangle', delay: i * 0.09 })); },
+  toast() { [0, 7].forEach((n, i) => this.tone(null, { freq: 880 * Math.pow(2, n / 12), dur: 0.3, vol: 0.15, type: 'sine', delay: i * 0.12 })); },
+  note(pos, pitch) { this.tone(pos, { freq: 185 * Math.pow(2, pitch / 12), dur: 0.8, vol: 0.4, type: 'triangle' }); },
   mob(type, kind, pos) {
     if (!this.ctx) return;
-    if (this.sample(type + (kind === 'hurt' ? '_hurt' : '_say'), pos, { vol: 0.95, jitter: 0.1 })) return;
     const r = Math.random();
     switch (type) {
       case 'pig': this.tone(pos, { freq: 260 + r * 60, freqEnd: 180, dur: 0.25, vol: 0.35, type: 'sawtooth' }); this.tone(pos, { freq: 240, freqEnd: 160, dur: 0.2, vol: 0.25, type: 'square', delay: 0.15 }); break;
@@ -251,37 +127,224 @@ const Sound = {
     }
     if (kind === 'hurt') this.tone(pos, { freq: 500, freqEnd: 250, dur: 0.12, vol: 0.2, type: 'square' });
   },
-  // ---- generative ambient piano --------------------------------------------------
-  piano(freq, t, vol) {
-    const c = this.ctx;
-    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + 4);
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200;
-    g.connect(lp); lp.connect(this.music); lp.connect(this.reverb);
-    for (const [m, a, ty] of [[1, 1, 'triangle'], [2, 0.3, 'sine'], [3, 0.12, 'sine'], [4.01, 0.05, 'sine']]) {
-      const o = c.createOscillator(); o.type = ty; o.frequency.value = freq * m;
-      const og = c.createGain(); og.gain.value = a;
-      o.connect(og); og.connect(g); o.start(t); o.stop(t + 4.2);
-    }
-  },
-  updateMusic(enabled) {
-    if (!this.ctx || !enabled) return;
-    const c = this.ctx;
-    if (c.currentTime < this.nextMusic) return;
-    // play a short phrase from a calm scale
-    const scales = [[0, 2, 4, 7, 9, 12, 14, 16, 19], [0, 3, 5, 7, 10, 12, 15, 17], [0, 2, 4, 5, 7, 9, 11, 12, 14]];
-    const sc = scales[(Math.random() * scales.length) | 0];
-    const root = [196, 220, 174.6, 261.6][(Math.random() * 4) | 0];
-    let t = c.currentTime + 0.1;
-    const n = 12 + ((Math.random() * 14) | 0);
-    let idx = (Math.random() * 4) | 0;
-    for (let i = 0; i < n; i++) {
-      idx = clamp(idx + ((Math.random() * 5) | 0) - 2, 0, sc.length - 1);
-      const f = root * Math.pow(2, sc[idx] / 12);
-      this.piano(f, t, 0.12);
-      if (Math.random() < 0.3) this.piano(f / 2, t, 0.08);
-      if (i % 4 === 0) this.piano(root / 2 * Math.pow(2, sc[(idx + 2) % sc.length] / 12) / 2, t, 0.06);
-      t += [0.6, 0.9, 1.2, 0.6, 1.8][(Math.random() * 5) | 0];
-    }
-    this.nextMusic = t + 60 + Math.random() * 120;
-  },
 };
+
+// ---------------------------------------------------------------------------
+// Vanilla sound events (built from the local game assets by tools/build_sounds.py).
+// Served over http the page only loads the event list (js/sound_events.js) and fetches each file
+// (sounds/sfx/<name>.ogg) the first time it plays; opened from file://, where fetch is not allowed, it loads
+// js/sounds.js with every file embedded (20 MB of text that stayed in memory).
+// Falls back to the synthesized sounds above when the pack is missing.
+// ---------------------------------------------------------------------------
+// Sounds decode on first use into a size-capped cache (least recently used goes first): decoding all 1316
+// files up front held ~230 MB of PCM.
+const SOUND_CACHE_BYTES = 32 << 20;
+Object.assign(Sound, {
+  buffers: new Map(), pending: new Map(), packReady: false, cacheBytes: 0,
+  // WebKit (every browser on an iPhone, the Bilibili app there, Safari on a Mac) did not decode Ogg until lately -
+  // iPhones had no sound at all (players' feedback 2026-10-31): the effects are AAC (sounds/sfx/<name>.m4a), which
+  // every browser decodes; the Toy package carries only those (both doubled its files and Bilibili's upload timed
+  // out). A browser that can't decode AAC switches to the Ogg files where they are (decode)
+  ext: '.m4a',
+  loadPack() {
+    if (window.SOUNDS) { this.packReady = true; this.predecode(); return; }
+    const embedded = location.protocol === 'file:';
+    const s = document.createElement('script');
+    s.src = embedded ? 'js/sounds.js' : 'js/sound_events.js';
+    s.onload = () => {
+      if (!embedded && window.SOUND_EVENTS) window.SOUNDS = { events: SOUND_EVENTS, files: null };
+      this.packReady = !!window.SOUNDS; this.predecode();
+    };
+    document.head.appendChild(s);
+  },
+  cached(name) {
+    const b = this.buffers.get(name);
+    if (b) { this.buffers.delete(name); this.buffers.set(name, b); } // most recently used last
+    return b;
+  },
+  remember(name, buf) {
+    this.buffers.set(name, buf);
+    this.cacheBytes += buf.length * buf.numberOfChannels * 4;
+    for (const [k, b] of this.buffers) {
+      if (this.cacheBytes <= SOUND_CACHE_BYTES) break;
+      this.buffers.delete(k); this.cacheBytes -= b.length * b.numberOfChannels * 4;
+    }
+  },
+  decode(name) {
+    const have = this.cached(name);
+    if (have) return Promise.resolve(have);
+    if (this.pending.has(name)) return this.pending.get(name);
+    if (!window.SOUNDS || !this.ctx) return Promise.resolve(null);
+    let data;
+    if (SOUNDS.files) {
+      const b64 = SOUNDS.files[name];
+      if (!b64) return Promise.resolve(null);
+      const bin = atob(b64), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      data = Promise.resolve(arr.buffer);
+    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null);
+    const dec = (ab) => ab && new Promise((res) => this.ctx.decodeAudioData(ab, res, () => res(null)));
+    let came = false;
+    const p = data.then(ab => { came = !!ab; return dec(ab); })
+      .catch(() => null)
+      // a file that came but would not decode: this browser can't read that kind, the other kind from now on
+      .then(buf => { if (buf || !came || SOUNDS.files || this.switched) return buf; this.switched = true; this.ext = this.ext === '.m4a' ? '.ogg' : '.m4a';
+        return fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null).then(dec).catch(() => null); })
+      .then(buf => { this.pending.delete(name); if (buf) this.remember(name, buf); return buf; });
+    this.pending.set(name, p);
+    return p;
+  },
+  // warm the cache with the sounds heard all the time (footsteps, digging, hits, clicks), so they aren't late
+  async predecode() {
+    if (!this.ctx || !this.packReady || this._predecoding) return;
+    this._predecoding = true;
+    const names = new Set();
+    for (const ev in SOUNDS.events) {
+      if (!/^(block\.(stone|grass|wood|gravel|sand|dirt|deepslate)\.(step|break|place|hit)|entity\.player\.(hurt|attack\.\w+)|entity\.generic\.eat|ui\.button\.click|entity\.item\.pickup)$/.test(ev)) continue;
+      for (const s of SOUNDS.events[ev]) names.add(s.name);
+    }
+    const list = [...names];
+    for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(n => this.decode(n)));
+  },
+  // play a vanilla sound event; returns false when unavailable so callers can fall back
+  ev(event, pos, vol = 1, pitch = 1) {
+    if (!this.ctx || !this.packReady) return false;
+    const list = SOUNDS.events[event];
+    if (!list || !list.length) return false;
+    if (this.onPlay) this.onPlay(event, pos, vol); // (subtitles)
+    let total = 0; for (const s of list) total += s.weight || 1;
+    let r = Math.random() * total, pick = list[0];
+    for (const s of list) { r -= s.weight || 1; if (r <= 0) { pick = s; break; } }
+    const play = (buf) => {
+      if (!buf) return;
+      const o = this.out(pos, Math.min(1, vol * (pick.volume ?? 1)), Math.max(16, 16 * vol));
+      if (!o) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.playbackRate.value = clamp(pitch * (pick.pitch ?? 1), 0.5, 2);
+      src.connect(o); src.start();
+    };
+    const buf = this.cached(pick.name);
+    if (buf) play(buf);
+    else { const t = performance.now(); this.decode(pick.name).then(b => { if (performance.now() - t < 250) play(b); }); }
+    return true;
+  },
+  rr() { return Math.random() - Math.random(); },
+});
+
+// spatial output with configurable range (replaces the original 20-block falloff)
+Sound.out = function (pos, vol = 1, range = 20) {
+  const c = this.ctx;
+  const g = c.createGain();
+  let v = vol;
+  if (pos) {
+    const L = this.listener, dx = pos[0] - L.x, dy = pos[1] - L.y, dz = pos[2] - L.z;
+    const d = Math.hypot(dx, dy, dz);
+    v *= Math.max(0, 1 - d / range);
+    if (v <= 0.001) return null;
+    if (c.createStereoPanner) {
+      const p = c.createStereoPanner();
+      const right = dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw);
+      p.pan.value = clamp(right / (d + 0.5), -1, 1) * 0.7;
+      g.connect(p); p.connect(this.sfx);
+    } else g.connect(this.sfx);
+  } else g.connect(this.sfx);
+  g.gain.value = v;
+  return g;
+};
+
+// the sound of putting on a piece of armor (its equippable component's equip_sound)
+const ARMOR_EQUIP = { leather: 'leather', chainmail: 'chain', iron: 'iron', golden: 'gold', diamond: 'diamond', netherite: 'netherite', copper: 'copper' };
+function armorEquipSound(k) {
+  if (k === 'elytra') return 'item.armor.equip_elytra';
+  if (k === 'turtle_helmet') return 'item.armor.equip_turtle';
+  const m = /^([a-z]+)_(helmet|chestplate|leggings|boots)$/.exec(k);
+  return 'item.armor.equip_' + ((m && ARMOR_EQUIP[m[1]]) || 'generic');
+}
+// a looping sound whose place, volume and pitch the caller sets every tick (vanilla's tickable sound instances: a
+// minecart rolling). pos null: not placed (heard as is). One left without updates for half a second stops itself
+Sound.loops = new Set();
+Sound.loop = function (event) {
+  const S = this, h = { update() {}, stop() {} };
+  const list = window.SOUNDS && SOUNDS.events[event];
+  if (!S.ctx || !S.packReady || !list || !list.length) return h;
+  const pick = list[0], c = S.ctx, g = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
+  g.gain.value = 0;
+  if (pan) { g.connect(pan); pan.connect(S.sfx); } else g.connect(S.sfx);
+  let src = null, dead = false, last = performance.now(), rate = 1;
+  S.decode(pick.name).then(buf => {
+    if (!buf || dead) return;
+    src = c.createBufferSource(); src.buffer = buf; src.loop = true; src.playbackRate.value = rate; src.connect(g); src.start();
+  });
+  h.update = (pos, vol, pitch) => {
+    last = performance.now();
+    let v = vol * (pick.volume ?? 1), p = 0;
+    if (pos) {
+      const L = S.listener, dx = pos[0] - L.x, dy = pos[1] - L.y, dz = pos[2] - L.z, d = Math.hypot(dx, dy, dz);
+      v *= Math.max(0, 1 - d / 16);
+      p = clamp((dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / (d + 0.5), -1, 1) * 0.7;
+    }
+    g.gain.setTargetAtTime(v, c.currentTime, 0.05);
+    if (pan) pan.pan.value = p;
+    rate = clamp(pitch * (pick.pitch ?? 1), 0.5, 2);
+    if (src) src.playbackRate.value = rate;
+  };
+  h.live = true;
+  h.stop = () => { if (dead) return; dead = true; h.live = false; S.loops.delete(h); if (src) try { src.stop(); } catch (e) { } g.disconnect(); };
+  h.stale = () => performance.now() - last > 500;
+  S.loops.add(h);
+  if (!S.loopSweep) S.loopSweep = setInterval(() => { for (const l of S.loops) if (l.stale()) l.stop(); }, 250);
+  return h;
+};
+
+(() => {
+  const S = Sound, wrap = (name, fn) => { const orig = S[name]; S[name] = function (...a) { if (fn.apply(this, a) !== false) return; return orig.apply(this, a); }; };
+  // (the sound types without events of their own name use others': vanilla SoundType HARD_CROP, GLOW_LICHEN, LILY_PAD,
+  // fire as wool, bee nests as wood)
+  const MAT_MAP = { stone: 'stone', wood: 'wood', grass: 'grass', gravel: 'gravel', sand: 'sand', snow: 'snow', glass: 'glass', wool: 'wool', metal: 'metal', netherrack: 'netherrack', nether_bricks: 'nether_bricks', soul_sand: 'soul_sand',
+    hard_crop: 'wood', glow_lichen: 'vine', lily_pad: 'big_dripleaf', fire: 'wool', beehive: 'wood' };
+  wrap('block', function (kind, mat, pos) {
+    if (mat === 'lily_pad' && kind === 'place') return this.ev('block.lily_pad.place', pos, 1, 0.8);
+    // vanilla sound groups (data-driven blocks) play their own events when the pack has them
+    const m = MAT_MAP[mat] || (window.SOUNDS && SOUNDS.events['block.' + mat + '.' + kind] ? mat : /grass|moss|leaves|sapling|vine|lichen|berry|dripleaf|roots|azalea|blossom|petals|litter|flower|lily|crop|fungus|sprouts/.test(mat) ? 'grass' : /wood|stem|bamboo|beehive/.test(mat) ? 'wood' : 'stone');
+    const P = { break: [1, 0.8], step: [0.15, 1], place: [1, 0.8], hit: [0.25, 0.5], fall: [0.5, 0.75] }[kind] || [1, 1];
+    return this.ev('block.' + m + '.' + kind, pos, P[0], P[1]);
+  });
+  wrap('pop', function (pos) { return this.ev('entity.item.pickup', pos, 0.2, (this.rr() * 0.7 + 1) * 2); });
+  wrap('click', function () { return this.ev('ui.button.click', null, 0.25, 1); });
+  wrap('hurt', function (pos) { return this.ev('entity.player.hurt', pos, 1, 1 + this.rr() * 0.2); });
+  wrap('explode', function (pos) { return this.ev('entity.generic.explode', pos, 4, (1 + this.rr() * 0.2) * 0.7); });
+  wrap('fuse', function (pos) { return this.ev('entity.tnt.primed', pos, 1, 1); });
+  wrap('fizz', function (pos) { return this.ev('block.lava.extinguish', pos, 0.5, 2.6 + this.rr() * 0.8); });
+  wrap('splash', function (pos) { return this.ev('entity.player.splash', pos, 0.6, 1 + this.rr() * 0.4); });
+  wrap('eat', function (pos) { return this.ev('entity.generic.eat', pos, 0.5, 1 + this.rr() * 0.4); });
+  wrap('burp', function (pos) { return this.ev('entity.player.burp', pos, 0.5, Math.random() * 0.1 + 0.9); });
+  wrap('bow', function (pos) { return this.ev('entity.arrow.shoot', pos, 1, 1 / (Math.random() * 0.4 + 1.2) + 0.5); });
+  wrap('arrowHit', function (pos) { return this.ev('entity.arrow.hit', pos, 1, 1.2 / (Math.random() * 0.2 + 0.9)); });
+  wrap('door', function (pos, open) { return this.ev(open ? 'block.wooden_door.open' : 'block.wooden_door.close', pos, 1, Math.random() * 0.1 + 0.9); });
+  wrap('levelup', function () { return this.ev('entity.player.levelup', null, 0.75, 1); });
+  // a toast sliding in (and ui.toast.out when it leaves: ui.js); vanilla's challenge advancements add challenge_complete
+  wrap('toast', function () { return this.ev('ui.toast.in', null, 1, 1); });
+  wrap('note', function (pos, n) { return this.ev('block.note_block.harp', pos, 3, Math.pow(2, (n - 12) / 12)); });
+  // mobs that use another one's sounds, and ambient sounds under another name (vanilla getAmbientSound / getHurtSound)
+  const MOB_SOUND_AS = { trader_llama: 'llama', mooshroom: 'cow', cave_spider: 'spider', giant: 'zombie', pufferfish: 'puffer_fish' };
+  const MOB_IDLE = { sniffer: 'idle', turtle: 'ambient_land', axolotl: 'idle_air', allay: 'ambient_without_item', breeze: 'idle_ground' };
+  wrap('mob', function (type, kind, pos) {
+    if (type === 'creeper' && kind === 'idle') return true;
+    const k = kind === 'idle' ? MOB_IDLE[type] || 'ambient' : kind;
+    type = MOB_SOUND_AS[type] || type;
+    const vol = type === 'ghast' || type === 'ender_dragon' ? 5 : 1;
+    return this.ev('entity.' + type + '.' + k, pos, vol, 1 + this.rr() * 0.2);
+  });
+  // a mob's calls, hurt and death sounds decoded as soon as one comes near: a sound not ready within 250 ms is
+  // dropped, and a mob's few, rare calls each came out silent the first time - "生物不会发出声音" (feedback 10-31)
+  S.warmMob = function (type) {
+    if (!this.ctx || !this.packReady || (this._warmed || (this._warmed = new Set())).has(type)) return;
+    this._warmed.add(type);
+    const t = MOB_SOUND_AS[type] || type, re = new RegExp('^entity\\.' + t + '\\.(ambient\\w*|idle\\w*|hurt|death)$'), names = [];
+    for (const ev in SOUNDS.events) if (re.test(ev)) for (const s of SOUNDS.events[ev]) names.push(s.name);
+    (async () => { for (let i = 0; i < names.length; i += 4) await Promise.all(names.slice(i, i + 4).map((n) => this.decode(n))); })();
+  };
+  S.xp = function () { if (!this.ev('entity.experience_orb.pickup', null, 0.1, 0.5 + Math.random() * 0.9)) this.tone(null, { freq: 1200 + Math.random() * 400, dur: 0.12, vol: 0.12, type: 'sine' }); };
+  S.chest = function (pos, open) { if (!this.ev(open ? 'block.chest.open' : 'block.chest.close', pos, 0.5, Math.random() * 0.1 + 0.9)) this.door(pos, open); };
+})();
+

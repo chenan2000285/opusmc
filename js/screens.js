@@ -4,237 +4,82 @@
 // ---------------------------------------------------------------------------
 const SPLASHES = ['也试试 Java 版！', '100% 纯手工打造！', '方块！', '在浏览器里运行！', '无需安装！', '还有苦力怕！', '挖矿与合成！', 'WebGL2！', '平滑光照！', '流动的水！', '会爆炸的 TNT！', '自带昼夜循环！', '小心岩浆！', '钻石！', '羊毛有很多颜色！'];
 
-class TitleScreen extends MenuScreen {
-  constructor(game) { super(game, null); this.bgDim = 0; this.splash = SPLASHES[(Math.random() * SPLASHES.length) | 0]; }
+// importing a vanilla world (anvil.js): progress, then what came over and what didn't
+class ImportScreen extends MenuScreen {
+  constructor(game, parent, files) {
+    super(game, '导入原版存档'); this.parent = parent; this.titleY = 20; this.p = 0; this.stats = null; this.result = null; this.error = null;
+    VanillaImport.run(game, files, (p, s) => { this.p = p; this.stats = s; })
+      .then((r) => { this.result = r; this.layout(); }, (e) => { console.error(e); this.error = String(e && e.message || e); this.layout(); });
+  }
   layout() {
-    const u = this.game.ui, cx = u.w / 2, y = u.h / 4 + 48;
-    this.widgets = [
-      { x: cx - 100, y, w: 200, h: 20, label: '单人游戏', onClick: () => this.game.ui.open(new WorldListScreen(this.game)) },
-      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '多人游戏 · 局域网', onClick: () => this.game.ui.open(new MultiplayerScreen(this.game)) },
-      { x: cx - 100, y: y + 52, w: 200, h: 20, label: '游戏说明', onClick: () => this.game.ui.open(new HelpScreen(this.game, this)) },
-      { x: cx - 100, y: y + 80, w: 200, h: 20, label: () => (CLOUD.loggedIn ? '云存档 · ' + (CLOUD.st.name || '已登录') : '账号 / 云存档'), onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
-      { x: cx - 100, y: y + 112, w: 64, h: 20, label: '选项…', onClick: () => this.game.ui.open(new OptionsScreen(this.game, this)) },
-      { x: cx - 32, y: y + 112, w: 64, h: 20, label: '模组…', onClick: () => this.game.ui.open(new ModsScreen(this.game, this)) },
-      { x: cx + 36, y: y + 112, w: 64, h: 20, label: '全屏', onClick: () => toggleFullscreen() },
-    ];
+    const u = this.game.ui, cx = u.w / 2, g = this.game;
+    this.widgets = [];
+    if (this.result) {
+      this.widgets.push({ x: cx - 154, y: u.h - 40, w: 150, h: 20, label: '进入世界', onClick: () => g.loadWorld(this.result.meta.id) });
+      this.widgets.push({ x: cx + 4, y: u.h - 40, w: 150, h: 20, label: '返回', onClick: () => g.ui.open(new WorldListScreen(g)) });
+    } else if (this.error) this.widgets.push({ x: cx - 100, y: u.h - 40, w: 200, h: 20, label: '返回', onClick: () => g.ui.open(new WorldListScreen(g)) });
   }
   drawExtra(ui) {
-    const c = ui.ctx, w = ui.w;
-    const gr = c.createLinearGradient(0, 0, 0, ui.h);
-    gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.1)'); gr.addColorStop(1, 'rgba(0,0,0,0.45)');
-    c.fillStyle = gr; c.fillRect(0, 0, ui.w, ui.h);
-    const logoW = 256, logoH = 64;
-    const lx = Math.floor(w / 2 - logoW / 2), ly = 30;
-    c.imageSmoothingEnabled = true;
-    c.drawImage(ui.img.logo, 0, 0, 1024, 256, lx, ly, logoW, logoH);
-    c.drawImage(ui.img.edition, 0, 0, 512, 64, Math.floor(w / 2 - 64), ly + 50, 128, 16);
-    c.imageSmoothingEnabled = false;
-    // splash
-    c.save();
-    c.translate(lx + logoW - 30, ly + 48);
-    c.rotate(-20 * Math.PI / 180);
-    const s = 1.8 - Math.abs(Math.sin(performance.now() / 1000 * Math.PI * 2 % (Math.PI * 2)) * 0.1);
-    const sw = Font.width(this.splash);
-    c.scale(s * 100 / (sw + 32) , s * 100 / (sw + 32));
-    Font.center(c, this.splash, 0, -8, '#FFFF00');
-    c.restore();
-    Font.draw(c, 'Minecraft JS 复刻 (使用 26.2 官方材质)', 2, ui.h - 10, '#FFFFFF');
-    const t = '非官方作品 · 仅供比赛展示';
-    Font.draw(c, t, ui.w - Font.width(t) - 2, ui.h - 10, '#FFFFFF');
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 账号 / 云存档界面
-// ---------------------------------------------------------------------------
-class CloudScreen extends MenuScreen {
-  constructor(game, parent) {
-    super(game, '账号 / 云存档');
-    this.parent = parent;
-    this.bgDirt = true;
-    this.user = (window.CLOUD && CLOUD.lastUser) || '';
-    this.pass = '';
-    this.field = -1;
-    this.busy = false;
-    this.refreshing = false;
-    this.msg = '';
-    this.msgColor = '#FFFFFF';
-    this.remote = null;
-    this.sel = -1;
-    this.scroll = 0;
-    this.confirmDel = null;
-  }
-  get inGame() { return this.game.state === 'play' && !!this.game.worldMeta; }
-  layout() {
-    const u = this.game.ui, cx = u.w / 2;
-    this.fields = [];
-    if (!CLOUD.loggedIn) {
-      this.fields = [
-        { x: cx - 100, y: 92, w: 200, h: 20, type: 'text', max: 16, label: '用户名', get: () => this.user, set: (v) => { this.user = v; } },
-        { x: cx - 100, y: 128, w: 200, h: 20, type: 'password', max: 40, label: '密码', get: () => this.pass, set: (v) => { this.pass = v; } },
-      ];
-      this.widgets = [
-        { x: cx - 100, y: 158, w: 98, h: 20, label: () => this.busy ? '请稍候…' : '登录', enabled: !this.busy, onClick: () => this.submit(false) },
-        { x: cx + 2, y: 158, w: 98, h: 20, label: () => this.busy ? '请稍候…' : '注册', enabled: !this.busy, onClick: () => this.submit(true) },
-        { x: cx - 100, y: u.h - 28, w: 200, h: 20, label: '返回', onClick: () => this.game.ui.open(this.parent) },
-      ];
-      this.titleY = 20;
-    } else {
-      const top = 56, has = this.remote && this.sel >= 0 && this.remote[this.sel];
-      this.widgets = [];
-      if (this.inGame) {
-        this.widgets.push({ x: cx - 154, y: top, w: 150, h: 20, label: () => this.busy ? '正在上传…' : '上传当前世界', enabled: !this.busy, onClick: () => this.upload() });
-        this.widgets.push({ x: cx + 4, y: top, w: 150, h: 20, label: '刷新列表', onClick: () => this.refresh() });
-      } else {
-        this.widgets.push({ x: cx - 100, y: top, w: 200, h: 20, label: '刷新列表', onClick: () => this.refresh() });
-      }
-      this.widgets.push({ x: cx - 154, y: top + 26, w: 150, h: 20, label: '下载选中的世界', enabled: !!has && !this.busy, onClick: () => this.download() });
-      this.widgets.push({ x: cx + 4, y: top + 26, w: 150, h: 20, label: () => this.confirmDel ? '确认删除？' : '删除云端存档', enabled: !!has && !this.busy, onClick: () => this.remove() });
-      this.widgets.push({ x: cx - 100, y: u.h - 52, w: 200, h: 20, label: '返回', onClick: () => this.game.ui.open(this.parent) });
-      this.widgets.push({ x: cx - 100, y: u.h - 28, w: 200, h: 20, label: '退出登录', onClick: () => { CLOUD.logout(); this.remote = null; this.sel = -1; this.msg = '已退出登录'; this.msgColor = '#AAAAAA'; this.layout(); } });
-      this.listY = top + 54; this.listH = u.h - 34 - 52 - this.listY;
-      this.titleY = 16;
-      if (this.remote === null && !this.refreshing) this.refresh();
-    }
-  }
-  focus(i) {
-    this.field = i;
-    const f = this.fields[i], u = this.game.ui;
-    u.showInput(f.x + 3, f.y + 2, f.w - 6, f.h - 4, f.get(), () => this.submit(false), {
-      type: f.type, max: f.max,
-      onInput: (v) => f.set(v),
-      onEsc: () => { this.field = -1; u.hideInput(); },
-    });
-  }
-  async submit(isSignup) {
-    if (this.busy) return;
-    this.field = -1;
-    this.game.ui.hideInput();
-    this.busy = true; this.msg = isSignup ? '正在注册…' : '正在登录…'; this.msgColor = '#FFFF55'; this.layout();
-    try {
-      if (isSignup) await CLOUD.signup(this.user, this.pass);
-      else await CLOUD.login(this.user, this.pass);
-      this.msg = '登录成功：' + CLOUD.st.name + '（会记住登录）'; this.msgColor = '#55FF55';
-      this.pass = '';
-    } catch (e) {
-      this.msg = '失败：' + e.message; this.msgColor = '#FF5555';
-    }
-    this.busy = false; this.layout();
-  }
-  async refresh() {
-    if (this.refreshing) return;
-    this.refreshing = true;
-    try {
-      this.remote = await CLOUD.listRemote();
-    } catch (e) {
-      this.remote = [];
-      this.msg = '读取云端失败：' + e.message; this.msgColor = '#FF5555';
-    }
-    this.refreshing = false;
-    this.layout();
-  }
-  async upload() {
-    if (this.busy || !this.inGame) return;
-    this.busy = true; this.msg = '正在上传存档…'; this.msgColor = '#FFFF55'; this.layout();
-    try {
-      const g = this.game;
-      await g.saveWorld(true);
-      await CLOUD.upload(g.worldMeta, g.world.savedChunks);
-      this.msg = '上传成功（' + new Date().toLocaleTimeString('zh-CN') + '）'; this.msgColor = '#55FF55';
-      this.remote = null;
-    } catch (e) {
-      this.msg = '上传失败：' + e.message; this.msgColor = '#FF5555';
-    }
-    this.busy = false; this.layout();
-  }
-  async download() {
-    const row = this.remote && this.remote[this.sel];
-    if (!row || this.busy) return;
-    this.busy = true; this.msg = '正在下载…'; this.msgColor = '#FFFF55'; this.layout();
-    try {
-      const meta = await CLOUD.download(row.world_id);
-      this.msg = '已下载到世界列表：' + meta.name; this.msgColor = '#55FF55';
-    } catch (e) {
-      this.msg = '下载失败：' + e.message; this.msgColor = '#FF5555';
-    }
-    this.busy = false; this.layout();
-  }
-  async remove() {
-    const row = this.remote && this.remote[this.sel];
-    if (!row || this.busy) return;
-    if (this.confirmDel !== row.world_id) {
-      this.confirmDel = row.world_id;
-      this.msg = '再点一次“删除云端存档”确认删除'; this.msgColor = '#FFAA55';
-      this.layout();
+    const c = ui.ctx, cx = ui.w / 2;
+    let y = 44;
+    const line = (t, col = '#FFFFFF') => { Font.center(c, t, cx, y, col); y += 11; };
+    if (this.error) { line('导入失败', '#FF5555'); y += 4; line(this.error, '#FFFFFF'); return; }
+    const s = this.result ? this.result.stats : this.stats;
+    if (!this.result) {
+      line('正在读取区块…');
+      const bw = 182, bx = Math.floor(cx - bw / 2);
+      c.fillStyle = '#808080'; c.fillRect(bx, y + 2, bw, 3);
+      c.fillStyle = '#80FF80'; c.fillRect(bx, y + 2, Math.floor(bw * this.p), 3);
+      y += 12;
+      if (s) line(`已导入 ${s.chunks} 个区块，区域文件 ${s.regions} 个`, '#A0A0A0');
       return;
     }
-    this.confirmDel = null;
-    this.busy = true; this.msg = '正在删除…'; this.msgColor = '#FFFF55'; this.layout();
-    try {
-      await CLOUD.removeRemote(row.world_id);
-      this.remote = null; this.sel = -1;
-      this.msg = '已从云端删除'; this.msgColor = '#AAAAAA';
-    } catch (e) {
-      this.msg = '删除失败：' + e.message; this.msgColor = '#FF5555';
+    const m = this.result.meta, dn = { overworld: '主世界', nether: '下界', end: '末地' };
+    line(`“${m.name}” 导入完成`, '#55FF55');
+    line(`原版 ${m.imported.version}，种子 ${m.seed}`, '#A0A0A0');
+    line('区块：' + Object.entries(s.perDim).map(([d, n]) => `${dn[d] || d} ${n}`).join('，') + `；箱子和熔炉 ${s.containers} 个；生物和载具等 ${s.entities || 0} 个`);
+    if (s.entitiesMissing && s.entitiesMissing.length) line('本游戏还没有、没导入的实体：' + s.entitiesMissing.slice(0, 4).map(([n, k]) => `${n} ×${k}`).join('，'), '#A0A0A0');
+    if (s.partial || s.old || s.skipped) line(`未完成生成的区块 ${s.partial} 个（进入后由生成器补全）` + (s.old ? `，1.18 以前格式 ${s.old} 个` : '') + (s.skipped ? `，无法读取 ${s.skipped} 个` : ''), '#A0A0A0');
+    if (s.substituted && s.substituted.length) {
+      line(`本游戏还没有、以相近方块代替的：${s.substituted.length} 种`, '#FFFF55');
+      line(s.substituted.slice(0, 5).map(([n, k]) => `${n} ×${k}`).join('，'), '#A0A0A0');
     }
-    this.busy = false; this.layout();
-  }
-  drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2, u = ui;
-    if (!CLOUD.loggedIn) {
-      Font.center(c, '不用邮箱，用户名 + 密码就是你的账号', cx, 46, '#A0A0A0');
-      Font.center(c, '登录状态会记住；存档只在你点了上传 / 下载时才动', cx, 58, '#808080');
-      this.fields.forEach((f, i) => {
-        u.nine(i === this.field ? 'text_field_hl' : 'text_field', f.x, f.y, f.w, f.h, 1);
-        Font.draw(c, f.label, f.x, f.y - 11, '#A0A0A0');
-        if (i !== this.field) {
-          const shown = f.type === 'password' ? '•'.repeat(Math.min(f.get().length, 24)) : f.get();
-          Font.draw(c, shown || '点击输入', f.x + 5, f.y + 6, shown ? '#E0E0E0' : '#707070');
-        }
-      });
-    } else {
-      Font.center(c, '已登录：' + (CLOUD.st.name || '玩家'), cx, 34, '#55FF55');
-      if (this.inGame) Font.center(c, '上传会把这个世界的云端旧存档整个替换掉', cx, 46, '#808080');
-      else Font.center(c, '进游戏后在菜单里打开这里，就能上传 / 下载', cx, 46, '#808080');
-      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, this.listY, ui.w, this.listH);
-      if (this.refreshing) { Font.center(c, '正在读取云端…', cx, this.listY + 20, '#AAAAAA'); }
-      else if (!this.remote || !this.remote.length) Font.center(c, '云端还没有存档', cx, this.listY + 20, '#AAAAAA');
-      else {
-        const vis = Math.max(1, Math.floor(this.listH / 30));
-        this.remote.slice(this.scroll, this.scroll + vis).forEach((r, i) => {
-          const idx = i + this.scroll, y = this.listY + 4 + i * 30, x = cx - 160;
-          if (idx === this.sel) { c.strokeStyle = '#FFFFFF'; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, 325, 29); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 2, y - 2, 324, 28); }
-          Font.draw(c, r.name || r.world_id, x + 2, y, '#FFFFFF');
-          Font.draw(c, new Date(r.updated_at).toLocaleString('zh-CN'), x + 2, y + 10, '#808080');
-          Font.draw(c, (r.mode === 'creative' ? '创造' : '生存') + ' · ' + (r.meta && r.meta.seed ? '种子 ' + r.meta.seed : r.world_id), x + 2, y + 20, '#808080');
-        });
-      }
+    if (s.missing.length) {
+      line(`本游戏还没有、以空气代替的：${s.missing.length} 种`, '#FFFF55');
+      line(s.missing.slice(0, 5).map(([n, k]) => `${n} ×${k}`).join('，'), '#A0A0A0');
     }
-    if (this.msg) Font.center(c, this.msg, cx, ui.h - 42, this.msgColor);
+    y += 4; line('没探索过的地方会按同一个种子生成，和原版地形一致', '#A0A0A0');
   }
-  mouseDown(ui, mx, my, b) {
-    if (b !== 0) return;
-    for (let i = 0; i < this.fields.length; i++) {
-      if (ui.hit(this.fields[i], mx, my)) { this.focus(i); return; }
-    }
-    if (CLOUD.loggedIn && this.remote && this.remote.length && my >= this.listY && my < this.listY + this.listH && Math.abs(mx - ui.w / 2) < 162) {
-      const i = Math.floor((my - this.listY - 4) / 30) + this.scroll;
-      if (i >= 0 && i < this.remote.length) { this.sel = i; this.confirmDel = null; Sound.init(); Sound.click(); this.layout(); }
-      return;
-    }
-    super.mouseDown(ui, mx, my, b);
-  }
-  wheel(ui, dy) {
-    if (this.remote && this.remote.length) this.scroll = clamp(this.scroll + Math.sign(dy), 0, Math.max(0, this.remote.length - Math.floor(this.listH / 30)));
-  }
-  onEsc() { this.game.ui.open(this.parent); }
+  onEsc() { if (this.result || this.error) this.game.ui.open(new WorldListScreen(this.game)); }
 }
 
 class LoadingScreen extends MenuScreen {
-  constructor(game, text) { super(game, null); this.text = text; this.bgDirt = true; this.pauses = false; }
+  constructor(game, text) { super(game, null); this.text = text; this.blurBg = false; this.bgDirt = true; this.pauses = false; this.queue = null; }
+  // waiting for a room to start on a full server: the place in the queue, a way out, and after two minutes the
+  // public rooms and local rooms suggested
+  setQueue(q) {
+    const was = !!this.queue;
+    this.queue = q ? { ...q, since: (this.queue && this.queue.since) || performance.now() } : null;
+    if (was !== !!q) this.layout();
+  }
+  layout() {
+    const u = this.game.ui, g = this.game, cx = u.w / 2;
+    this.widgets = !this.queue ? [] : [
+      { x: cx - 100, y: u.h / 2 + 60, w: 200, h: 20, label: '去公开房间（加入正在玩的）', onClick: () => { g.leaveServer(); g.ui.open(new MultiplayerScreen(g, null)); } },
+      { x: cx - 100, y: u.h / 2 + 84, w: 200, h: 20, label: '取消排队', onClick: () => { g.leaveServer(); } },
+    ];
+  }
   drawExtra(ui) {
-    const c = ui.ctx, g = this.game;
-    const msg = g.state === 'loading' ? '正在生成地形…' : this.text;
+    const c = ui.ctx, g = this.game, q = this.queue;
+    if (q) {
+      Font.center(c, '服务器上的房间已经满了，正在排队', ui.w / 2, ui.h / 2 - 30, '#FFFFFF');
+      Font.center(c, `你的房间排在第 ${q.pos} 位（一共 ${q.of} 个在等），有位置时会自动启动`, ui.w / 2, ui.h / 2 - 14, '#A0A0A0');
+      const secs = Math.floor((performance.now() - q.since) / 1000);
+      Font.center(c, `已经等了 ${Math.floor(secs / 60)} 分 ${secs % 60} 秒`, ui.w / 2, ui.h / 2 + 2, '#A0A0A0');
+      if (secs >= 120) Font.center(c, '等太久的话，可以先加入正在玩的公开房间，或者在「联机」里开本地房间', ui.w / 2, ui.h / 2 + 30, '#FFFF55');
+      return;
+    }
+    const msg = this.text || '正在生成地形…';
     Font.center(c, msg, ui.w / 2, ui.h / 2 - 20, '#FFFFFF');
     const p = g.loadProgress || 0, bw = 182, bx = Math.floor(ui.w / 2 - bw / 2), by = Math.floor(ui.h / 2);
     c.fillStyle = '#808080'; c.fillRect(bx, by, bw, 3);
@@ -243,551 +88,408 @@ class LoadingScreen extends MenuScreen {
   }
 }
 
-// ---------------------------------------------------------------------------
-class MultiplayerScreen extends MenuScreen {
-  constructor(game) {
-    super(game, '多人游戏 · 局域网');
-    this.bgDirt = true; this.titleY = 16;
-    this.net = game.net || (game.net = new NetSession(game));
-    this.name = this.net.name || this.net.defaultName();
-    this.net.setName(this.name);
-    if (this.net.role === 'guest') { this.net.leave(); }
-    if (this.net.role !== 'host') this.net.role = null;
-    this.status = '正在扫描同一 WiFi 里的房间…';
-    this.sel = null; this.scroll = 0;
-    this.listY = 44;
-    this.startScan();
-  }
-  startScan() {
-    const n = this.net;
-    if (!n.discovering) n.startDiscovery();
-    clearInterval(this.timer);
-    this.timer = setInterval(() => {
-      if (this.game.ui.screen !== this) { clearInterval(this.timer); return; }
-      if (this._joining) return;
-      this.layout();
-    }, 1000);
-  }
-  stopScan() {
-    clearInterval(this.timer);
-    if (this.net && !this.net.active) this.net.stopDiscovery();
-  }
+// vanilla 26.x title screen (LogoRenderer / SplashRenderer positions); the live world replaces the panorama
+class TitleScreen extends MenuScreen {
+  constructor(game) { super(game, null); this.blurBg = false; this.bgDim = 0; this.splash = SPLASHES[(Math.random() * SPLASHES.length) | 0]; }
   layout() {
-    const u = this.game.ui, cx = u.w / 2;
-    this.listY = 40; this.listH = Math.max(46, u.h - 40 - 100);
-    const rooms = this.rooms();
+    const u = this.game.ui, cx = u.w / 2, l = Math.floor(u.h / 4 + 48), g = this.game;
     this.widgets = [
-      { x: cx - 100, y: u.h - 80, w: 200, h: 20, label: () => this._joining ? '连接中…' : '创建房间（选一个世界）', enabled: !this._joining, onClick: () => this.create() },
-      { x: cx - 100, y: u.h - 56, w: 96, h: 20, label: () => '名字：' + this.name, onClick: () => this.editName() },
-      { x: cx + 4, y: u.h - 56, w: 96, h: 20, label: '重新扫描', onClick: () => { this.net.sig.broadcast('m', { k: 'who', from: this.net.id }); this.game.ui.message('正在重新扫描…', '#AAAAAA'); } },
-      { x: cx - 100, y: u.h - 32, w: 96, h: 20, label: '返回', onClick: () => this.back() },
-      { x: cx + 4, y: u.h - 32, w: 96, h: 20, label: () => '加入房间', enabled: this.sel != null && !this._joining, onClick: () => this.join() },
+      { x: cx - 100, y: l, w: 200, h: 20, label: '单人游戏', onClick: () => singleGate(g, () => g.ui.open(new WorldListScreen(g)), this) },
+      { x: cx - 100, y: l + 24, w: 200, h: 20, label: '多人游戏', onClick: () => onlineGate(g, () => g.ui.open(new MultiplayerScreen(g, this)), this), tip: ['加入公开房间、用邀请码加入朋友的房间，或者自己开一个（4–10 人）'] },
+      { x: cx - 100, y: l + 48, w: 98, h: 20, label: '皮肤和装饰', gold: true, tip: ['换皮肤（也可以用正版玩家的皮肤）、穿上原创披风、帽子和宠物'], onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
+      { x: cx + 2, y: l + 48, w: 98, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们'], onClick: () => g.ui.open(new FeedbackScreen(g, this, null)) },
+      { x: cx - 124, y: l + 84, w: 20, h: 20, icon: 'icon_language', tip: ['游戏说明'], onClick: () => g.ui.open(new HelpScreen(g, this)) },
+      { x: cx - 100, y: l + 84, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
+      { x: cx + 2, y: l + 84, w: 98, h: 20, label: '退出游戏', onClick: () => quitGame(g) },
+      { x: cx + 104, y: l + 84, w: 20, h: 20, icon: 'icon_accessibility', tip: ['全屏'], onClick: () => toggleFullscreen() },
     ];
-    if (this.sel != null && !this.roomById(this.sel)) this.sel = null;
+    // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
+    if (Account.loggedIn) this.widgets.push({ x: 4, y: 4, w: Math.min(120, Font.width(Account.name) + 30), h: 18, label: fitText(Account.name, 110), tip: ['账号：游戏名、识别码、退出登录'], onClick: () => g.ui.open(new AccountScreen(g, this)) });
+    else this.widgets.push({ x: 4, y: 4, w: 60, h: 18, gold: true, label: '登录', tip: ['登录后可以联机、云存档、换皮肤和披风'], onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g)))) });
+    if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({ x: u.w - 112, y: 4, w: 108, h: 18, gold: true, label: '解锁披风和联机', onClick: () => g.ui.open(new UnlockScreen(g, this)) });
   }
-  rooms() {
-    const out = [];
-    for (const [id, r] of this.net.rooms) {
-      const i = r.info;
-      if (!i || i.room !== id) continue;
-      out.push(i);
-    }
-    out.sort((a, b) => (b.players || 0) - (a.players || 0));
-    return out;
-  }
-  roomById(id) { const r = this.net.rooms.get(id); return r && r.info; }
   drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2;
-    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, this.listY, ui.w, this.listH);
-    const rooms = this.rooms();
-    if (!rooms.length) {
-      Font.center(c, this._joining ? '正在连接房主…' : '还没有发现房间', cx, this.listY + 16, '#AAAAAA');
-      Font.center(c, '让房主在「多人游戏」里创建房间，两台设备连同一个 WiFi', cx, this.listY + 30, '#777777');
-      Font.center(c, '最多 ' + NET.MAX_PLAYERS + ' 人 · 只走局域网，不经过服务器', cx, this.listY + 44, '#777777');
-    } else {
-      const vis = Math.floor(this.listH / 36);
-      rooms.slice(this.scroll, this.scroll + vis).forEach((r, i) => {
-        const y = this.listY + 4 + i * 36, x = cx - 130, idx = rooms.indexOf(r);
-        if (r.room === this.sel) {
-          c.strokeStyle = '#FFFFFF'; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, 265, 35);
-          c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 2, y - 2, 264, 34);
-        }
-        Font.draw(c, r.world || '世界', x + 4, y + 1, '#FFFFFF');
-        Font.draw(c, '房主 ' + (r.name || '玩家') + '  ·  房间 ' + r.room, x + 4, y + 12, '#AAAAAA');
-        Font.draw(c, (r.mode === 'creative' ? '创造' : '生存') + '  ·  ' + (r.players || 1) + '/' + (r.max || NET.MAX_PLAYERS) + ' 人', x + 4, y + 23, '#FFFF55');
-      });
+    const c = ui.ctx, w = ui.w, lg = ui.img.logo, ed = ui.img.edition;
+    // LogoRenderer: blit(logo, w/2-128, 30, 0, 0, 256, 44, 256, 64); blit(edition, w/2-64, 67, 0, 0, 128, 14, 128, 16)
+    const lx = Math.floor(w / 2 - 128), ly = 30;
+    c.imageSmoothingEnabled = true;
+    c.drawImage(lg, 0, 0, lg.width, lg.height * 44 / 64, lx, ly, 256, 44);
+    c.drawImage(ed, 0, 0, ed.width, ed.height * 14 / 16, lx + 64, ly + 37, 128, 14);
+    c.imageSmoothingEnabled = false;
+    // SplashRenderer
+    c.save();
+    c.translate(w / 2 + 123, 69);
+    c.rotate(-20 * Math.PI / 180);
+    let s = 1.8 - Math.abs(Math.sin((performance.now() % 1000) / 1000 * Math.PI * 2) * 0.1);
+    s = s * 100 / (Font.width(this.splash) + 32);
+    c.scale(s, s);
+    Font.center(c, this.splash, 0, -8, '#FFFF00');
+    c.restore();
+    // 「退出游戏」could not close the page (quitGame)
+    if (this.quitTip && performance.now() - this.quitTip < 6000) {
+      const q = '这里不能直接关闭网页，请用返回键或关闭标签页退出', l = Math.floor(ui.h / 4 + 48) + 108;
+      c.globalAlpha = 0.6; c.fillStyle = '#000'; c.fillRect(Math.floor(w / 2 - Font.width(q) / 2 - 4), l - 2, Font.width(q) + 8, 12); c.globalAlpha = 1;
+      Font.center(c, q, w / 2, l, '#FFFF55');
     }
-    Font.draw(c, this._joining ? '正在连接房主…' : '自动扫描中 · 只显示同一 WiFi 下的房间', 2, ui.h - 8, '#808080');
+    Font.draw(c, 'OpusMC · 仅在 B站 Toy 平台发布', 2, ui.h - 10, '#FFFFFF');
+    const t = '非官方作品-UP主自制toy';
+    Font.draw(c, t, ui.w - Font.width(t) - 2, ui.h - 10, '#FFFFFF');
+  }
+}
+
+// vanilla SelectWorldScreen + WorldSelectionList
+class WorldListScreen extends MenuScreen {
+  constructor(game) {
+    super(game, '选择世界'); this.titleY = 8; this.worlds = null; this.sel = -1; this.scroll = 0; this.filter = ''; this.icons = {};
+    DB.listWorlds().then(w => { this.worlds = w; this.layout(); });
+  }
+  shown() { return (this.worlds || []).filter(w => !this.filter || w.name.toLowerCase().includes(this.filter.toLowerCase())); }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, g = this.game;
+    const list = this.shown(), has = this.sel >= 0 && !!list[this.sel];
+    this.widgets = [
+      { x: cx - 154, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（文件夹）', onClick: () => this.pick(true), tip: ['选择原版 Java 版存档的世界文件夹', '（里面有 level.dat），支持 1.18 及以上'] },
+      { x: cx + 4, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（.zip）', onClick: () => this.pick(false), tip: ['选择打包成 .zip 的原版世界存档', '手机上请用这个'] },
+      { x: cx - 154, y: u.h - 52, w: 150, h: 20, label: '进入选中的世界', enabled: has, onClick: () => this.play() },
+      { x: cx + 4, y: u.h - 52, w: 150, h: 20, label: '创建新的世界', onClick: () => g.ui.open(new CreateWorldScreen(g, this)) },
+      { x: cx - 154, y: u.h - 28, w: 72, h: 20, label: '编辑', enabled: has, onClick: () => g.ui.open(new EditWorldScreen(g, this, list[this.sel])) },
+      { x: cx - 76, y: u.h - 28, w: 72, h: 20, label: '删除', enabled: has, onClick: () => this.del() },
+      { x: cx + 4, y: u.h - 28, w: 72, h: 20, label: '重建', enabled: has, onClick: () => g.ui.open(new CreateWorldScreen(g, this, list[this.sel])) },
+      { x: cx + 82, y: u.h - 28, w: 72, h: 20, label: '取消', onClick: () => this.onEsc() },
+    ];
+    this.listTop = 48; this.listBottom = u.h - 88; this.rowW = 270;
+    this.search = { x: cx - 100, y: 22, w: 200, h: 20 };
+    u.showInput(this.search.x + 4, this.search.y + 6, this.search.w - 8, 10, this.filter, () => { if (this.sel >= 0) this.play(); },
+      { onInput: (v) => { this.filter = v; this.sel = -1; this.scroll = 0; this.layout(); }, onEsc: () => this.onEsc(), max: 32 });
+  }
+  play() { const w = this.shown()[this.sel]; if (w) { this.game.ui.hideInput(); this.game.loadWorld(w.id); } }
+  // the browser's file picker: a world folder, or a .zip of one
+  pick(folder) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    if (folder) { inp.webkitdirectory = true; inp.multiple = true; } else inp.accept = '.zip,application/zip';
+    inp.onchange = () => { if (inp.files && inp.files.length) { this.game.ui.hideInput(); this.game.ui.open(new ImportScreen(this.game, this, inp.files)); } };
+    inp.click();
+  }
+  del() {
+    const w = this.shown()[this.sel]; if (!w) return;
+    const g = this.game;
+    g.ui.open(new ConfirmScreen(g, '你确定要删除这个世界吗？', `“${w.name}”将会永久消失！（真的很久！）`, '删除', async (yes) => {
+      if (yes) { await DB.deleteWorld(w.id); this.worlds = await DB.listWorlds(); this.sel = -1; }
+      g.ui.open(this);
+    }));
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2, top = this.listTop, bottom = this.listBottom;
+    ui.listBackground(top, bottom);
+    ui.nine('text_field_hl', this.search.x, this.search.y, this.search.w, this.search.h, 1);
+    if (!ui.input.value && document.activeElement !== ui.input) Font.draw(c, '搜索世界', this.search.x + 4, this.search.y + 6, '#707070');
+    if (DB.backend === 'memory') Font.center(c, '注意：当前浏览器禁止本地存储，存档在关闭页面后会丢失', cx, bottom + 2, '#FF5555');
+    if (!this.worlds) { Font.center(c, '加载世界列表中', cx, top + 20, '#FFFFFF'); return; }
+    const list = this.shown(), rowH = 36, x0 = Math.floor(cx - this.rowW / 2) + 2;
+    const vis = Math.floor((bottom - top - 4) / rowH);
+    this.scroll = clamp(this.scroll, 0, Math.max(0, list.length - vis));
+    c.save(); c.beginPath(); c.rect(0, top, ui.w, bottom - top); c.clip();
+    list.slice(this.scroll, this.scroll + vis + 1).forEach((w, i) => {
+      const y = top + 4 + i * rowH, idx = i + this.scroll;
+      if (idx === this.sel) {
+        c.fillStyle = '#FFFFFF'; c.fillRect(x0 - 2, y - 2, this.rowW, 36);
+        c.fillStyle = '#000000'; c.fillRect(x0 - 1, y - 1, this.rowW - 2, 34);
+      }
+      // world icon: snapshot taken when the world was first played, or vanilla's "unknown" icon
+      let icon = this.icons[w.id];
+      if (w.icon && !icon) { icon = this.icons[w.id] = new Image(); icon.src = w.icon; }
+      c.imageSmoothingEnabled = true;
+      c.drawImage(icon && icon.complete && icon.naturalWidth ? icon : ui.img.unknown_server, x0, y, 32, 32);
+      c.imageSmoothingEnabled = false;
+      const hov = ui.mouse.y >= Math.max(top, y - 2) && ui.mouse.y < Math.min(bottom, y + 34) && ui.mouse.x >= x0 - 2 && ui.mouse.x < x0 - 2 + this.rowW;
+      if (hov) {
+        c.fillStyle = 'rgba(144,144,144,0.627)'; c.fillRect(x0, y, 32, 32);
+        ui.sprite(ui.mouse.x - x0 < 32 ? 'wl_join_hl' : 'wl_join', x0, y);
+      }
+      Font.draw(c, w.name, x0 + 35, y + 1, '#FFFFFF');
+      const d = new Date(w.lastPlayed), pad = (n) => String(n).padStart(2, '0');
+      Font.draw(c, `${w.id} (${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())})`, x0 + 35, y + 12, '#808080');
+      let tx = x0 + 35;
+      const part = (t, col) => { Font.draw(c, t, tx, y + 21, col); tx += Font.width(t); };
+      if (w.hardcore) part('极限模式', '#FF0000'); else part(w.mode === 'creative' ? '创造模式' : w.mode === 'spectator' ? '旁观模式' : '生存模式', '#808080');
+      if (w.cheats ?? true) part(', 命令', '#808080');
+      part(', 26.2', '#808080');
+    });
+    c.restore();
+    if (!list.length && this.filter) Font.center(c, '找不到匹配的世界', cx, top + 20, '#AAAAAA');
+    if (list.length > vis) {
+      const sx = Math.floor(cx + this.rowW / 2 + 4), h = bottom - top, bh = clamp(Math.floor(h * h / (list.length * rowH + 4)), 32, h - 8);
+      const by = top + Math.floor((h - bh) * this.scroll / Math.max(1, list.length - vis));
+      ui.nine('wscroller_bg', sx, top, 6, h, 1); ui.nine('wscroller', sx, by, 6, bh, 1);
+    }
   }
   mouseDown(ui, mx, my, b) {
-    if (my >= this.listY && my < this.listY + this.listH && Math.abs(mx - ui.w / 2) < 132) {
-      const rooms = this.rooms();
-      const vis = Math.floor(this.listH / 36);
-      const i = Math.floor((my - this.listY - 4) / 36) + this.scroll;
-      if (i < rooms.length && i >= 0) {
-        this.sel = rooms[i].room;
-        this.layout(); Sound.init(); Sound.click();
-        return;
+    const list = this.shown(), x0 = Math.floor(ui.w / 2 - this.rowW / 2) + 2;
+    if (this.worlds && my >= this.listTop && my < this.listBottom && mx >= x0 - 2 && mx < x0 - 2 + this.rowW) {
+      const i = Math.floor((my - this.listTop - 4 + 2) / 36) + this.scroll;
+      if (i < list.length && i >= 0) {
+        const now = performance.now();
+        Sound.init(); Sound.click();
+        if (mx - x0 < 32 || (this.sel === i && now - (this.lastT || 0) < 250)) { this.sel = i; this.play(); return; }
+        this.sel = i; this.lastT = now; this.layout();
       }
+      return;
     }
     super.mouseDown(ui, mx, my, b);
   }
-  wheel(ui, dy) {
-    const rooms = this.rooms();
-    this.scroll = clamp(this.scroll + Math.sign(dy), 0, Math.max(0, rooms.length - Math.floor(this.listH / 36)));
+  wheel(ui, dy) { if (this.worlds) this.scroll += Math.sign(dy); }
+  onEsc() { this.game.ui.hideInput(); this.game.ui.open(new TitleScreen(this.game)); }
+}
+
+// vanilla ConfirmScreen
+class ConfirmScreen extends MenuScreen {
+  constructor(game, title, message, yesLabel, cb) { super(game, title); this.titleY = 70; this.message = message; this.yesLabel = yesLabel; this.cb = cb; }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, y = Math.floor(u.h / 6 + 96);
+    this.widgets = [
+      { x: cx - 155, y, w: 150, h: 20, label: this.yesLabel, onClick: () => this.cb(true) },
+      { x: cx + 5, y, w: 150, h: 20, label: '取消', onClick: () => this.cb(false) },
+    ];
   }
-  editName() {
+  drawExtra(ui) { Font.center(ui.ctx, this.message, ui.w / 2, 90, '#FFFFFF'); }
+  onEsc() { this.cb(false); }
+}
+
+// vanilla EditWorldScreen
+class EditWorldScreen extends MenuScreen {
+  constructor(game, parent, world) { super(game, '编辑世界'); this.titleY = 15; this.parent = parent; this.world = world; this.name = world.name; }
+  layout() {
     const u = this.game.ui, cx = u.w / 2;
-    u.showInput(cx - 100, u.h - 56, 96, 14, this.name, (v) => {
-      this.name = (v.trim() || this.net.defaultName()).slice(0, 12);
-      this.net.setName(this.name);
-      u.hideInput(); this.layout();
-    }, { max: 12, onEsc: () => u.hideInput() });
+    this.field = { x: cx - 100, y: 53, w: 200, h: 20 };
+    const no = { enabled: false, tip: ['网页版无法访问存档文件夹'] };
+    this.widgets = [
+      { x: cx - 100, y: 77, w: 200, h: 20, label: '重置图标', enabled: !!this.world.icon, onClick: async () => { delete this.world.icon; delete this.parent.icons[this.world.id]; await DB.putWorld(this.world); this.layout(); } },
+      { x: cx - 100, y: 101, w: 200, h: 20, label: '打开世界文件夹', ...no },
+      { x: cx - 100, y: 125, w: 200, h: 20, label: '进行备份', ...no },
+      { x: cx - 100, y: 149, w: 200, h: 20, label: '打开备份文件夹', ...no },
+      { x: cx - 100, y: 173, w: 200, h: 20, label: '优化世界', ...no },
+      { x: cx - 100, y: u.h - 27, w: 98, h: 20, label: '保存', onClick: () => this.save() },
+      { x: cx + 2, y: u.h - 27, w: 98, h: 20, label: '取消', onClick: () => this.back() },
+    ];
+    u.showInput(this.field.x + 4, this.field.y + 6, this.field.w - 8, 10, this.name, () => this.save(), { onInput: (v) => { this.name = v; }, onEsc: () => this.back(), max: 32 });
   }
-  create() {
-    this.stopScan();
-    this.game.ui.open(new WorldListScreen(this.game, true));
-  }
-  async join() {
-    if (this.sel == null || this._joining) return;
-    const room = this.roomById(this.sel);
-    if (!room) return;
-    this._joining = true; this.status = '正在连接…';
-    this.net.setName(this.name);
-    await this.net.joinRoom(this.sel);
-    this.layout();
-    // 连接结果由 NetSession 回调处理：成功会切到加载界面，失败会提示超时
-    setTimeout(() => { if (this.game.ui.screen === this) { this._joining = false; this.layout(); } }, 16000);
-  }
-  back() {
-    this.stopScan();
-    // 正在连接中就点返回时也要真正断开：role 已经是 guest，留着会被房主拉进游戏
-    this.net.leave();
-    this.game.ui.open(new TitleScreen(this.game));
+  async save() { this.world.name = this.name.trim() || this.world.name; await DB.putWorld(this.world); this.back(); }
+  back() { this.game.ui.hideInput(); this.game.ui.open(this.parent); }
+  drawExtra(ui) {
+    Font.draw(ui.ctx, '世界名称', this.field.x, 40, '#A0A0A0');
+    ui.nine('text_field_hl', this.field.x, this.field.y, this.field.w, this.field.h, 1);
   }
   onEsc() { this.back(); }
 }
 
-class WorldListScreen extends MenuScreen {
-  constructor(game, hostMode) {
-    super(game, hostMode ? '选择要开房的世界' : '选择世界');
-    this.bgDirt = true; this.hostMode = !!hostMode; this.worlds = null; this.sel = -1; this.scroll = 0;
-    DB.listWorlds().then(w => { this.worlds = w; this.layout(); });
-  }
-  layout() {
-    const u = this.game.ui, cx = u.w / 2, by = u.h - 76;
-    const has = this.sel >= 0 && this.worlds && this.worlds[this.sel];
-    const canUp = has && !this.upBusy && window.CLOUD && CLOUD.loggedIn;
-    this.widgets = [
-      { x: cx - 154, y: by, w: 150, h: 20, label: this.hostMode ? '用这个世界开房' : '进入选中的世界', enabled: !!has, onClick: () => this.play() },
-      { x: cx + 4, y: by, w: 150, h: 20, label: '创建新的世界', onClick: () => this.game.ui.open(new CreateWorldScreen(this.game, this)) },
-      { x: cx - 154, y: by + 24, w: 98, h: 20, label: () => this.upBusy ? '上传中…' : '上传到云端', enabled: !!canUp, onClick: () => this.uploadSel() },
-      { x: cx - 52, y: by + 24, w: 98, h: 20, label: () => CLOUD.loggedIn ? '云存档…' : '登录云存档', onClick: () => this.game.ui.open(new CloudScreen(this.game, this)) },
-      { x: cx + 50, y: by + 24, w: 98, h: 20, label: '取消', onClick: () => this.game.ui.open(new TitleScreen(this.game)) },
-      { x: cx - 154, y: by + 48, w: 72, h: 20, label: '删除', enabled: !!has, onClick: () => this.del() },
-      { x: cx - 78, y: by + 48, w: 72, h: 20, label: '重命名', enabled: !!has, onClick: () => this.rename() },
-      { x: cx + 4, y: by + 48, w: 150, h: 20, label: () => '自动上传：' + (CLOUD.autoOn ? '开（每 60 秒）' : '关'), onClick: () => { CLOUD.setAuto(!CLOUD.autoOn); this.layout(); } },
-    ];
-    this.listY = 36; this.listH = by - 8 - 36; this.titleY = 16;
-  }
-  // 在世界列表里直接把本地世界推到云端：不用先开游戏
-  async uploadSel() {
-    const w = this.worlds && this.worlds[this.sel];
-    if (!w) return;
-    if (!CLOUD.loggedIn) { this.game.ui.message('先点「登录云存档」登录，再上传', '#FFAA00'); return; }
-    if (this.upBusy) return;
-    this.upBusy = true;
-    this.game.ui.message('正在上传「' + w.name + '」…', '#FFFF55');
-    this.layout();
-    try {
-      const chunks = await DB.loadChunks(w.id);
-      await CLOUD.upload(w, chunks);
-      this.game.ui.message('已上传到云端：' + w.name, '#55FF55');
-    } catch (e) {
-      this.game.ui.message('上传失败：' + e.message, '#FF5555');
-    }
-    this.upBusy = false;
-    this.layout();
-  }
-  play() {
-    const w = this.worlds[this.sel];
-    if (!w) return;
-    if (this.hostMode) {
-      this.game.pendingHost = true;
-      this.game.loadWorld(w.id);
-    } else this.game.loadWorld(w.id);
-  }
-  async del() {
-    const w = this.worlds[this.sel]; if (!w) return;
-    if (this.confirmDel !== w.id) { this.confirmDel = w.id; this.game.ui.message(`再次点击“删除”以确认删除 “${w.name}”`, '#FF5555'); this.widgets[5].label = '确认删除？'; return; }
-    await DB.deleteWorld(w.id); this.confirmDel = null; this.sel = -1;
-    this.worlds = await DB.listWorlds(); this.layout();
-  }
-  rename() {
-    const w = this.worlds[this.sel]; if (!w) return;
-    const u = this.game.ui, cx = u.w / 2;
-    u.showInput(cx - 100, this.listY + 4 + (this.sel - this.scroll) * 36, 200, 14, w.name, async (v) => { w.name = v.trim() || w.name; await DB.putWorld(w); u.hideInput(); });
-  }
-  drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2;
-    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, this.listY, ui.w, this.listH);
-    if (DB.backend === 'memory') Font.center(c, '注意：当前浏览器禁止本地存储，存档在关闭页面后会丢失', cx, this.listY + this.listH + 2 - 12, '#FF5555');
-    if (!this.worlds) { Font.center(c, '载入中…', cx, this.listY + 20, '#AAAAAA'); return; }
-    if (!this.worlds.length) Font.center(c, '还没有世界，点击“创建新的世界”开始吧！', cx, this.listY + 20, '#AAAAAA');
-    const vis = Math.floor(this.listH / 36);
-    this.worlds.slice(this.scroll, this.scroll + vis).forEach((w, i) => {
-      const y = this.listY + 4 + i * 36, x = cx - 110, idx = i + this.scroll;
-      if (idx === this.sel) { c.strokeStyle = '#FFFFFF'; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, 225, 35); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 2, y - 2, 224, 34); }
-      ui.drawItem({ id: w.mode === 'creative' ? item('grass_block') : item('iron_pickaxe'), count: 1 }, x + 4, y + 7);
-      Font.draw(c, w.name, x + 28, y + 1, '#FFFFFF');
-      Font.draw(c, new Date(w.lastPlayed).toLocaleString('zh-CN'), x + 28, y + 11, '#808080');
-      Font.draw(c, (w.mode === 'creative' ? '创造模式' : '生存模式') + (w.flat ? '  超平坦' : '  种子: ' + w.seed), x + 28, y + 21, '#808080');
-    });
-  }
-  mouseDown(ui, mx, my, b) {
-    if (this.worlds && my >= this.listY && my < this.listY + this.listH && Math.abs(mx - ui.w / 2) < 112) {
-      const i = Math.floor((my - this.listY - 4) / 36) + this.scroll;
-      if (i < this.worlds.length && i >= 0) {
-        const now = performance.now();
-        if (this.sel === i && now - (this.lastT || 0) < 350) { this.play(); return; }
-        this.sel = i; this.lastT = now; this.confirmDel = null; this.layout(); Sound.init(); Sound.click();
-      }
-      return;
-    }
-    super.mouseDown(ui, mx, my, b);
-  }
-  wheel(ui, dy) { if (this.worlds) this.scroll = clamp(this.scroll + Math.sign(dy), 0, Math.max(0, this.worlds.length - Math.floor(this.listH / 36))); }
-  onEsc() { this.game.ui.open(this.hostMode ? new MultiplayerScreen(this.game) : new TitleScreen(this.game)); }
-}
-
+// vanilla CreateWorldScreen: TabNavigationBar (游戏 / 世界 / 更多) + footer
 class CreateWorldScreen extends MenuScreen {
-  constructor(game, parent) { super(game, '创建新的世界'); this.bgDirt = true; this.parent = parent; this.name = '新的世界'; this.seed = ''; this.mode = 'survival'; this.flat = false; this.field = 0; }
+  constructor(game, parent, from) {
+    super(game, null); this.parent = parent; this.tab = 0;
+    this.name = from ? from.name : '新的世界'; this.seed = from ? String(from.seed) : '';
+    this.mode = from ? (from.hardcore ? 'hardcore' : from.mode === 'creative' ? 'creative' : 'survival') : 'survival'; this.flat = from ? !!from.flat : false;
+    this.difficulty = from ? (from.difficulty ?? 2) : 2; this.cheats = from ? (from.cheats ?? true) : false;
+    this.structures = from ? from.structures !== false : true; this.bonus = from ? !!from.bonus : false;
+  }
   layout() {
     const u = this.game.ui, cx = u.w / 2;
-    this.fields = [{ x: cx - 100, y: 60, w: 200, h: 20 }, { x: cx - 100, y: 104, w: 200, h: 20 }];
-    this.widgets = [
-      { x: cx - 100, y: 136, w: 200, h: 20, label: () => '游戏模式: ' + (this.mode === 'creative' ? '创造' : '生存'), onClick: () => { this.mode = this.mode === 'creative' ? 'survival' : 'creative'; },
-        tip: ['生存：收集资源、合成、对抗怪物', '创造：无限方块、飞行、无敌'] },
-      { x: cx - 100, y: 160, w: 200, h: 20, label: () => '世界类型: ' + (this.flat ? '超平坦' : '默认'), onClick: () => { this.flat = !this.flat; },
-        tip: ['默认：山地、森林、海洋、洞穴与矿石', '超平坦：一望无际的草地，适合建筑'] },
-      { x: cx - 154, y: u.h - 28, w: 150, h: 20, label: '创建新的世界', onClick: () => this.create() },
-      { x: cx + 4, y: u.h - 28, w: 150, h: 20, label: '取消', onClick: () => this.game.ui.open(this.parent) },
-    ];
-    this.focus(this.field);
+    const tabsW = Math.min(400, u.w) - 28, tw = Math.floor(tabsW / 3), tx0 = Math.floor(cx - tw * 3 / 2);
+    this.tabs = ['游戏', '世界', '更多'].map((t, i) => ({ x: tx0 + i * tw, y: 0, w: tw, h: 24, label: t }));
+    const area = u.h - 33 - 24, top = (h) => 24 + Math.floor((area - h) / 6); // GridLayoutTab: aligned at 1/6 of the tab area
+    const W = [];
+    const MODES = { survival: ['生存', '探索未知的世界，尽情建造、收集、合成并与怪物战斗。'], hardcore: ['极限', '难度锁定为“困难”的生存模式，且死亡后无法重生。'], creative: ['创造', '无拘无束地探索创造。可以飞行，材料取之不尽，且不受怪物伤害。'] };
+    const DIFF = [['和平', '不会生成绝大多数敌对生物。饥饿值不会消耗，且生命值会自然恢复。'], ['简单', '敌对生物会生成，但伤害较低。生命值在饥饿值耗尽后最终会降至5颗心。'], ['普通', '敌对生物会生成，且伤害适中。生命值在饥饿值耗尽后最终会降至半颗心。'], ['困难', '敌对生物会生成，且伤害较高。饥饿值耗尽后最终会饿死。']];
+    const hc = this.mode === 'hardcore';
+    this.field = null; this.fieldLabel = null;
+    if (this.tab === 0) {
+      const y = top(117), cw = cx - 105;
+      this.field = { x: cx - 104, y: y + 13, w: 208, h: 20 }; this.fieldLabel = ['世界名称', y];
+      W.push({ x: cw, y: y + 41, w: 210, h: 20, label: () => '游戏模式：' + MODES[this.mode][0], tip: [MODES[this.mode][1]],
+        onClick: () => { this.mode = { survival: 'hardcore', hardcore: 'creative', creative: 'survival' }[this.mode]; this.cheats = this.mode === 'creative'; this.layout(); } });
+      W.push({ x: cw, y: y + 69, w: 210, h: 20, label: () => '难度：' + (hc ? '极限' : DIFF[this.difficulty][0]), enabled: !hc, tip: hc ? null : [DIFF[this.difficulty][1]], onClick: () => { this.difficulty = (this.difficulty + 1) % 4; this.layout(); } });
+      W.push({ x: cw, y: y + 97, w: 210, h: 20, label: () => '允许命令：' + (this.cheats && !hc ? '开' : '关'), enabled: !hc, tip: ['例如/gamemode、/experience等命令'], onClick: () => { this.cheats = !this.cheats; } });
+      u.showInput(this.field.x + 4, this.field.y + 6, this.field.w - 8, 10, this.name, () => this.create(), { onInput: (v) => { this.name = v; }, onEsc: () => this.back(), max: 32 });
+    } else if (this.tab === 1) {
+      const y = top(117), cw = cx - 155;
+      W.push({ x: cw, y, w: 150, h: 20, label: () => '世界类型：' + (this.flat ? '超平坦' : '默认'), onClick: () => { this.flat = !this.flat; } });
+      W.push({ x: cw + 160, y, w: 150, h: 20, label: '自定义', enabled: false });
+      this.field = { x: cx - 154, y: y + 41, w: 308, h: 20 }; this.fieldLabel = ['世界生成器的种子', y + 28];
+      W.push({ x: cw, y: y + 69, w: 310, h: 20, label: () => '生成结构：' + (this.structures ? '开' : '关'), tip: ['村庄、沉船等'], onClick: () => { this.structures = !this.structures; } });
+      W.push({ x: cw, y: y + 97, w: 310, h: 20, label: () => '奖励箱：' + (this.bonus ? '开' : '关'), onClick: () => { this.bonus = !this.bonus; } });
+      u.showInput(this.field.x + 4, this.field.y + 6, this.field.w - 8, 10, this.seed, () => this.create(), { onInput: (v) => { this.seed = v; }, onEsc: () => this.back(), max: 32 });
+    } else {
+      const y = top(68), cw = cx - 105;
+      u.hideInput();
+      const no = { enabled: false, tip: ['本复刻版暂不支持'] };
+      W.push({ x: cw, y, w: 210, h: 20, label: '游戏规则', ...no });
+      W.push({ x: cw, y: y + 24, w: 210, h: 20, label: '实验性内容', ...no });
+      W.push({ x: cw, y: y + 48, w: 210, h: 20, label: '数据包', ...no });
+    }
+    W.push({ x: cx - 154, y: u.h - 27, w: 150, h: 20, label: '创建新的世界', onClick: () => this.create() });
+    W.push({ x: cx + 4, y: u.h - 27, w: 150, h: 20, label: '取消', onClick: () => this.back() });
+    this.widgets = W;
   }
-  focus(i) {
-    this.field = i;
-    const f = this.fields[i], u = this.game.ui;
-    u.showInput(f.x + 4, f.y + 2, f.w - 8, f.h - 4, i === 0 ? this.name : this.seed, () => this.create(), { onInput: (v) => { if (this.field === 0) this.name = v; else this.seed = v; }, onEsc: () => u.open(this.parent), max: 32 });
+  back() { this.game.ui.hideInput(); this.game.ui.open(this.parent); }
+  create() {
+    this.game.ui.hideInput();
+    const hc = this.mode === 'hardcore';
+    this.game.createWorld(this.name.trim() || '新的世界', this.seed.trim(), hc ? 'survival' : this.mode, this.flat,
+      { hardcore: hc, difficulty: hc ? 3 : this.difficulty, cheats: !hc && this.cheats, structures: this.structures, bonus: this.bonus });
   }
-  create() { this.game.ui.hideInput(); this.game.createWorld(this.name.trim() || '新的世界', this.seed.trim(), this.mode, this.flat); }
   drawExtra(ui) {
-    const c = ui.ctx;
-    Font.draw(c, '世界名称', this.fields[0].x, this.fields[0].y - 11, '#A0A0A0');
-    Font.draw(c, '世界生成器的种子（留空则随机）', this.fields[1].x, this.fields[1].y - 11, '#A0A0A0');
-    this.fields.forEach((f, i) => { ui.nine(i === this.field ? 'text_field_hl' : 'text_field', f.x, f.y, f.w, f.h, 1); });
+    const c = ui.ctx, t0 = this.tabs[0], t2 = this.tabs[2];
+    // TabNavigationBar: header background, separator either side of the tabs
+    ui.tile('tab_header_bg', 0, 0, ui.w, 24);
+    ui.tile(ui.sepName('header'), 0, 22, t0.x, 2);
+    ui.tile(ui.sepName('header'), t2.x + t2.w, 22, ui.w - t2.x - t2.w, 2);
+    this.tabs.forEach((t, i) => {
+      const hov = ui.hit(t), sel = i === this.tab;
+      ui.nine(sel ? (hov ? 'tab_sel_hl' : 'tab_sel') : (hov ? 'tab_hl' : 'tab'), t.x, t.y, t.w, t.h, 2);
+      Font.center(c, t.label, t.x + t.w / 2, t.y + (sel ? 8 : 10), sel ? '#FFFFFF' : '#A0A0A0');
+      if (sel) { const lw = Math.min(Font.width(t.label), t.w - 4); c.fillStyle = '#FFFFFF'; c.fillRect(Math.floor(t.x + (t.w - lw) / 2), t.y + t.h - 2, lw, 1); }
+    });
+    ui.tile(ui.sepName('footer'), 0, ui.h - 35, ui.w, 2);
+    if (this.field) {
+      Font.draw(c, this.fieldLabel[0], this.field.x, this.fieldLabel[1], '#FFFFFF');
+      ui.nine('text_field_hl', this.field.x, this.field.y, this.field.w, this.field.h, 1);
+      if (this.tab === 1 && !ui.input.value && document.activeElement !== ui.input) Font.draw(c, '留空以生成随机种子', this.field.x + 4, this.field.y + 6, '#707070');
+    }
   }
   mouseDown(ui, mx, my, b) {
-    for (let i = 0; i < 2; i++) if (ui.hit(this.fields[i], mx, my)) { this.focus(i); return; }
+    for (let i = 0; i < this.tabs.length; i++) if (ui.hit(this.tabs[i], mx, my)) { if (this.tab !== i) { this.tab = i; this.layout(); Sound.init(); Sound.click(); } return; }
     super.mouseDown(ui, mx, my, b);
   }
-  onEsc() { this.game.ui.open(this.parent); }
+  onEsc() { this.back(); }
 }
 
+// vanilla OptionsScreen: header (title + FOV / difficulty), 2-column grid of sub-menus, 完成
 class OptionsScreen extends MenuScreen {
-  constructor(game, parent) { super(game, '选项'); this.parent = parent; this.pauses = !(parent instanceof TitleScreen); this.bgDim = parent instanceof TitleScreen ? 0 : 0.6; this.bgDirt = parent instanceof TitleScreen; }
+  constructor(game, parent) { super(game, '选项'); this.parent = parent; this.pauses = game.state === 'play'; this.titleY = 12; }
   layout() {
     const u = this.game.ui, cx = u.w / 2, s = this.game.settings, g = this.game;
-    const sl = (x, y, label, val, set) => ({ slider: true, x, y, w: 150, h: 20, value: val, label, onChange: (v) => { set(v); g.applySettings(); g.saveSettings(); } });
-    const bt = (x, y, label, fn) => ({ x, y, w: 150, h: 20, label, onClick: () => { fn(); g.applySettings(); g.saveSettings(); } });
-    let y = 40;
+    const DIFF = ['和平', '简单', '普通', '困难'];
+    const top = 61 + Math.floor((u.h - 33 - 61 - 116) / 2);
+    const sub = (i, label, make) => ({ x: i % 2 ? cx + 5 : cx - 155, y: top + Math.floor(i / 2) * 24, w: 150, h: 20, label, enabled: !!make, tip: make ? null : ['本复刻版暂不支持'], onClick: () => make && g.ui.open(make()) });
     this.widgets = [
-      sl(cx - 155, y, () => '视野: ' + Math.round(s.fov), (s.fov - 30) / 80, v => s.fov = Math.round(30 + v * 80)),
-      sl(cx + 5, y, () => '渲染距离: ' + s.renderDist + ' 区块', (s.renderDist - 2) / 14, v => { s.renderDist = Math.round(2 + v * 14); if (window.PERF) PERF.markCustom(g); }),
-      sl(cx - 155, y += 24, () => '鼠标灵敏度: ' + Math.round(s.sens * 200) + '%', s.sens, v => s.sens = Math.max(0.05, v)),
-      sl(cx + 5, y, () => '亮度: ' + (s.gamma < 0.05 ? '昏暗' : s.gamma > 0.95 ? '明亮' : Math.round(s.gamma * 100) + '%'), s.gamma, v => s.gamma = v),
-      sl(cx - 155, y += 24, () => '音效音量: ' + Math.round(s.volume * 100) + '%', s.volume, v => s.volume = v),
-      sl(cx + 5, y, () => '音乐音量: ' + Math.round(s.music * 100) + '%', s.music, v => s.music = v),
-      bt(cx - 155, y += 24, () => '画质: ' + (window.PERF ? PERF.label() : '自动'), () => {
-        if (!window.PERF) return;
-        const next = PERF.mode === 'auto' ? 'high' : PERF.mode === 'high' ? 'medium' : PERF.mode === 'medium' ? 'low' : 'auto';
-        PERF.setMode(g, next);
-      }),
-      bt(cx + 5, y, () => '视角摇晃: ' + (s.bobbing ? '开' : '关'), () => s.bobbing = !s.bobbing),
-      bt(cx - 155, y += 24, () => '界面尺寸: ' + (s.guiScale || '自动'), () => { s.guiScale = (s.guiScale + 1) % 5; setTimeout(() => g.ui.resize(), 0); }),
-      bt(cx + 5, y, () => '渲染分辨率: ' + Math.round(s.resScale * 100) + '%', () => { s.resScale = s.resScale >= 1 ? 0.5 : s.resScale + 0.25; if (window.PERF) PERF.markCustom(g); }),
-      bt(cx - 155, y += 24, () => '云: ' + (s.clouds ? '开' : '关'), () => s.clouds = !s.clouds),
-      bt(cx + 5, y, () => '云存档…', () => g.ui.open(new CloudScreen(g, this))),
-      bt(cx - 155, y += 24, () => '高级提示框: ' + (s.advTooltips ? '开' : '关'), () => s.advTooltips = !s.advTooltips),
-      bt(cx + 5, y, () => '全屏', () => toggleFullscreen()),
-      bt(cx - 155, y += 24, () => '操作方式: ' + (window.DEVICE ? (DEVICE.isAuto() ? '自动(' + (DEVICE.isTouch() ? '触屏' : '电脑') + ')' : DEVICE.label()) : '自动'), () => this.switchDevice()),
-      bt(cx + 5, y, () => '视角: ' + ['第一人称', '第三人称', '第三人称(正面)'][g.perspective] + ' (F5)', () => { g.perspective = (g.perspective + 1) % 3; }),
-      bt(cx - 155, y += 24, () => '个性化…', () => g.ui.open(new PersonalizeScreen(g, this))),
-      bt(cx + 5, y, () => '模组…', () => g.ui.open(new ModsScreen(g, this))),
-      bt(cx - 155, y += 24, () => '光影: ' + (['关', '低', '中'][g.lightLevel()] || '中'), () => { s.lighting = (g.lightLevel() + 1) % 3; if (s.lighting > 0 && window.LIGHT && LIGHT.state === 'off') g.ui.message('光影核心没加载成功，先用基础效果', '#FFAA55'); }),
-      bt(cx + 5, y, () => '重置为默认设置', () => this.resetSettings()),
-      { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.done() },
+      { slider: true, x: cx - 155, y: 29, w: 150, h: 20, value: (s.fov - 30) / 80, label: () => '视场角：' + (Math.round(s.fov) === 70 ? '中' : Math.round(s.fov) === 110 ? '超广角' : Math.round(s.fov)), onChange: (v) => { s.fov = Math.round(30 + v * 80); g.applySettings(); g.saveSettings(); } },
+      g.state === 'play'
+        ? { x: cx + 5, y: 29, w: 150, h: 20, label: () => '难度：' + (g.hardcore ? '极限' : DIFF[g.difficulty]), enabled: !g.hardcore, onClick: () => { g.difficulty = (g.difficulty + 1) % 4; } }
+        : { x: cx + 5, y: 29, w: 150, h: 20, label: '联机…', enabled: false },
+      sub(0, '皮肤自定义…', null),
+      sub(1, '声音…', () => new OptionsListScreen(g, this, '声音选项', 'sound')),
+      sub(2, '视频设置…', () => new OptionsListScreen(g, this, '视频设置', 'video')),
+      sub(3, '控制…', () => new OptionsListScreen(g, this, '按键控制', 'controls')),
+      sub(4, '语言…', null),
+      sub(5, '聊天设置…', null),
+      sub(6, '资源包…', null),
+      sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')),
+      sub(8, '遥测数据…', () => new TelemetryScreen(g, this)),
+      sub(9, '制作人员名单与致谢…', () => new HelpScreen(g, this)),
+      { x: cx - 100, y: u.h - 27, w: 200, h: 20, label: '完成', onClick: () => this.done() },
     ];
-  }
-  drawExtra(ui) {
-    const g = this.game, c = ui.ctx;
-    const fps = g.fps || 0;
-    let line = 'FPS ' + fps + ' · 画质 ' + (window.PERF ? PERF.label() : '自动') + ' · 渲染 ' + Math.round(g.settings.resScale * 100) + '%';
-    if (window.PERF && PERF.info.gpu) line += ' · ' + PERF.info.gpu.replace(/^ANGLE \(|\)$/g, '').slice(0, 42);
-    Font.center(c, line, ui.w / 2, ui.h - 44, fps && fps < 25 ? '#FF7777' : '#809080');
-  }
-  switchDevice() {
-    const g = this.game;
-    if (!window.DEVICE) { g.ui.message('这个版本还没有操作方式开关，请强制刷新页面', '#FF5555'); return; }
-    const before = DEVICE.isTouch();
-    DEVICE.cycle();
-    g.saveSettings();
-    const after = DEVICE.isTouch();
-    const lab = DEVICE.isAuto() ? '自动（本机识别为' + (after ? '触屏' : '电脑') + '）' : DEVICE.label();
-    if (before === after) { g.ui.message('操作方式：' + lab, '#AAAAAA'); return; }
-    g.ui.message('操作方式已改为「' + lab + '」，正在重新载入…', '#FFFF55');
-    setTimeout(async () => {
-      try { if (g.state === 'play') await g.saveWorld(true); } catch (e) { }
-      location.reload();
-    }, 900);
-  }
-  resetSettings() {
-    try { localStorage.removeItem('mcjs-settings'); localStorage.removeItem('mcjs-device'); } catch (e) { }
-    this.game.ui.message('已恢复默认设置，正在重新载入…', '#FFFF55');
-    setTimeout(() => location.reload(), 900);
   }
   done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
   onEsc() { this.done(); }
 }
 
-// ---------------------------------------------------------------------------
-// 模组：所有玩法扩展的独立开关，保存在本机，所有世界通用
-// ---------------------------------------------------------------------------
-class ModsScreen extends MenuScreen {
-  constructor(game, parent) {
-    super(game, '模组');
-    this.parent = parent;
-    this.bgDirt = true;
-    this.titleY = 26;
-  }
-  layout() {
-    const u = this.game.ui, cx = u.w / 2, g = this.game, s = g.settings;
-    this.widgets = [
-      {
-        x: cx - 110, y: 54, w: 220, h: 22,
-        label: () => '连锁采集：' + (s.chainMine ? '已开启' : '已关闭'),
-        onClick: () => { g.toggleChainMine(); },
-      },
-      { x: cx - 110, y: 96, w: 220, h: 20, label: '完成', onClick: () => this.done() },
+// vanilla OptionsSubScreen: header title, OptionsList (rows of two 150-wide buttons, 25 tall) on the list background, 完成
+class OptionsListScreen extends MenuScreen {
+  constructor(game, parent, title, page) { super(game, title); this.parent = parent; this.page = page; this.pauses = game.state === 'play'; this.titleY = 12; this.scroll = 0; }
+  options() {
+    const s = this.game.settings, g = this.game;
+    const sl = (label, val, set, wide) => ({ slider: true, wide, value: val, label, onChange: (v) => { set(v); g.applySettings(); g.saveSettings(); } });
+    const bt = (label, fn, extra) => ({ label, onClick: () => { fn(); g.applySettings(); g.saveSettings(); }, ...extra });
+    const onoff = (v) => v ? '开' : '关';
+    // vanilla accessibility: how much flying, sprinting and drawing a bow change the field of view
+    if (this.page === 'access') return [
+      sl(() => '视场角效果：' + ((s.fovEffects ?? 1) > 0 ? Math.round((s.fovEffects ?? 1) * 100) + '%' : '关'), s.fovEffects ?? 1, v => s.fovEffects = Math.round(v * 20) / 20, true),
     ];
-  }
-  drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2;
-    const lines = [
-      ['开关保存在本机，所有世界通用', '#808080'],
-      ['', ''],
-      ['连锁采集：挖原木 / 矿石时，相连的同类方块一起掉落；', '#AAAAAA'],
-      ['挖树叶只掉树叶，不会把木头也带下来。', '#AAAAAA'],
-      ['电脑：长按 A 键 5 秒 开 / 关（聊天栏会提示）', '#FFFFFF'],
-      ['手机：点屏幕上方「连锁」按钮 开 / 关', '#FFFFFF'],
+    if (this.page === 'sound') return [
+      sl(() => '主音量：' + (s.volume > 0 ? Math.round(s.volume * 100) + '%' : '关'), s.volume, v => s.volume = v, true),
+      bt(() => '显示字幕：' + onoff(!!s.subtitles), () => s.subtitles = !s.subtitles, { tip: ['在屏幕右下角用文字列出听到的声音和方向'] }),
     ];
-    let y = 120;
-    for (const [t, col] of lines) { if (t) Font.center(c, t, cx, y, col); y += 13; }
-  }
-  done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
-  onEsc() { this.done(); }
-}
-
-// ---------------------------------------------------------------------------
-// 个性化：皮肤与披风（分页网格 + 3D 预览）
-// ---------------------------------------------------------------------------
-// 文本超出宽度时截断加省略号（Font.width 按实际字形量）
-function fitText(t, maxW) {
-  if (typeof Font === 'undefined' || Font.width(t) <= maxW) return t;
-  let s = t;
-  while (s.length > 1 && Font.width(s + '…') > maxW) s = s.slice(0, -1);
-  return s + '…';
-}
-class PersonalizeScreen extends MenuScreen {
-  constructor(game, parent) {
-    super(game, '个性化');
-    this.parent = parent;
-    this.bgDirt = true;
-    this.tab = 'skin';
-    this.scroll = { skin: 0, cape: 0 };
-    this.maxScroll = { skin: 0, cape: 0 };
+    // changing one of the options a preset sets makes the preset "custom"
+    const own = (fn) => (v) => { s.preset = 'custom'; fn(v); };
+    const fpsLabel = () => '最大帧率：' + (s.maxFps ? s.maxFps + ' fps' : '无限制');
+    return [
+      bt(() => '画质预设：' + (PRESET_NAMES[s.preset] || '自定义') + (s.preset === 'auto' && s.autoPreset ? '（' + PRESET_NAMES[s.autoPreset] + '）' : ''), () => {
+        const order = ['auto', 'low', 'medium', 'high', 'ultra'];
+        applyPreset(g, order[(order.indexOf(s.preset) + 1) % order.length]);
+      }, { tip: ['自动：按设备性能选择（' + TouchDevice.name + '）', '低 / 中 / 高 / 极高：渲染距离、分辨率、云、图形品质'] }),
+      bt(() => '图形品质：' + (s.graphics === 'fast' ? '流畅' : '高品质'), own(() => { s.graphics = s.graphics === 'fast' ? 'fancy' : 'fast'; g.graphicsChanged(); }),
+        { tip: ['流畅：树叶不透明，相邻树叶之间的面不绘制', '省显存和显卡，森林里更流畅'] }),
+      bt(() => '光影：' + FX_NAMES[s.shaders || 0] + (g.renderer.fx && !g.renderer.fx.ok ? '（不支持）' : ''), () => { if (g.renderer.fx && g.renderer.fx.ok) s.shaders = ((s.shaders || 0) + 1) % FX_NAMES.length; }, { tip: ['关 / 低 / 中 / 高 / 极限：实时阴影、水面反射、体积光等'] }),
+      bt(() => '渲染分辨率：' + Math.round(s.resScale * 100) + '%', own(() => { s.resScale = s.resScale >= 1 ? 0.5 : s.resScale + 0.25; })),
+      sl(() => '渲染距离：' + s.renderDist + '个区块', (s.renderDist - 2) / 14, own(v => s.renderDist = Math.round(2 + v * 14)), true),
+      // vanilla: 10 - 260 in steps of 10, the top end is "unlimited"
+      sl(fpsLabel, s.maxFps ? (s.maxFps - 10) / 250 : 1, v => { const f = Math.round(v * 25) * 10 + 10; s.maxFps = f >= 260 ? 0 : f; }),
+      bt(() => '垂直同步：' + onoff(s.vsync !== false), () => s.vsync = s.vsync === false, { tip: ['开：帧与显示器刷新同步，不撕裂', '关：帧率可超过刷新率（浏览器需带 --disable-gpu-vsync 启动才能显示出来）'] }),
+      bt(() => '动态分辨率：' + onoff(s.dynRes), own(() => s.dynRes = !s.dynRes), { tip: ['显卡跟不上时自动降低渲染分辨率（最低 50%），恢复后再调回'] }),
+      bt(() => '云：' + (s.clouds ? '高品质' : '关'), own(() => s.clouds = !s.clouds)),
+      sl(() => '亮度：' + (s.gamma < 0.01 ? '昏暗' : s.gamma > 0.99 ? '明亮' : Math.round(s.gamma * 100) + '%'), s.gamma, v => s.gamma = v),
+      bt(() => '界面尺寸：' + (s.guiScale || '自动'), () => { s.guiScale = (s.guiScale + 1) % 5; setTimeout(() => g.ui.resize(), 0); }),
+      bt(() => '全屏：' + onoff(!!document.fullscreenElement), () => toggleFullscreen()),
+      bt(() => '视角摇晃：' + onoff(s.bobbing), () => s.bobbing = !s.bobbing),
+      bt('平滑光照：开', () => { }, { enabled: false }),
+      bt('复制性能报告', () => copyText(PerfMon.report(g, null, 0)).then(ok => g.ui.message(ok ? '性能报告已复制到剪贴板' : '无法写入剪贴板，报告已输出到浏览器控制台', '#FFFF55')),
+        { tip: ['复制最近 240 帧的帧时间、内存和设备信息', '游戏中按 F3 + L 记录 10 秒的完整报告'] }),
+    ];
   }
   layout() {
     const u = this.game.ui, cx = u.w / 2;
-    this.titleY = 12;
-    const ph = Math.round(clamp(u.h * 0.27, 76, 128));
-    this.ps = ph / 38;
-    const total = 16 * this.ps * 2 + 14 * this.ps;
-    const pw = Math.min(Math.round(total + 14), u.w - 16);
-    this.pv = { x: Math.round(cx - pw / 2), y: 20, w: pw, h: ph };
-    // 分页标签
-    const tabY = this.pv.y + ph + 4;
-    const tw = Math.min(122, Math.floor((u.w - 28) / 2));
-    const skins = (window.SKINS ? SKINS.SKINS : [{ id: 'steve', name: '史蒂夫' }]);
-    const capes = (window.SKINS ? SKINS.CAPES : [{ id: 'none', name: '无' }]);
-    this.tabs = [
-      { x: Math.round(cx - tw - 3), y: tabY, w: tw, h: 17, id: 'skin', label: '皮肤 ' + skins.length },
-      { x: Math.round(cx + 3), y: tabY, w: tw, h: 17, id: 'cape', label: '披风 ' + Math.max(0, capes.length - 1) },
-    ];
-    const gap = 5, cols = u.w >= 340 ? 4 : 3;
-    const gw = Math.min(430, u.w - 14);
-    this.area = { x: Math.round(cx - gw / 2), y: tabY + 21, w: gw, h: Math.max(36, u.h - (tabY + 21) - 30) };
-    const cw = Math.floor((gw - gap * (cols - 1)) / cols);
-    const sh = 62;
-    this.skinCards = skins.map((sk, i) => ({
-      x: this.area.x + (i % cols) * (cw + gap),
-      y: this.area.y + Math.floor(i / cols) * (sh + gap),
-      w: cw, h: sh, id: sk.id, name: sk.name,
-    }));
-    this.maxScroll.skin = Math.max(0, Math.ceil(skins.length / cols) * (sh + gap) - this.area.h);
-    const chh = 56;
-    this.capeCards = capes.map((c, i) => ({
-      x: this.area.x + (i % cols) * (cw + gap),
-      y: this.area.y + Math.floor(i / cols) * (chh + gap),
-      w: cw, h: chh, id: c.id, name: c.name,
-    }));
-    this.maxScroll.cape = Math.max(0, Math.ceil(capes.length / cols) * (chh + gap) - this.area.h);
-    this.scroll.skin = clamp(this.scroll.skin, 0, this.maxScroll.skin);
-    this.scroll.cape = clamp(this.scroll.cape, 0, this.maxScroll.cape);
-    this.widgets = [{ x: cx - 80, y: u.h - 25, w: 160, h: 20, label: '完成', onClick: () => this.done() }];
+    this.top = 33; this.bottom = u.h - 33;
+    const rows = [], opts = this.options();
+    for (let i = 0; i < opts.length;) {
+      const o = opts[i];
+      if (o.wide) { rows.push([Object.assign(o, { x: cx - 155, w: 310 })]); i++; continue; }
+      const r = [Object.assign(o, { x: cx - 155, w: 150 })];
+      if (opts[i + 1] && !opts[i + 1].wide) r.push(Object.assign(opts[i + 1], { x: cx + 5, w: 150 }));
+      rows.push(r); i += r.length;
+    }
+    this.rows = rows;
+    this.doneBtn = { x: cx - 100, y: u.h - 27, w: 200, h: 20, label: '完成', onClick: () => this.back() };
+    this.place();
   }
-  drawExtra(ui) {
-    const c = ui.ctx, s = this.game.settings, pv = this.pv;
-    // 预览窗口
-    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(pv.x, pv.y, pv.w, pv.h);
-    c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 1;
-    c.strokeRect(pv.x + 0.5, pv.y + 0.5, pv.w - 1, pv.h - 1);
-    const sk = window.SKINS ? SKINS.skinById(s.skin) : null;
-    const cp = window.SKINS ? SKINS.capeById(s.cape) : null;
-    const cur = (sk ? sk.name : '') + ' · ' + (cp && cp.id !== 'none' ? cp.name + ' 披风' : '无披风');
-    Font.center(c, cur, pv.x + pv.w / 2, pv.y + 3, '#C0C0C0');
-    const ps = this.ps, total = 16 * ps * 2 + 14 * ps;
-    const x1 = pv.x + (pv.w - total) / 2 + 8 * ps, y0 = pv.y + 13;
-    if (window.SKINS) {
-      SKINS.drawPlayer2D(c, s.skin, s.cape, Math.round(x1), Math.round(y0), ps, false);
-      SKINS.drawPlayer2D(c, s.skin, s.cape, Math.round(x1 + 16 * ps + 14 * ps), Math.round(y0), ps, true);
-    }
-    Font.center(c, '正面', x1, pv.y + pv.h - 9, '#707070');
-    Font.center(c, '背面', x1 + 16 * ps + 14 * ps, pv.y + pv.h - 9, '#707070');
-    // 标签
-    for (const t of this.tabs) {
-      const sel = this.tab === t.id;
-      ui.nine(sel ? 'button_hl' : 'button', t.x, t.y, t.w, t.h, 3);
-      Font.center(c, t.label, t.x + t.w / 2, t.y + (t.h - 8) / 2, sel ? '#FFFF55' : '#FFFFFF');
-    }
-    // 网格
-    const a = this.area;
-    c.save(); c.beginPath(); c.rect(a.x, a.y, a.w, a.h); c.clip();
-    if (this.tab === 'skin') {
-      for (const card of this.skinCards) {
-        const y = Math.round(card.y - this.scroll.skin);
-        if (y + card.h < a.y - 2 || y > a.y + a.h + 2) continue;
-        const sel = card.id === s.skin;
-        ui.nine(sel ? 'button_hl' : 'button', card.x, y, card.w, card.h, 3);
-        const th = window.SKINS ? SKINS.skinThumb(card.id) : null;
-        const sz = Math.min(40, card.w - 14);
-        if (th) {
-          c.imageSmoothingEnabled = false;
-          // 头像下垫一块深色，避免浅色皮肤看不清
-          c.fillStyle = 'rgba(0,0,0,0.28)';
-          c.fillRect(Math.round(card.x + (card.w - sz) / 2) - 2, y + 4, sz + 4, sz + 4);
-          c.drawImage(th, 0, 0, 8, 8, Math.round(card.x + (card.w - sz) / 2), y + 6, sz, sz);
-        }
-        Font.center(c, fitText(card.name, card.w - 6), card.x + card.w / 2, y + card.h - 12, sel ? '#FFFF55' : '#FFFFFF');
-      }
-    } else {
-      for (const card of this.capeCards) {
-        const y = Math.round(card.y - this.scroll.cape);
-        if (y + card.h < a.y - 2 || y > a.y + a.h + 2) continue;
-        const sel = card.id === s.cape;
-        ui.nine(sel ? 'button_hl' : 'button', card.x, y, card.w, card.h, 3);
-        const th = window.SKINS ? SKINS.capeThumb(card.id) : null;
-        c.imageSmoothingEnabled = false;
-        if (th) c.drawImage(th, 0, 0, 10, 16, card.x + card.w / 2 - 10, y + 4, 20, 32);
-        else {
-          c.strokeStyle = '#555'; c.strokeRect(card.x + card.w / 2 - 10.5, y + 4.5, 20, 32);
-          c.beginPath(); c.moveTo(card.x + card.w / 2 - 10, y + 5); c.lineTo(card.x + card.w / 2 + 10, y + 36); c.stroke();
-        }
-        Font.center(c, fitText(card.name, card.w - 6), card.x + card.w / 2, y + card.h - 12, sel ? '#FFFF55' : '#FFFFFF');
-      }
-    }
-    c.restore();
-    // 滚动条
-    const maxS = this.maxScroll[this.tab];
-    if (maxS > 0) {
-      const t = a.h / (a.h + maxS);
-      const bh = Math.max(10, a.h * t), by = a.y + (a.h - bh) * (this.scroll[this.tab] / maxS);
-      c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(a.x + a.w + 2, a.y, 3, a.h);
-      c.fillStyle = 'rgba(200,200,200,0.6)'; c.fillRect(a.x + a.w + 2, by, 3, bh);
-    }
+  place() {
+    const list = [];
+    const maxScroll = Math.max(0, this.rows.length * 25 + 4 - (this.bottom - this.top));
+    this.scroll = clamp(this.scroll, 0, maxScroll);
+    this.rows.forEach((r, i) => { const y = this.top + 4 - this.scroll + i * 25 + 2; for (const w of r) { w.y = y; w.h = 20; if (y >= this.top && y + 20 <= this.bottom) list.push(w); } });
+    this.widgets = [...list, this.doneBtn];
   }
-  mouseDown(ui, mx, my, b) {
-    const s = this.game.settings;
-    for (const t of this.tabs) {
-      if (mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h) {
-        if (this.tab !== t.id) { this.tab = t.id; Sound.click(); }
-        return;
-      }
-    }
-    const a = this.area;
-    if (mx >= a.x && mx < a.x + a.w && my >= a.y && my < a.y + a.h) {
-      const off = this.scroll[this.tab], cards = this.tab === 'skin' ? this.skinCards : this.capeCards;
-      for (const card of cards) {
-        const y = card.y - off;
-        if (mx >= card.x && mx < card.x + card.w && my >= y && my < y + card.h) {
-          const key = this.tab === 'skin' ? 'skin' : 'cape';
-          if (s[key] !== card.id) { s[key] = card.id; this.game.saveSettings(); Sound.click(); }
-          return;
-        }
-      }
-      return;
-    }
-    super.mouseDown(ui, mx, my, b);
-  }
-  wheel(ui, dy) {
-    const k = this.tab;
-    this.scroll[k] = clamp(this.scroll[k] + Math.sign(dy) * 36, 0, this.maxScroll[k]);
-  }
-  done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
-  onEsc() { this.done(); }
+  back() { this.game.saveSettings(); this.game.ui.open(this.parent); }
+  drawExtra(ui) { ui.listBackground(this.top, this.bottom); }
+  wheel(ui, dy) { this.scroll += Math.sign(dy) * 25; this.place(); }
+  onEsc() { this.back(); }
 }
 
+// vanilla PauseScreen grid (rows of 204 / 98+98, padding-top 50, aligned at 1/4 of the screen)
 class PauseScreen extends MenuScreen {
   constructor(game) { super(game, '游戏菜单'); this.pauses = true; this.titleY = 40; }
   layout() {
-    const u = this.game.ui, cx = u.w / 2, y = u.h / 4 + 8, g = this.game;
+    const u = this.game.ui, cx = u.w / 2, g = this.game, y = Math.floor((u.h - 166) / 4) + 50;
+    // in a room the right of the fourth row is 房间…; the game mode (owner, members, administrators) gets a row of its
+    // own under it - both sat on the same place and the mode button, first in the list, took every click (10-31)
+    const room = !!(g.net && g.net.room), roomMode = room && (g.net.opLevel | 0) >= 2;
     this.widgets = [
-      { x: cx - 102, y, w: 204, h: 20, label: '回到游戏', onClick: () => g.ui.close() },
+      { x: cx - 102, y, w: Companion.shown ? 150 : 204, h: 20, label: '回到游戏', onClick: () => g.ui.close() },
+      // (the AI companion, companion.js - only where the service has it on)
+      !Companion.shown ? null : { x: cx + 52, y, w: 50, h: 20, label: () => fitText(Companion.name, 44), tip: ['AI 伙伴的设置（和它聊天按 V）'], onClick: () => g.ui.open(new CompanionScreen(g, this)) },
       { x: cx - 102, y: y + 24, w: 98, h: 20, label: '进度', onClick: () => g.ui.open(new AdvancementsScreen(g, this)) },
       { x: cx + 4, y: y + 24, w: 98, h: 20, label: '统计信息', onClick: () => g.ui.open(new StatsScreen(g, this)) },
       { x: cx - 102, y: y + 48, w: 98, h: 20, label: '游戏说明', onClick: () => g.ui.open(new HelpScreen(g, this)) },
-      { x: cx + 4, y: y + 48, w: 98, h: 20, label: () => '模式: ' + (g.mode === 'creative' ? '创造' : '生存'), onClick: () => { g.setMode(g.mode === 'creative' ? 'survival' : 'creative'); } },
-      { x: cx - 102, y: y + 72, w: 66, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
-      { x: cx - 33, y: y + 72, w: 66, h: 20, label: '模组…', onClick: () => g.ui.open(new ModsScreen(g, this)) },
-      { x: cx + 36, y: y + 72, w: 66, h: 20, label: '云存档', onClick: () => g.ui.open(new CloudScreen(g, this)) },
-      {
-        x: cx - 102, y: y + 100, w: 204, h: 20,
-        label: () => (g.net && g.net.active) ? '离开房间' : '保存并退回到标题屏幕',
-        onClick: () => { if (g.net && g.net.active) g.net.leave(); else g.quitToTitle(); },
-      },
-    ];
-  }
-  drawExtra(ui) {
-    const g = this.game;
-    if (g.net && g.net.active) {
-      const t = g.net.isHost
-        ? '房间 ' + g.net.room + ' · ' + (1 + g.net.connectedCount) + '/' + NET.MAX_PLAYERS + ' 人 · 等待同一 WiFi 的玩家'
-        : '已联机 · 房间 ' + g.net.room + ' · 房主 ' + (g.net.hostInfo && g.net.hostInfo.name || '玩家');
-      Font.center(ui.ctx, t, ui.w / 2, 24, '#55FF55');
-    }
+      { x: cx + 4, y: y + 48, w: 98, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们（会附上现在的画面）'], onClick: () => g.ui.open(new FeedbackScreen(g, this, feedbackShot(g))) },
+      room && !roomMode ? null : { x: roomMode ? cx - 102 : cx + 4, y: roomMode ? y + 96 : y + 72, w: roomMode ? 204 : 98, h: 20, label: () => '模式：' + MODE_NAMES[g.mode], enabled: !!g.cheats || !!g.net, tip: g.cheats || g.net ? ['生存 → 创造 → 旁观（也可按 F3 + F4）'] : ['需要开启“允许命令”'], onClick: () => g.requestMode(MODE_NEXT[g.mode]) },
+      { x: cx - 102, y: y + 72, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
+      g.net && g.net.room ? { x: cx + 4, y: y + 72, w: 98, h: 20, label: '房间…', tip: ['邀请朋友、看在场的玩家；房主可以踢人、封禁、禁言'], onClick: () => g.ui.open(new RoomScreen(g, this)) } : null,
+      { x: cx - 102, y: y + (roomMode ? 120 : 96), w: 204, h: 20, label: '保存并退回到标题屏幕', onClick: () => g.quitToTitle() },
+    ].filter(Boolean);
   }
   onEsc() { this.game.ui.close(); }
 }
+const MODE_NAMES = { survival: '生存', creative: '创造', spectator: '旁观' };
+const MODE_NEXT = { survival: 'creative', creative: 'spectator', spectator: 'survival' };
 
 class AdvancementsScreen extends MenuScreen {
   constructor(game, parent) { super(game, '进度'); this.parent = parent; this.pauses = true; this.bgDim = 0.75; this.titleY = 16; }
@@ -796,15 +498,21 @@ class AdvancementsScreen extends MenuScreen {
     const c = ui.ctx, keys = Object.keys(ADVANCEMENTS);
     const done = keys.filter(k => this.game.adv[k]).length;
     Font.center(c, `已完成 ${done} / ${keys.length}`, ui.w / 2, 28, '#AAAAAA');
-    const cols = 2, cw = 150, x0 = ui.w / 2 - cw;
+    // (scrolled by the wheel, or a finger through it: on a tablet the list ran off the bottom - feedback 11-01)
+    const cols = 2, cw = 150, x0 = ui.w / 2 - cw, top = 40, bot = ui.h - 32, rows = Math.ceil(keys.length / cols);
+    this.maxScroll = Math.max(0, rows * 20 + 4 - (bot - top)); this.scroll = clamp(this.scroll || 0, 0, this.maxScroll);
+    c.save(); c.beginPath(); c.rect(0, top, ui.w, bot - top); c.clip();
     keys.forEach((k, i) => {
-      const x = x0 + (i % cols) * cw, y = 42 + Math.floor(i / cols) * 20;
+      const x = x0 + (i % cols) * cw, y = top + 2 + Math.floor(i / cols) * 20 - this.scroll;
+      if (y > bot || y + 18 < top) return;
       const got = !!this.game.adv[k];
       c.fillStyle = got ? 'rgba(40,120,40,0.6)' : 'rgba(0,0,0,0.5)'; c.fillRect(x + 2, y, cw - 4, 18);
       ui.drawItem({ id: item(ADVANCEMENTS[k][1]), count: 1 }, x + 4, y + 1);
       Font.draw(c, ADVANCEMENTS[k][0], x + 24, y + 5, got ? '#FFFF55' : '#808080');
     });
+    c.restore();
   }
+  wheel(ui, dy) { this.scroll = clamp((this.scroll || 0) + Math.sign(dy) * 20, 0, this.maxScroll || 0); }
   onEsc() { this.game.ui.open(this.parent); }
 }
 
@@ -813,26 +521,35 @@ class StatsScreen extends MenuScreen {
   layout() { const u = this.game.ui; this.widgets = [{ x: u.w / 2 - 100, y: u.h - 28, w: 200, h: 20, label: '完成', onClick: () => this.game.ui.open(this.parent) }]; }
   drawExtra(ui) {
     const g = this.game, s = g.stats, c = ui.ctx;
-    const lines = [['游戏天数', Math.floor(g.worldTime / 24000) + 1], ['放置的方块', s.placed], ['挖掘的方块', s.mined], ['连锁采集的方块', s.chainMined || 0], ['击杀的生物', s.kills], ['经验等级', g.xpLevel()], ['世界种子', g.world.seed]];
+    const lines = [['游戏天数', Math.floor(g.worldTime / 24000) + 1], ['放置的方块', s.placed], ['挖掘的方块', s.mined], ['击杀的生物', s.kills], ['经验等级', g.xpLevel()], ['世界种子', g.world.seed]];
     lines.forEach(([a, b], i) => { Font.draw(c, a, ui.w / 2 - 100, 50 + i * 14, '#FFFFFF'); const t = String(b); Font.draw(c, t, ui.w / 2 + 100 - Font.width(t), 50 + i * 14, '#FFFF55'); });
   }
   onEsc() { this.game.ui.open(this.parent); }
 }
 
 class DeathScreen extends MenuScreen {
-  constructor(game) { super(game, null); this.bgDim = 0; this.pauses = false; this.t = performance.now(); }
+  constructor(game) { super(game, null); this.blurBg = false; this.bgDim = 0; this.pauses = false; this.t = performance.now(); }
   layout() {
-    const u = this.game.ui, cx = u.w / 2, y = u.h / 4 + 72;
-    this.widgets = [
-      { x: cx - 100, y, w: 200, h: 20, label: '重生', onClick: () => this.game.respawn() },
-      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: () => { this.game.player.health = 20; this.game.player.deathTime = 0; this.game.respawn(); this.game.quitToTitle(); } },
+    const u = this.game.ui, cx = u.w / 2, y = Math.floor(u.h / 4 + 72), g = this.game;
+    const toTitle = () => { g.player.health = 20; g.player.deathTime = 0; g.respawn(); g.quitToTitle(); };
+    this.widgets = g.hardcore ? [
+      { x: cx - 100, y, w: 200, h: 20, label: '旁观世界', onClick: () => { g.respawn(); g.setMode('spectator', true); } },
+      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
+    ] : [
+      { x: cx - 100, y, w: 200, h: 20, label: '重生', onClick: () => g.respawn() },
+      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
     ];
   }
   draw(ui) {
     const c = ui.ctx;
-    c.save(); c.translate(ui.w / 2, 60); c.scale(2, 2); Font.center(c, '你死了！', 0, 0, '#FFFFFF'); c.restore();
+    // vanilla DeathScreen: fillGradient(0x60500000 -> 0xA0803030)
+    const gr = c.createLinearGradient(0, 0, 0, ui.h);
+    gr.addColorStop(0, 'rgba(80,0,0,0.376)'); gr.addColorStop(1, 'rgba(128,48,48,0.627)');
+    c.fillStyle = gr; c.fillRect(0, 0, ui.w, ui.h);
+    c.save(); c.scale(2, 2); Font.center(c, this.game.hardcore ? '游戏结束！' : '你死了！', ui.w / 4, 30, '#FFFFFF'); c.restore();
     Font.center(c, this.game.deathMsg || '', ui.w / 2, 85, '#FFFFFF');
-    Font.center(c, '分数: ' + (this.game.deathScore || 0), ui.w / 2, 100, '#FFFF55');
+    const sc = '分数：', sv = String(this.game.deathScore || 0), sx = ui.w / 2 - Font.width(sc + sv) / 2;
+    Font.draw(c, sc, sx, 100, '#FFFFFF'); Font.draw(c, sv, sx + Font.width(sc), 100, '#FFFF55');
     const ok = performance.now() - this.t > 1000;
     for (const w of this.widgets) { w.enabled = ok; ui.button(w); }
   }
@@ -850,10 +567,9 @@ class HelpScreen extends MenuScreen {
   }
   drawExtra(ui) {
     const c = ui.ctx, pg = HELP_PAGES[this.page];
-    const touch = window.DEVICE ? DEVICE.isTouch() : !!window.__opusTouch;
     Font.center(c, `${pg.title}  (${this.page + 1}/${HELP_PAGES.length})`, ui.w / 2, 24, '#FFFF55');
     let y = 40;
-    for (const line of (touch && this.page === 0 ? TOUCH_HELP_LINES : pg.lines)) {
+    for (const line of pg.lines) {
       if (y > ui.h - 40) break;
       const [k, v] = line.split('|');
       if (v !== undefined) { Font.draw(c, k, ui.w / 2 - 150, y, '#FFFFA0'); Font.draw(c, v, ui.w / 2 - 60, y, '#FFFFFF'); }
@@ -863,35 +579,24 @@ class HelpScreen extends MenuScreen {
   }
   onEsc() { this.game.ui.open(this.parent); }
 }
-// 触屏模式下的操作说明（替换第一页的键鼠说明）
-const TOUCH_HELP_LINES = [
-  '左下摇杆|移动（推到底疾跑）',
-  '「跳」按钮|跳跃 / 游泳上浮；创造模式双击切飞行',
-  '「潜行」按钮|潜行开关（不会从边缘掉落）',
-  '「交互」按钮|放置 / 使用 / 打开容器 / 吃 / 拉弓',
-  '拖动画面|转动视角（摇杆那一圈不转视角）',
-  '按住画面|挖掘方块 / 攻击生物（长按持续挖）',
-  '点快捷栏|选择手持物品（底部那一排）',
-  '左上「背包」|打开物品栏',
-  '左上「暂停」|游戏菜单 / 设置',
-  '左上「视角」|切换 第一人称 / 第三人称 / 正面（电脑按 F5）',
-  '顶部「连锁」|开 / 关 连锁采集（挖原木/矿石时连挖同类方块）',
-  '顶部 ✕|关闭当前界面（等同 Esc）',
-  '',
-  '选项 → 操作方式：可在「自动 / 触屏 / 电脑」之间切换',
-  '平板被识别成电脑时，选「触屏」即可出现摇杆',
-];
 const HELP_PAGES = [
-  { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', '长按 A 5 秒|开 / 关 连锁采集', 'Esc|游戏菜单（暂停）'] },
+  { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', 'Esc|游戏菜单（暂停）'] },
   { title: '物品栏操作', lines: ['左键|拿起 / 放下整组物品', '右键|拿起一半 / 放下一个', 'Shift + 左键|快速移动物品', '按住左键拖动|在多个格子之间平均分配', '按住右键拖动|每个格子放一个', '双击|收集同类物品', '悬停 + 数字键|与快捷栏交换', '悬停 + Q|丢弃物品', '', '创造模式物品栏：点击顶部标签切换分类，', '滚轮滚动；最后一个标签可以搜索物品。', '把物品放到右下角的 X 格可以删除。'] },
+  { title: '触屏操作', lines: ['（选项 → 控制… → 触屏操作；手机和平板默认开启）', '左下方向键|移动（按住上键时出现斜向键）', '方向键中间|潜行（点一下切换）', '跳跃键|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '飞行时|跳跃键上升，下方按钮下降', '疾跑键 / 双击上键|疾跑', '在屏幕上拖动|转动视角', '轻点|放置方块 / 使用物品 / 攻击准星对准的生物', '按住不动|挖掘方块（手持食物、弓等则为使用）', '“互动”按钮|与准星对准的生物互动 / 交易', '点 / 按住快捷栏|选择 / 丢弃整组物品', '快捷栏右侧 …|打开物品栏', '物品栏里|点击=左键，长按=右键，双击=快速移动'] },
   { title: '生存入门', lines: ['1. 徒手撸树获得原木，合成木板（在物品栏 2x2 合成格）', '2. 4 个木板合成工作台，右键打开 3x3 合成', '3. 木板竖放 2 个合成木棍，制作木镐', '4. 挖石头获得圆石，制作石镐、熔炉', '5. 煤炭 + 木棍合成火把，照亮洞穴防止怪物生成', '6. 用熔炉把粗铁冶炼成铁锭，制作铁镐与铁甲', '7. 铁镐可以挖掘钻石矿（在 Y<16 的深层）', '', '饥饿值不足时无法疾跑、不能回血，记得吃东西！', '夜晚会生成僵尸、骷髅、苦力怕和蜘蛛。', '摔落、溺水、岩浆、仙人掌都会造成伤害。', '按 Esc → 进度 查看你的成就目标。'] },
   { title: '常用配方', lines: ['工作台|4 木板 (2x2)', '木棍|2 木板竖放', '镐|上排 3 材料 + 中间竖放 2 木棍', '斧 / 锹 / 剑 / 锄|同原版摆法', '熔炉|8 圆石围一圈', '箱子|8 木板围一圈', '火把|煤炭/木炭 在 木棍 上方', '面包|3 小麦横排', 'TNT|火药与沙子交错 (5 火药 + 4 沙子)', '床|3 羊毛 + 3 木板，夜晚右键睡觉跳过黑夜', '弓 / 箭|木棍+线 / 燧石+木棍+羽毛', '桶|3 铁锭 V 形；可装水和熔岩', '盔甲|皮革/铁/钻石，同原版摆法', '其他: 楼梯、台阶、门、梯子、书架、砖块…'] },
-  { title: '玩法机制', lines: ['• 平滑光照与环境光遮蔽，火把/荧石/熔岩发光', '• 真实的水与熔岩流动，水遇熔岩生成黑曜石/圆石', '• 沙子与沙砾会受重力下落', '• TNT 与苦力怕爆炸可以破坏地形并连锁引爆', '• 用锄头耕地、种小麦，骨粉催熟；树苗可以长成树', '• 用剪刀剪羊毛，用小麦/种子/胡萝卜引诱并繁殖动物', '• 熔炉冶炼矿石与烹饪食物，获得经验', '• 昼夜循环、月相、星空、云层、雨雪天气；床可跳过夜晚', '• 多种生物群系：平原、森林、桦木林、针叶林、', '  雪原、沙漠、山地、海洋、河流、沙滩', '• 世界自动保存，可在主菜单管理多个存档'] },
-  { title: '命令 (按 T 或 /)', lines: ['/gamemode creative|survival|切换游戏模式', '/time set day|night|noon|<数值>|设置时间', '/weather clear|rain|设置天气', '/give <物品英文名> [数量]|给予物品，如 /give diamond 64', '/tp <x> <y> <z>|传送', '/summon <生物>|生成 pig cow sheep chicken zombie ...', '/kill|自杀', '/spawnpoint|设置重生点为当前位置', '/seed|显示世界种子', '/clear|清空物品栏', '/xp <数量>|获得经验'] },
+  { title: '玩法机制', lines: ['• 平滑光照与环境光遮蔽，火把/荧石/熔岩发光', '• 真实的水与熔岩流动，水遇熔岩生成黑曜石/圆石', '• 沙子与沙砾会受重力下落', '• TNT 与苦力怕爆炸可以破坏地形并连锁引爆', '• 用锄头耕地、种小麦，骨粉催熟；树苗可以长成树', '• 用剪刀剪羊毛，用小麦/种子/胡萝卜引诱并繁殖动物', '• 熔炉冶炼矿石与烹饪食物，获得经验', '• 昼夜循环、月相、星空、云层、雨雪天气；床可跳过夜晚', '• 多种生物群系：平原、森林、桦木林、针叶林、', '  雪原、沙漠、山地、海洋、河流、沙滩', '• 世界自动保存，可在主菜单管理多个存档', '• 三个维度：主世界、下界、末地（各自独立保存）', '• 使用原版音效（声音来自对应方向和距离）', '• 两个箱子并排放置会合成大型箱子（潜行放置则不合并）', '• 选项 → 光影：关 / 低 / 中 / 高 / 极限（实时阴影、水面反射等）'] },
+  { title: '通关路线', lines: ['1. 准备铁装备、弓箭、食物，挖到钻石做钻石镐', '2. 用钻石镐挖 10 块以上黑曜石（水浇在熔岩源上）', '3. 黑曜石搭 4x5 门框，打火石点燃 → 进入下界', '4. 在下界找到下界要塞（暗红色砖块的桥与走廊）', '5. 击杀烈焰人获得烈焰棒 → 合成烈焰粉', '6. 击杀末影人获得末影珍珠（别盯着它的眼睛看！）', '7. 末影珍珠 + 烈焰粉 = 末影之眼（准备 12 个以上）', '8. 回主世界向空中扔末影之眼，它会飞向要塞方向', '9. 在眼睛掉落处往下挖，找到要塞里的末地传送门', '10. 把末影之眼放进 12 个框架，跳进传送门', '11. 用弓箭射掉黑曜石柱顶的末地水晶（会治疗末影龙）', '12. 末影龙停在中央传送门上时攻击它的头部', '13. 击败末影龙后跳进返回传送门 → 终末之诗 → 通关！'] },
+  { title: '下界与末地', lines: ['• 下界：没有昼夜和水，水会蒸发，床会爆炸', '  坐标与主世界 1:8 对应，传送门会自动建造或连接', '• 恶魂：远程发射火球，用剑或拳头可以把火球打回去', '• 烈焰人：三连发小火球，会点燃你；要塞里有刷怪笼', '• 僵尸猪灵：中立，攻击一只会让附近的同伴一起围攻', '• 岩浆怪：会分裂；末影人：直视会激怒，遇水瞬移', '• 末影珍珠：右键投掷后传送到落点，受到 5 点伤害', '• 末地：床同样会爆炸；掉进虚空会死亡', '• 末影龙 200 生命值：盘旋、俯冲、喷射龙息火球，', '  停在传送门上时喷吐龙息（站在紫雾里会持续掉血）', '• 头部受到全额伤害，身体和翅膀只受到约 1/4 伤害', '• 末地水晶爆炸威力很大，不要近战打它！'] },
+  { title: '村庄与结构', lines: ['• 原版地形的世界会生成原版结构：五种风格的村庄、', '  掠夺者前哨站、古城、试炼密室、古迹废墟、沙漠神殿、', '  丛林神庙、沼泽小屋、雪屋、沉船、海底废墟、', '  废弃传送门、废弃矿井、埋藏的宝藏；下界有堡垒遗迹、', '  下界要塞与下界化石', '• 结构里的箱子按原版战利品表生成物品', '• 无业村民会认领附近的工作站（堆肥桶→农民、', '  讲台→图书管理员、高炉→盔甲匠…）', '• 右键有职业的村民打开交易界面：点左侧的交易，', '  材料会自动放好，取走右侧物品即完成交易', '• 交易让村民升级（新手→大师）并解锁新交易', '• 铁傀儡守护村庄，会攻击附近的敌对生物', '• /locate village 查找最近的村庄（或其他结构名）'] },
+  { title: '命令 (按 T 或 /)', lines: ['/gamemode creative|survival|切换游戏模式', '/time set day|night|noon|<数值>|设置时间', '/weather clear|rain|设置天气', '/give <物品英文名> [数量]|给予物品，如 /give ender_eye 12', '/tp <x> <y> <z>|传送', '/summon <生物>|生成生物，如 blaze ghast ender_dragon', '/kill|自杀', '/kill @e[type=<生物>]|清除指定实体，如 ender_dragon', '/locate <结构>|查找结构，如 village stronghold fortress', '/tpdim overworld|nether|end|直接前往某个维度', '/spawnpoint|设置重生点为当前位置', '/seed|显示世界种子', '/clear|清空物品栏', '/xp <数量>|获得经验'] },
 ];
 
 class ChatScreen extends MenuScreen {
-  constructor(game, prefill = '') { super(game, null); this.bgDim = 0; this.isChat = true; this.prefill = prefill; this.hist = game.chatHistory || (game.chatHistory = []); this.hi = this.hist.length; }
+  constructor(game, prefill = '') { super(game, null); this.blurBg = false; this.bgDim = 0; this.isChat = true; this.prefill = prefill; this.hist = game.chatHistory || (game.chatHistory = []); this.hi = this.hist.length; game.ui.chatOff = 0; }
+  // the wheel (or a finger dragged) goes back through the last 100 messages, 7 lines a notch, 1 with shift - like
+  // vanilla's ChatScreen.mouseScrolled; there was no scrolling at all (players' feedback 2026-10-31)
+  wheel(ui, dy) { ui.chatOff = clamp((ui.chatOff || 0) - Math.sign(dy) * (ui.wheelShift ? 1 : 7), 0, Math.max(0, ui.chat.length - 20)); ui.wheelShift = false; }
   layout() {
     const u = this.game.ui;
     u.showInput(2, u.h - 14, u.w - 4, 12, this.prefill, (v) => { u.close(); if (v.trim()) { this.hist.push(v); runCommand(this.game, v.trim()); } }, { onEsc: () => u.close(), max: 256 });
@@ -907,33 +612,41 @@ class ChatScreen extends MenuScreen {
     const v = el.value, parts = v.split(' ');
     if (parts[0] === '/give' && parts.length === 2) { const m = Object.keys(ITEM_KEY).filter(k => k.startsWith(parts[1])); if (m.length) el.value = '/give ' + m[0]; }
     else if (parts[0] === '/summon' && parts.length === 2) { const m = Object.keys(MOB_TYPES).filter(k => k.startsWith(parts[1])); if (m.length) el.value = '/summon ' + m[0]; }
-    else if (parts.length === 1) { const m = ['/gamemode', '/time', '/weather', '/give', '/tp', '/summon', '/kill', '/spawnpoint', '/seed', '/clear', '/xp', '/help'].filter(k => k.startsWith(v)); if (m.length) el.value = m[0] + ' '; }
+    else if (parts.length === 1) { const m = ['/gamemode', '/time', '/weather', '/give', '/tp', '/summon', '/kill', '/locate', '/tpdim', '/spawnpoint', '/seed', '/clear', '/xp', '/help'].filter(k => k.startsWith(v)); if (m.length) el.value = m[0] + ' '; }
   }
   draw(ui) { const c = ui.ctx; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4, 12); }
 }
 
+// a command as typed, made what a server accepts: runs of spaces outside quotes one space, none at the ends (a taken
+// suggestion leaves a space after it; the server's parser refuses "/gamemode creative " and double spaces - the
+// command just failed: players' feedback 2026-11-01). Chat stays as typed
+function cmdTidy(text) {
+  if (!text.startsWith('/')) return text;
+  let out = '', q = null;
+  for (const ch of text.trim()) {
+    if (q) { out += ch; if (ch === q) q = null; continue; }
+    if (ch === '"' || ch === "'") { q = ch; out += ch; continue; }
+    if (/\s/.test(ch)) { if (!out.endsWith(' ')) out += ' '; continue; }
+    out += ch;
+  }
+  return out.trim();
+}
 function runCommand(g, text) {
+  text = cmdTidy(text);
+  if (g.net) { g.net.chat(text); return; } // on a server: chat and commands are the server's
   const p = g.player, ui = g.ui;
-  if (text.startsWith('/') && g.net && g.net.active && g.net.role === 'guest') {
-    const c0 = text.slice(1).trim();
-    if (c0 !== 'help' && c0 !== 'seed') { ui.message('联机时不能使用命令（只有房主可以）', '#FF5555'); return; }
-  }
-  if (!text.startsWith('/')) {
-    if (g.net && g.net.active) {
-      const nm = g.net.name || '玩家';
-      ui.message('<' + nm + '> ' + text);
-      g.net.sendChat(text);
-    } else ui.message('<玩家> ' + text);
-    return;
-  }
+  if (!text.startsWith('/')) { ui.message('<玩家> ' + text); return; }
+  // (vanilla's syntax and most commands: cmdrun.js; /locate and /tpdim still here)
+  if (typeof cmdExec === 'function' && !/^\/(locate|tpdim|dimension)\b/.test(text)) { cmdExec(g, text); return; }
   const [cmd, ...a] = text.slice(1).split(/\s+/);
   const err = (m) => ui.message(m, '#FF5555');
+  if (!g.cheats && !['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger'].includes(cmd)) return err('未知或不完整的命令，错误见下\n…/' + cmd + '<--[此处]');
   try {
     switch (cmd) {
-      case 'help': ui.message('可用命令: /gamemode /time /weather /give /tp /summon /kill /spawnpoint /seed /clear /xp', '#FFFF55'); break;
+      case 'help': ui.message('可用命令: /gamemode /time /weather /give /tp /summon /kill [@e[type=…]] /locate /tpdim /spawnpoint /seed /clear /xp', '#FFFF55'); break;
       case 'gamemode': case 'gm': {
-        const m = { creative: 'creative', c: 'creative', 1: 'creative', survival: 'survival', s: 'survival', 0: 'survival' }[a[0]];
-        if (!m) return err('用法: /gamemode creative|survival');
+        const m = { creative: 'creative', c: 'creative', 1: 'creative', survival: 'survival', s: 'survival', 0: 'survival', spectator: 'spectator', sp: 'spectator', 3: 'spectator' }[a[0]];
+        if (!m) return err('用法: /gamemode creative|survival|spectator');
         g.setMode(m); break;
       }
       case 'time': {
@@ -962,24 +675,69 @@ function runCommand(g, text) {
         ui.message(`已将 ${n} 个 [${ITEMS[id].cn}] 给予玩家`, '#AAAAAA'); break;
       }
       case 'tp': {
-        const v = a.map((s, i) => s.startsWith('~') ? p.pos[i] + (parseFloat(s.slice(1)) || 0) : parseFloat(s));
+        const v = a.map((s, i) => s.startsWith('~') ? p.pos[i] + (parseFloat(s.slice(1)) || 0) : parseFloat(s) - (i === 1 ? (g.world.minY || 0) : 0));
         if (v.length < 3 || v.some(isNaN)) return err('用法: /tp <x> <y> <z>');
         p.pos = [v[0], v[1], v[2]]; p.prev = [...p.pos]; p.vel = [0, 0, 0]; p.fallDist = 0;
-        ui.message(`已传送至 ${v.map(x => x.toFixed(1)).join(', ')}`, '#AAAAAA'); break;
+        ui.message(`已传送至 ${v.map((x, i) => (x + (i === 1 ? (g.world.minY || 0) : 0)).toFixed(1)).join(', ')}`, '#AAAAAA'); break;
       }
       case 'summon': {
         const t = (a[0] || '').replace('minecraft:', '');
         if (t === 'tnt') { g.addEntity(new PrimedTNT(g, Math.floor(p.pos[0]), p.pos[1], Math.floor(p.pos[2]))); break; }
-        if (!MOB_TYPES[t]) return err('未知生物: ' + t + '（可用: ' + Object.keys(MOB_TYPES).join(' ') + '）');
+        if (!MOB_TYPES[t] && t !== 'ender_dragon') return err('未知生物: ' + t + '（可用: ' + Object.keys(MOB_TYPES).join(' ') + ' ender_dragon）');
         const d = g.lookDir();
-        const m = new Mob(g, t, p.pos[0] + d[0] * 3, p.pos[1] + 0.5, p.pos[2] + d[2] * 3);
+        if (t === 'ender_dragon') { g.addEntity(new EnderDragon(g, p.pos[0] + d[0] * 20, p.pos[1] + 15, p.pos[2] + d[2] * 20)); ui.message('已生成 末影龙', '#AAAAAA'); break; }
+        const m = createMob(g, t, p.pos[0] + d[0] * 3, p.pos[1] + 0.5, p.pos[2] + d[2] * 3);
         m.persistent = true;
         g.addEntity(m);
         ui.message('已生成 ' + MOB_TYPES[t].cn, '#AAAAAA'); break;
       }
-      case 'kill': if (g.mode === 'creative') { p.health = 0; p.die({ type: 'void' }); } else p.hurt(1000, { type: 'void' }); break;
-      case 'spawnpoint': p.spawn = [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])]; ui.message('已设置重生点', '#AAAAAA'); break;
-      case 'seed': ui.message('种子: [' + g.world.seed + ']', '#FFFFFF'); break;
+      case 'kill': {
+        const sel = a.join('').replace(/\s/g, '');
+        if (sel.startsWith('@e')) {
+          const m = sel.match(/type=(?:minecraft:)?([a-z_]+)/);
+          let n = 0;
+          for (const e of g.entities) {
+            if (e.dead || (m && e.type !== m[1])) continue;
+            if (!m && !(e instanceof Living) && !(e instanceof ItemEntity) && !e.hittable) continue;
+            if (e instanceof EnderDragon) { if (e.deathTime === 0) { e.health = 0; e.deathTime = 1; Sound.ev('entity.ender_dragon.death', e.pos, 10, 1); n++; } continue; }
+            if (e instanceof EndCrystal) { e.dead = true; n++; continue; }
+            if (e instanceof Living) { if (e.deathTime === 0) { e.health = 0; e.die({ type: 'void' }); n++; } }
+            else { e.dead = true; n++; }
+          }
+          ui.message(n ? `已清除 ${n} 个实体` : '没有找到匹配的实体', n ? '#AAAAAA' : '#FF5555');
+          break;
+        }
+        if (g.mode === 'creative') { p.health = 0; p.die({ type: 'void' }); } else p.hurt(1000, { type: 'void' });
+        break;
+      }
+      case 'locate': {
+        const what = (a[0] === 'structure' ? a[1] : a[0]) || '';
+        if (what.includes('stronghold')) { const s = g.nearestStronghold(); if (!s) return err('该维度没有要塞'); ui.message(`最近的要塞位于 [${s.x}, ~, ${s.z}]（距离 ${Math.round(Math.hypot(s.x - p.pos[0], s.z - p.pos[2]))} 格）`, '#55FF55'); }
+        else if (what.includes('fortress') && !g.world.gen2) { if (g.dim !== 'nether') return err('下界要塞只存在于下界'); const f = g.world.nearestFortress(p.pos[0], p.pos[2]); if (!f) return err('附近没有下界要塞'); ui.message(`最近的下界要塞位于 [${f.x}, ${f.y}, ${f.z}]（距离 ${Math.round(Math.hypot(f.x - p.pos[0], f.z - p.pos[2]))} 格）`, '#55FF55'); }
+        else if (what && g.world.gen2 && g.genPool) {
+          // vanilla structures (village, bastion_remnant, pillager_outpost, ancient_city, trail_ruins, trial_chambers, ...)
+          const name = what.replace('minecraft:', '');
+          ui.message('正在查找 ' + name + ' ...', '#AAAAAA');
+          g.genPool.request({ type: 'locate', name, cx: Math.floor(p.pos[0]) >> 4, cz: Math.floor(p.pos[2]) >> 4, dim: g.dim }, (m) => {
+            if (!m.r) { ui.message('附近找不到 ' + name, '#FF5555'); return; }
+            g.lastLocate = m.r;
+            ui.message(`最近的 ${m.r.name} 位于 [${m.r.x}, ~, ${m.r.z}]（距离 ${Math.round(m.r.d)} 格）`, '#55FF55');
+          });
+        }
+        else return err('用法: /locate stronghold|fortress|village|bastion_remnant|...');
+        break;
+      }
+      case 'tpdim': case 'dimension': {
+        const d = { overworld: 'overworld', nether: 'nether', the_nether: 'nether', end: 'end', the_end: 'end' }[(a[0] || '').replace('minecraft:', '')];
+        if (!d) return err('用法: /tpdim overworld|nether|end');
+        if (d === g.dim) return err('你已经在这个维度了');
+        if (d === 'end') { g.enterEndPortal(); break; }
+        if (d === 'nether' || g.dim === 'nether') { g.useNetherPortal(); break; }
+        g.leaveEnd();
+        break;
+      }
+      case 'spawnpoint': p.spawn = [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])]; p.bedSpawn = false; ui.message('已设置重生点', '#AAAAAA'); break;
+      case 'seed': ui.message('种子: [' + (g.worldMeta ? g.worldMeta.seed : g.world.seed) + ']', '#FFFFFF'); break;
       case 'clear': p.inv.slots.fill(null); ui.message('已清空物品栏', '#AAAAAA'); break;
       case 'xp': g.addXp(parseInt(a[0]) || 0); break;
       default: err('未知命令。输入 /help 查看帮助');
@@ -987,12 +745,32 @@ function runCommand(g, text) {
   } catch (e) { err('命令出错: ' + e.message); }
 }
 
-Game.prototype.setMode = function (m) {
+Game.prototype.setMode = function (m, quiet) {
+  const p = this.player, prev = this.mode;
+  if (m !== prev) this.prevMode = prev;
   this.mode = m;
-  const p = this.player;
-  if (m === 'survival') { p.flying = false; }
-  this.ui.message('游戏模式已更新为' + (m === 'creative' ? '创造模式' : '生存模式'), '#AAAAAA');
+  if (m === 'spectator') { p.flying = true; p.noClip = true; }
+  else {
+    p.noClip = false;
+    if (m === 'survival') p.flying = false;
+    if (prev === 'spectator' && m === 'creative') p.flying = true;
+  }
+  if (!quiet) this.ui.message('已将自己的游戏模式设置为' + { survival: '生存模式', creative: '创造模式', spectator: '旁观模式' }[m], '#AAAAAA');
 };
+
+// 「退出游戏」: most places do not let a page close itself (a tab the player opened, the Bilibili app, the Toy page's
+// frame) - window.close() did nothing there and the button seemed dead (Android feedback 2026-10-31). In Toy the
+// container closes it (toy.closeBrowser); elsewhere the page tries, and if it is still here a moment later, says how
+async function quitGame(g) {
+  const sc = g.ui.screen;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+  try {
+    if (typeof Toy !== 'undefined' && await Promise.race([Toy.inToy(), new Promise((r) => setTimeout(() => r(false), 1500))]))
+      await Promise.race([Toy.closeBrowser(), new Promise((r) => setTimeout(r, 1500))]);
+  } catch (e) { }
+  try { window.close(); } catch (e) { }
+  setTimeout(() => { if (!document.hidden && g.ui.screen === sc && sc) sc.quitTip = performance.now(); }, 600);
+}
 
 function toggleFullscreen() {
   if (!document.fullscreenElement) {

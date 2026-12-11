@@ -2,7 +2,14 @@
 // ---------------------------------------------------------------------------
 // Math, random and noise utilities
 // ---------------------------------------------------------------------------
-const CHUNK = 16, HEIGHT = 256, SECTIONS = HEIGHT / 16, SEA = 62;
+const CHUNK = 16, MAX_BLOCKS = 4096;
+// World format: gen 1 = the original 0..255 worlds; gen 2 = vanilla 1.18+ terrain, 384 blocks tall.
+// Internally y always starts at 0; MIN_Y is the vanilla y of internal 0 in the overworld.
+let HEIGHT = 256, SECTIONS = 16, SEA = 62, MIN_Y = 0, ALL_SECTIONS = 0xFFFF;
+function setWorldFormat(gen) {
+  if (gen >= 2) { HEIGHT = 384; SEA = 126; MIN_Y = -64; } else { HEIGHT = 256; SEA = 62; MIN_Y = 0; }
+  SECTIONS = HEIGHT / 16; ALL_SECTIONS = 2 ** SECTIONS - 1;
+}
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -195,7 +202,7 @@ function rleEncode(arr) {
   return out;
 }
 function rleDecode(rle, len) {
-  const arr = new Uint8Array(len);
+  const arr = new Uint16Array(len);
   let p = 0;
   for (let i = 0; i < rle.length; i += 2) { arr.fill(rle[i], p, p + rle[i + 1]); p += rle[i + 1]; }
   return arr;

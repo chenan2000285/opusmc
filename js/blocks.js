@@ -8,13 +8,13 @@ function T(name) {
   return l;
 }
 
-const BLOCKS = new Array(256).fill(null);
+const BLOCKS = new Array(MAX_BLOCKS).fill(null);
 const ITEMS = [];          // id -> item def (blocks + items)
 const ITEM_KEY = {};       // key -> id
 const BID = {};            // block key -> id
 
 // Shape constants
-const SH_CUBE = 0, SH_CROSS = 1, SH_LIQUID = 2, SH_BOXES = 3, SH_TORCH = 4, SH_NONE = 5, SH_CROP = 6, SH_CACTUS = 7, SH_MODEL = 8;
+const SH_CUBE = 0, SH_CROSS = 1, SH_LIQUID = 2, SH_BOXES = 3, SH_TORCH = 4, SH_NONE = 5, SH_CROP = 6, SH_CACTUS = 7, SH_MODEL = 8, SH_FIRE = 9;
 
 function defBlock(id, key, cn, o = {}) {
   const shape = o.shape ?? SH_CUBE;
@@ -35,7 +35,7 @@ function defBlock(id, key, cn, o = {}) {
     drops: o.drops,
     boxes: o.boxes || null,
     climbable: !!o.climbable,
-    facing: !!o.facing, axis: !!o.axis,
+    facing: !!o.facing, axis: !!o.axis, beRender: !!o.beRender, chestLike: !!o.chestLike, be: o.be || null,
     needsSupport: !!o.needsSupport,
     onUse: o.onUse || null,
     flammable: !!o.flammable,
@@ -47,12 +47,14 @@ function defBlock(id, key, cn, o = {}) {
     slip: o.slip || 0.6,
     tex: [0, 0, 0, 0, 0, 0], overlay: [0, 0, 0, 0, 0, 0],
     particle: 0,
-    slab: !!o.slab, stairs: !!o.stairs, door: !!o.door, trapdoor: !!o.trapdoor, ladder: !!o.ladder,
+    slab: !!o.slab, stairs: !!o.stairs, door: !!o.door, trapdoor: !!o.trapdoor, ladder: !!o.ladder, gate: !!o.gate,
+    collide: o.collide || null, slow: o.slow || 0, fence: o.fence || null, xp: o.xp || null, portal: !!o.portal,
   };
   b.opaque = o.opaque ?? (shape === SH_CUBE && b.render === 'opaque');
   b.opacity = o.opacity ?? (b.opaque ? 15 : 0);
   const t = o.tex;
-  if (typeof t === 'string') b.tex.fill(T(t));
+  if (o.texFaces) b.tex = o.texFaces.map(T);
+  else if (typeof t === 'string') b.tex.fill(T(t));
   else if (t) {
     const side = t.side ? T(t.side) : 0;
     b.tex = [side, side, T(t.bottom || t.top || t.side), T(t.top || t.side), side, side];
@@ -95,7 +97,23 @@ function stairBoxes(meta) {
   const step = [[8, y0, 0, 16, y1, 16], [0, y0, 0, 8, y1, 16], [0, y0, 8, 16, y1, 16], [0, y0, 0, 16, y1, 8]][f];
   return [base, step];
 }
+// collision / selection box = bounds of the vanilla model for this state (doors, trapdoors)
+const _modelBoxCache = new Map();
+function modelBoxes(b, meta) {
+  const k = b.id * 256 + meta;
+  let r = _modelBoxCache.get(k);
+  if (r) return r;
+  if (typeof VM === 'undefined' || !VM.ready) return null;
+  const st = vanillaState(b, meta, null);
+  const lo = [1, 1, 1], hi = [0, 0, 0];
+  for (const qs of VM.select(st.key, st.p, 0)) for (const q of qs) for (const p of q.p) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i]); hi[i] = Math.max(hi[i], p[i]); }
+  r = hi[0] > lo[0] ? [[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]].map(v => Math.round(v * 16))] : [[0, 0, 0, 16, 16, 16]];
+  _modelBoxCache.set(k, r);
+  return r;
+}
 function doorBoxes(meta) {
+  const mb = modelBoxes(BLOCKS[69], meta & ~8);
+  if (mb) return mb;
   // meta: bits0-1 facing (0 E,1 W,2 S,3 N) bit2 open, bit3 upper
   let f = meta & 3;
   if (meta & 4) f = [2, 3, 1, 0][f];
@@ -126,7 +144,7 @@ defBlock(12, 'iron_ore', '铁矿石', { tex: 'iron_ore', hardness: 3, tool: 'pic
 defBlock(13, 'coal_ore', '煤矿石', { tex: 'coal_ore', hardness: 3, tool: 'pickaxe', needsTool: true, drops: drop('coal'), xp: 1 });
 defBlock(14, 'oak_log', '橡木原木', { tex: { top: 'oak_log_top', side: 'oak_log' }, hardness: 2, tool: 'axe', sound: 'wood', axis: true, texFn: logTex, fuel: 300, flammable: true });
 defBlock(15, 'oak_leaves', '橡树树叶', { tex: 'oak_leaves', render: 'cutout', opaque: false, opacity: 1, hardness: 0.2, tool: 'hoe', sound: 'grass', tint: 'foliage',
-  drops: (m, r) => { const d = []; if (r() < 0.06) d.push(['oak_sapling', 1]); if (r() < 0.03) d.push(['stick', 1 + (r() * 2 | 0)]); if (r() < 0.03) d.push(['apple', 1]); return d; } });
+  drops: (m, r) => { const d = []; if (r() < 0.05) d.push(['oak_sapling', 1]); if (r() < 0.02) d.push(['stick', 1 + (r() * 2 | 0)]); if (r() < 0.02) d.push(['apple', 1]); return d; } });
 defBlock(16, 'glass', '玻璃', { tex: 'glass', render: 'cutout', opaque: false, hardness: 0.3, sound: 'glass', drops: nothing, cullSame: true });
 defBlock(17, 'sandstone', '砂岩', { tex: { top: 'sandstone_top', bottom: 'sandstone_bottom', side: 'sandstone' }, hardness: 0.8, tool: 'pickaxe', needsTool: true });
 defBlock(18, 'diamond_ore', '钻石矿石', { tex: 'diamond_ore', hardness: 3, tool: 'pickaxe', level: 2, needsTool: true, drops: drop('diamond') });
@@ -138,18 +156,20 @@ defBlock(23, 'stone_bricks', '石砖', { tex: 'stone_bricks', hardness: 1.5, too
 defBlock(24, 'mossy_cobblestone', '苔石', { tex: 'mossy_cobblestone', hardness: 2, tool: 'pickaxe', needsTool: true });
 defBlock(25, 'bookshelf', '书架', { tex: { top: 'oak_planks', side: 'bookshelf' }, hardness: 1.5, tool: 'axe', sound: 'wood', drops: drop('book', 3), fuel: 300 });
 defBlock(26, 'tnt', 'TNT', { tex: { top: 'tnt_top', bottom: 'tnt_bottom', side: 'tnt_side' }, hardness: 0, sound: 'grass' });
-defBlock(27, 'glowstone', '荧石', { tex: 'glowstone', light: 15, hardness: 0.3, sound: 'glass' });
+defBlock(27, 'glowstone', '荧石', { tex: 'glowstone', light: 15, hardness: 0.3, sound: 'glass', drops: (m, r) => [['glowstone_dust', 2 + (r() * 3 | 0)]] });
 defBlock(28, 'obsidian', '黑曜石', { tex: 'obsidian', hardness: 50, tool: 'pickaxe', level: 3, needsTool: true });
 defBlock(29, 'iron_block', '铁块', { tex: 'iron_block', hardness: 5, tool: 'pickaxe', level: 1, needsTool: true, sound: 'metal' });
 defBlock(30, 'gold_block', '金块', { tex: 'gold_block', hardness: 3, tool: 'pickaxe', level: 2, needsTool: true, sound: 'metal' });
 defBlock(31, 'diamond_block', '钻石块', { tex: 'diamond_block', hardness: 5, tool: 'pickaxe', level: 2, needsTool: true, sound: 'metal' });
 defBlock(32, 'coal_block', '煤炭块', { tex: 'coal_block', hardness: 5, tool: 'pickaxe', needsTool: true, fuel: 16000 });
 defBlock(33, 'snow_block', '雪块', { tex: 'snow', hardness: 0.2, tool: 'shovel', needsTool: true, sound: 'snow', drops: drop('snowball', 4) });
-defBlock(34, 'snow', '雪', { shape: SH_BOXES, boxes: () => [[0, 0, 0, 16, 2, 16]], tex: 'snow', render: 'opaque', solid: false, hardness: 0.1, tool: 'shovel', needsTool: true, sound: 'snow', replaceable: true, needsSupport: true, drops: drop('snowball') });
+// (meta & 7: layers - 1, like vanilla's 1-8; snow on snow adds one - game.js useItem. Before it was always one layer and
+// would not stack, players' feedback 2026-10-31)
+defBlock(34, 'snow', '雪', { shape: SH_BOXES, boxes: (m) => [[0, 0, 0, 16, 2 * ((m & 7) + 1), 16]], tex: 'snow', render: 'opaque', solid: false, hardness: 0.1, tool: 'shovel', needsTool: true, sound: 'snow', replaceable: true, needsSupport: true, drops: (m) => [['snowball', (m & 7) + 1]] });
 defBlock(35, 'ice', '冰', { tex: 'ice', render: 'translucent', opaque: false, opacity: 2, hardness: 0.5, tool: 'pickaxe', sound: 'glass', drops: nothing, cullSame: true, slip: 0.98 });
 defBlock(36, 'clay', '黏土块', { tex: 'clay', hardness: 0.6, tool: 'shovel', sound: 'gravel', drops: drop('clay_ball', 4) });
 defBlock(37, 'cactus', '仙人掌', { shape: SH_CACTUS, tex: { top: 'cactus_top', bottom: 'cactus_bottom', side: 'cactus_side' }, render: 'cutout', hardness: 0.4, sound: 'wool', needsSupport: true, damage: 1 });
-defBlock(38, 'sugar_cane', '甘蔗', { shape: SH_CROSS, tex: 'sugar_cane', solid: false, hardness: 0, sound: 'grass', needsSupport: true, drops: drop('sugar_cane'), noItem: true });
+defBlock(38, 'sugar_cane', '甘蔗', { shape: SH_CROSS, tex: 'sugar_cane', tint: 'grass', solid: false, hardness: 0, sound: 'grass', needsSupport: true, drops: drop('sugar_cane'), noItem: true });
 defBlock(39, 'short_grass', '草', { shape: SH_CROSS, tex: 'short_grass', solid: false, hardness: 0, sound: 'grass', tint: 'grass', replaceable: true, needsSupport: true, drops: (m, r) => r() < 0.125 ? [['wheat_seeds', 1]] : [], flatIcon: 'short_grass' });
 defBlock(40, 'fern', '蕨', { shape: SH_CROSS, tex: 'fern', solid: false, hardness: 0, sound: 'grass', tint: 'grass', replaceable: true, needsSupport: true, drops: (m, r) => r() < 0.125 ? [['wheat_seeds', 1]] : [], flatIcon: 'fern' });
 const FLOWERS = [['dandelion', '蒲公英'], ['poppy', '虞美人'], ['cornflower', '矢车菊'], ['oxeye_daisy', '滨菊'], ['azure_bluet', '蓝花美耳草'], ['allium', '绒球葱'], ['blue_orchid', '兰花'], ['red_tulip', '红色郁金香'], ['lily_of_the_valley', '铃兰']];
@@ -158,13 +178,25 @@ FLOWERS.forEach(([k, cn], i) => defBlock(FLOWER_IDS[i], k, cn, { shape: SH_CROSS
 defBlock(45, 'dead_bush', '枯死的灌木', { shape: SH_CROSS, tex: 'dead_bush', solid: false, hardness: 0, sound: 'grass', replaceable: true, needsSupport: true, drops: (m, r) => [['stick', r() * 3 | 0]], flatIcon: 'dead_bush' });
 defBlock(46, 'birch_log', '白桦原木', { tex: { top: 'birch_log_top', side: 'birch_log' }, hardness: 2, tool: 'axe', sound: 'wood', axis: true, texFn: logTex, fuel: 300 });
 defBlock(47, 'birch_leaves', '白桦树叶', { tex: 'birch_leaves', render: 'cutout', opaque: false, opacity: 1, hardness: 0.2, tool: 'hoe', sound: 'grass', tint: 'birch',
-  drops: (m, r) => { const d = []; if (r() < 0.06) d.push(['birch_sapling', 1]); if (r() < 0.03) d.push(['stick', 1]); if (r() < 0.02) d.push(['apple', 1]); return d; } });
+  drops: (m, r) => { const d = []; if (r() < 0.05) d.push(['birch_sapling', 1]); if (r() < 0.02) d.push(['stick', 1]); return d; } });
 defBlock(48, 'birch_planks', '白桦木板', { tex: 'birch_planks', hardness: 2, tool: 'axe', sound: 'wood', fuel: 300 });
 defBlock(49, 'spruce_log', '云杉原木', { tex: { top: 'spruce_log_top', side: 'spruce_log' }, hardness: 2, tool: 'axe', sound: 'wood', axis: true, texFn: logTex, fuel: 300 });
 defBlock(50, 'spruce_leaves', '云杉树叶', { tex: 'spruce_leaves', render: 'cutout', opaque: false, opacity: 1, hardness: 0.2, tool: 'hoe', sound: 'grass', tint: 'spruce',
-  drops: (m, r) => { const d = []; if (r() < 0.06) d.push(['spruce_sapling', 1]); if (r() < 0.03) d.push(['stick', 1]); if (r() < 0.02) d.push(['apple', 1]); return d; } });
+  drops: (m, r) => { const d = []; if (r() < 0.05) d.push(['spruce_sapling', 1]); if (r() < 0.02) d.push(['stick', 1]); return d; } });
 defBlock(51, 'spruce_planks', '云杉木板', { tex: 'spruce_planks', hardness: 2, tool: 'axe', sound: 'wood', fuel: 300 });
-defBlock(52, 'chest', '箱子', { shape: SH_BOXES, boxes: () => [[1, 0, 1, 15, 14, 15]], tex: { top: 'chest_top', side: 'chest_side', front: 'chest_front' }, render: 'opaque', facing: true, hardness: 2.5, tool: 'axe', sound: 'wood', onUse: 'chest', fuel: 300 });
+// chest meta: bits0-2 facing (face index of the front), bit3 unopened loot, bit4 left half, bit5 right half
+function chestType(m) { return m & 16 ? 1 : m & 32 ? 2 : 0; }
+function chestSeam(m) { // [dx, dz] towards the other half of a double chest
+  const t = chestType(m); if (!t) return null;
+  const L = { 5: [-1, 0], 4: [1, 0], 1: [0, 1], 0: [0, -1] }[m & 7] || [-1, 0];
+  return t === 1 ? L : [-L[0], -L[1]];
+}
+function chestBoxes(m) {
+  const b = [1, 0, 1, 15, 14, 15], s = chestSeam(m);
+  if (s) { if (s[0] < 0) b[0] = 0; if (s[0] > 0) b[3] = 16; if (s[1] < 0) b[2] = 0; if (s[1] > 0) b[5] = 16; }
+  return [b];
+}
+defBlock(52, 'chest', '箱子', { shape: SH_BOXES, boxes: chestBoxes, beRender: true, chestLike: true, tex: { top: 'chest_top', side: 'chest_side', front: 'chest_front' }, render: 'opaque', facing: true, hardness: 2.5, tool: 'axe', sound: 'wood', onUse: 'chest', fuel: 300 });
 defBlock(53, 'pumpkin', '南瓜', { tex: { top: 'pumpkin_top', side: 'pumpkin_side' }, hardness: 1, tool: 'axe', sound: 'wood' });
 defBlock(54, 'jack_o_lantern', '南瓜灯', { tex: { top: 'pumpkin_top', side: 'pumpkin_side', front: 'jack_o_lantern' }, facing: true, light: 15, hardness: 1, tool: 'axe', sound: 'wood' });
 defBlock(55, 'melon', '西瓜', { tex: { top: 'melon_top', side: 'melon_side' }, hardness: 1, tool: 'axe', sound: 'wood', drops: (m, r) => [['melon_slice', 3 + (r() * 5 | 0)]] });
@@ -225,7 +257,7 @@ defBlock(108, 'lapis_block', '青金石块', { tex: 'lapis_block', hardness: 3, 
 defBlock(109, 'emerald_block', '绿宝石块', { tex: 'emerald_block', hardness: 5, tool: 'pickaxe', level: 2, needsTool: true, sound: 'metal' });
 defBlock(110, 'redstone_block', '红石块', { tex: 'redstone_block', hardness: 5, tool: 'pickaxe', needsTool: true, sound: 'metal' });
 defBlock(111, 'note_block', '音符盒', { tex: 'note_block', hardness: 0.8, tool: 'axe', sound: 'wood', onUse: 'note', fuel: 300 });
-defBlock(112, 'oak_trapdoor', '橡木活板门', { shape: SH_BOXES, boxes: (m) => (m & 4) ? [[0, 0, 13, 16, 16, 16]] : (m & 8 ? [[0, 13, 0, 16, 16, 16]] : [[0, 0, 0, 16, 3, 16]]), tex: 'oak_trapdoor', render: 'cutout', hardness: 3, tool: 'axe', sound: 'wood', trapdoor: true, fuel: 300 });
+defBlock(112, 'oak_trapdoor', '橡木活板门', { shape: SH_BOXES, boxes: (m) => modelBoxes(BLOCKS[112], m) || ((m & 4) ? [[0, 0, 13, 16, 16, 16]] : (m & 8 ? [[0, 13, 0, 16, 16, 16]] : [[0, 0, 0, 16, 3, 16]])), tex: 'oak_trapdoor', render: 'cutout', hardness: 3, tool: 'axe', sound: 'wood', trapdoor: true, fuel: 300 });
 defBlock(113, 'stone_brick_slab', '石砖台阶', { shape: SH_BOXES, boxes: (m) => SLAB_BOXES[m & 3], tex: 'stone_bricks', render: 'opaque', hardness: 1.5, tool: 'pickaxe', needsTool: true, slab: true, drops: slabDrop('stone_brick_slab') });
 defBlock(114, 'brick_stairs', '砖楼梯', { shape: SH_BOXES, boxes: stairBoxes, tex: 'bricks', render: 'opaque', hardness: 2, tool: 'pickaxe', needsTool: true, stairs: true });
 defBlock(115, 'spruce_stairs', '云杉木楼梯', { shape: SH_BOXES, boxes: stairBoxes, tex: 'spruce_planks', render: 'opaque', hardness: 2, tool: 'axe', sound: 'wood', stairs: true, fuel: 300 });
@@ -245,6 +277,48 @@ for (const els of [BED_HEAD, BED_FOOT]) for (const e of els) for (const f in e.f
 // meta: bits0-1 rotation (0 head north, 1 east, 2 south, 3 west), bit2 = head half
 defBlock(118, 'red_bed', '红色的床', { shape: SH_MODEL, model: (m) => ({ els: (m & 4) ? BED_HEAD : BED_FOOT, rot: m & 3 }), boxes: () => [[0, 0, 0, 16, 9, 16]],
   tex: 'red_bed_foot_up', render: 'opaque', hardness: 0.2, sound: 'wool', bed: true, stack: 1, particle: 'red_bed_head_up', drops: (m) => (m & 4) ? [] : [['red_bed', 1]] });
+// ---- Nether / End / structure blocks -----------------------------------------
+function fenceBoxes(m) {
+  const b = [[6, 0, 6, 10, 16, 10]];
+  if (m & 1) b.push([0, 6, 7, 6, 9, 9], [0, 12, 7, 6, 15, 9]);
+  if (m & 2) b.push([10, 6, 7, 16, 9, 9], [10, 12, 7, 16, 15, 9]);
+  if (m & 4) b.push([7, 6, 0, 9, 9, 6], [7, 12, 0, 9, 15, 6]);
+  if (m & 8) b.push([7, 6, 10, 9, 9, 16], [7, 12, 10, 9, 15, 16]);
+  return b;
+}
+function fenceCollide(m) {
+  const b = [[6, 0, 6, 10, 24, 10]];
+  if (m & 1) b.push([0, 0, 6, 6, 24, 10]);
+  if (m & 2) b.push([10, 0, 6, 16, 24, 10]);
+  if (m & 4) b.push([6, 0, 0, 10, 24, 6]);
+  if (m & 8) b.push([6, 0, 10, 10, 24, 16]);
+  return b;
+}
+defBlock(119, 'netherrack', '下界岩', { tex: 'netherrack', hardness: 0.4, tool: 'pickaxe', needsTool: true, sound: 'netherrack' });
+defBlock(120, 'soul_sand', '灵魂沙', { shape: SH_BOXES, boxes: () => [[0, 0, 0, 16, 16, 16]], collide: () => [[0, 0, 0, 16, 14, 16]], tex: 'soul_sand', render: 'opaque', opaque: true, hardness: 0.5, tool: 'shovel', sound: 'soul_sand', slow: 0.4 });
+defBlock(121, 'nether_quartz_ore', '下界石英矿石', { tex: 'nether_quartz_ore', hardness: 3, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: drop('quartz'), xp: [2, 5] });
+defBlock(122, 'nether_gold_ore', '下界金矿石', { tex: 'nether_gold_ore', hardness: 3, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: (m, r) => [['gold_nugget', 2 + (r() * 5 | 0)]], xp: [0, 1] });
+defBlock(123, 'nether_bricks', '下界砖块', { tex: 'nether_bricks', hardness: 2, tool: 'pickaxe', needsTool: true, sound: 'nether_bricks' });
+defBlock(124, 'nether_brick_fence', '下界砖栅栏', { shape: SH_BOXES, boxes: fenceBoxes, collide: fenceCollide, tex: 'nether_bricks', render: 'opaque', hardness: 2, tool: 'pickaxe', needsTool: true, sound: 'nether_bricks', fence: 'nether' });
+defBlock(125, 'nether_brick_stairs', '下界砖楼梯', { shape: SH_BOXES, boxes: stairBoxes, tex: 'nether_bricks', render: 'opaque', hardness: 2, tool: 'pickaxe', needsTool: true, sound: 'nether_bricks', stairs: true });
+defBlock(126, 'nether_wart', '下界疣', { shape: SH_CROP, tex: 'nether_wart_stage0', solid: false, hardness: 0, sound: 'grass', needsSupport: true, noItem: true,
+  texFn(face, meta) { return T(['nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage1', 'nether_wart_stage2'][meta & 3]); },
+  drops: (m, r) => [['nether_wart', (m & 3) >= 3 ? 2 + (r() * 3 | 0) : 1]] });
+defBlock(127, 'spawner', '刷怪笼', { tex: 'spawner', render: 'cutout', opaque: false, hardness: 5, tool: 'pickaxe', needsTool: true, sound: 'metal', drops: nothing, xp: [15, 43], noItem: true });
+defBlock(170, 'nether_portal', '下界传送门', { shape: SH_BOXES, boxes: (m) => (m & 1) ? [[6, 0, 0, 10, 16, 16]] : [[0, 0, 6, 16, 16, 10]], tex: 'nether_portal', render: 'translucent', solid: false, light: 11, hardness: -1, cullSame: true, noItem: true, drops: nothing, sound: 'glass', portal: true });
+defBlock(171, 'fire', '火', { shape: SH_FIRE, tex: 'fire_0', solid: false, light: 15, hardness: 0, replaceable: true, noItem: true, drops: nothing, sound: 'wool' });
+defBlock(172, 'end_stone', '末地石', { tex: 'end_stone', hardness: 3, tool: 'pickaxe', needsTool: true });
+defBlock(173, 'end_stone_bricks', '末地石砖', { tex: 'end_stone_bricks', hardness: 3, tool: 'pickaxe', needsTool: true });
+defBlock(174, 'end_portal_frame', '末地传送门框架', { shape: SH_BOXES, boxes: (m) => (m & 4) ? [[0, 0, 0, 16, 13, 16], [4, 13, 4, 12, 16, 12, T('end_portal_frame_eye')]] : [[0, 0, 0, 16, 13, 16]],
+  tex: { top: 'end_portal_frame_top', bottom: 'end_stone', side: 'end_portal_frame_side' }, render: 'opaque', hardness: -1, light: 1, sound: 'glass', drops: nothing });
+defBlock(175, 'end_portal', '末地传送门', { shape: SH_BOXES, boxes: () => [[0, 0, 0, 16, 12, 16]], tex: 'end_portal_marker', render: 'opaque', solid: false, light: 15, hardness: -1, noItem: true, drops: nothing });
+defBlock(176, 'dragon_egg', '龙蛋', { shape: SH_BOXES, boxes: () => [[6, 15, 6, 10, 16, 10], [5, 14, 5, 11, 15, 11], [4, 13, 4, 12, 14, 12], [3, 11, 3, 13, 13, 13], [2, 8, 2, 14, 11, 14], [1, 3, 1, 15, 8, 15], [2, 1, 2, 14, 3, 14], [3, 0, 3, 13, 1, 13]],
+  tex: 'dragon_egg', render: 'opaque', hardness: 3, light: 1, gravity: true, sound: 'stone', stack: 64 });
+defBlock(177, 'cobweb', '蜘蛛网', { shape: SH_CROSS, tex: 'cobweb', solid: false, hardness: 4, tool: 'sword', sound: 'wool', slow: 0.25, flatIcon: 'cobweb', drops: () => [['string', 1]] });
+defBlock(178, 'oak_fence', '橡木栅栏', { shape: SH_BOXES, boxes: fenceBoxes, collide: fenceCollide, tex: 'oak_planks', render: 'opaque', hardness: 2, tool: 'axe', sound: 'wood', fence: 'wood', fuel: 300 });
+defBlock(179, 'nether_brick_slab', '下界砖台阶', { shape: SH_BOXES, boxes: (m) => SLAB_BOXES[m & 3], tex: 'nether_bricks', render: 'opaque', hardness: 2, tool: 'pickaxe', needsTool: true, sound: 'nether_bricks', slab: true, drops: slabDrop('nether_brick_slab') });
+defBlock(180, 'crying_obsidian', '哭泣的黑曜石', { tex: 'crying_obsidian', light: 10, hardness: 50, tool: 'pickaxe', level: 3, needsTool: true });
+
 defBlock(116, 'birch_slab', '白桦木台阶', { shape: SH_BOXES, boxes: (m) => SLAB_BOXES[m & 3], tex: 'birch_planks', render: 'opaque', hardness: 2, tool: 'axe', sound: 'wood', slab: true, fuel: 150, drops: slabDrop('birch_slab') });
 
 const WOOLS = [['white', '白色'], ['orange', '橙色'], ['magenta', '品红色'], ['light_blue', '淡蓝色'], ['yellow', '黄色'], ['lime', '黄绿色'], ['pink', '粉红色'], ['gray', '灰色'], ['light_gray', '淡灰色'], ['cyan', '青色'], ['purple', '紫色'], ['blue', '蓝色'], ['brown', '棕色'], ['green', '绿色'], ['red', '红色'], ['black', '黑色']];
@@ -255,43 +329,156 @@ const CONCRETE = [['white', '白色'], ['orange', '橙色'], ['yellow', '黄色'
 CONCRETE.forEach(([c, cn], i) => defBlock(160 + i, c + '_concrete', cn + '混凝土', { tex: c + '_concrete', hardness: 1.8, tool: 'pickaxe', needsTool: true }));
 
 // ---------------------------------------------------------------------------
-// Nether & End blocks
+// Data-driven blocks (tools/build_blocks.py -> blockdata.js): terrain & vegetation of the
+// vanilla 1.18+ generator. Plain cubes use the fast cube path; everything else is drawn from its
+// baked vanilla model, with meta = index into the block's list of blockstate property sets.
 // ---------------------------------------------------------------------------
-// 下界
-defBlock(176, 'netherrack', '下界岩', { tex: 'netherrack', hardness: 0.4, tool: 'pickaxe', needsTool: true });
-defBlock(177, 'soul_sand', '灵魂沙', { tex: 'soul_sand', hardness: 0.5, tool: 'shovel', slip: 0.4, sound: 'sand' });
-defBlock(178, 'soul_soil', '灵魂土', { tex: 'soul_soil', hardness: 0.5, tool: 'shovel', sound: 'sand' });
-defBlock(179, 'nether_bricks', '下界砖块', { tex: 'nether_bricks', hardness: 2, tool: 'pickaxe', needsTool: true });
-defBlock(180, 'nether_quartz_ore', '下界石英矿石', { tex: 'nether_quartz_ore', hardness: 3, tool: 'pickaxe', needsTool: true, drops: drop('quartz'), xp: 2 });
-defBlock(181, 'blackstone', '黑石', { tex: { top: 'blackstone_top', bottom: 'blackstone_top', side: 'blackstone' }, hardness: 1.5, tool: 'pickaxe', needsTool: true });
-defBlock(182, 'basalt', '玄武岩', { tex: { top: 'basalt_top', side: 'basalt_side' }, hardness: 1.25, tool: 'pickaxe', needsTool: true, axis: true, texFn: logTex });
-defBlock(183, 'crying_obsidian', '哭泣的黑曜石', { tex: 'crying_obsidian', hardness: 50, tool: 'pickaxe', level: 3, needsTool: true, light: 10 });
-defBlock(184, 'nether_wart_block', '下界疣块', { tex: 'nether_wart_block', hardness: 1, tool: 'hoe', sound: 'grass' });
-defBlock(185, 'shroomlight', '菌光体', { tex: 'shroomlight', light: 15, hardness: 0.3, sound: 'grass' });
-// 下界绯红/诡异森林的地表（原版 vanilla 生成器的 palette 会用到）
-defBlock(198, 'crimson_nylium', '绯红菌岩', { tex: { top: 'crimson_nylium', bottom: 'netherrack', side: 'crimson_nylium_side' }, hardness: 0.4, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: drop('netherrack') });
-defBlock(199, 'warped_nylium', '诡异菌岩', { tex: { top: 'warped_nylium', bottom: 'netherrack', side: 'warped_nylium_side' }, hardness: 0.4, tool: 'pickaxe', needsTool: true, sound: 'netherrack', drops: drop('netherrack') });
-defBlock(200, 'warped_wart_block', '诡异疣块', { tex: 'warped_wart_block', hardness: 1, tool: 'hoe', sound: 'grass' });
-defBlock(186, 'nether_portal', '下界传送门', { tex: 'nether_portal', render: 'translucent', opaque: false, solid: false, light: 11, hardness: -1, noItem: true, portal: true });
-defBlock(187, 'nether_brick_fence', '下界砖栅栏', { shape: SH_BOXES, boxes: () => [[6, 0, 6, 10, 16, 10]], tex: 'nether_bricks', render: 'cutout', hardness: 2, tool: 'pickaxe', needsTool: true, opaque: false, opacity: 0 });
-defBlock(188, 'gilded_blackstone', '镶金黑石', { tex: { top: 'blackstone_top', bottom: 'blackstone_top', side: 'blackstone' }, hardness: 1.5, tool: 'pickaxe', needsTool: true });
-// 末地
-defBlock(190, 'end_stone', '末地石', { tex: 'end_stone', hardness: 3, tool: 'pickaxe', needsTool: true });
-defBlock(191, 'end_stone_bricks', '末地石砖', { tex: 'end_stone_bricks', hardness: 3, tool: 'pickaxe', needsTool: true });
-defBlock(192, 'purpur_block', '紫珀块', { tex: 'purpur_block', hardness: 1.5, tool: 'pickaxe', needsTool: true });
-defBlock(193, 'purpur_pillar', '紫珀柱', { tex: { top: 'purpur_pillar_top', side: 'purpur_pillar_side' }, hardness: 1.5, tool: 'pickaxe', needsTool: true, axis: true, texFn: logTex });
-defBlock(194, 'end_rod', '末地烛', { shape: SH_BOXES, boxes: () => [[6, 0, 6, 10, 16, 10]], tex: 'end_rod', render: 'cutout', light: 14, hardness: 0, sound: 'wood', opaque: false, opacity: 0 });
-defBlock(195, 'dragon_egg', '龙蛋', { shape: SH_BOXES, boxes: () => [[2, 0, 2, 14, 14, 14]], tex: 'dragon_egg', render: 'cutout', hardness: 3, light: 1, opaque: false, opacity: 0 });
-defBlock(196, 'end_portal_frame', '末地传送门框', { tex: { top: 'end_portal_frame_top', bottom: 'end_stone_bricks', side: 'end_portal_frame_side' }, hardness: -1, light: 1, facing: true });
-defBlock(197, 'end_portal', '末地传送门', { tex: 'end_portal_marker', render: 'translucent', opaque: false, solid: false, light: 15, hardness: -1, noItem: true, portal: true });
+const SOUND_GROUP = { basalt: 'basalt', wood: 'wood', cherry_wood: 'wood', mangrove_roots: 'wood', beehive: 'wood', bamboo: 'wood', creaking_heart: 'wood',
+  gravel: 'gravel', mud: 'gravel', rooted_dirt: 'gravel', muddy_mangrove_roots: 'gravel', powder_snow: 'snow', glass: 'glass', sand: 'sand' };
+const GRASSY = /grass|moss|leaves|sapling|vine|lichen|berry|dripleaf|roots|azalea|blossom|petals|litter|flower|lily_pad|crop|slime/;
+// the newer half-transparent blocks that hide faces shared with their own kind (vanilla HalfTransparentBlock /
+// PowderSnowBlock skipRendering)
+const CULL_SAME_GEN = new Set(['powder_snow', 'tinted_glass', 'slime_block', 'honey_block']);
+// the vanilla leaves loot tables without shears or silk touch: the sapling 1/20 (jungle 1/40, mangroves have none),
+// sticks 1/50 (1-2), apples 1/200 from oak and dark oak. Without these the newer leaves dropped themselves - every
+// decayed leaf an item of leaves
+const LEAF_SAPLING = { jungle_leaves: 'jungle_sapling', acacia_leaves: 'acacia_sapling', dark_oak_leaves: 'dark_oak_sapling', cherry_leaves: 'cherry_sapling',
+  azalea_leaves: 'azalea', flowering_azalea_leaves: 'flowering_azalea', pale_oak_leaves: 'pale_oak_sapling' };
+function leafDrops(key) {
+  const sap = LEAF_SAPLING[key], sapChance = key === 'jungle_leaves' ? 1 / 40 : 1 / 20, apple = key === 'dark_oak_leaves';
+  return (m, r) => {
+    const d = [];
+    if (sap && r() < sapChance) d.push([sap, 1]);
+    if (r() < 0.02) d.push(['stick', 1 + (r() * 2 | 0)]);
+    if (apple && r() < 0.005) d.push(['apple', 1]);
+    return d;
+  };
+}
+// walls / panes: selection = model bounds for the connection bits, walls collide 1.5 blocks high
+function connBoxes(b, m) { return modelBoxes(b, m) || [[4, 0, 4, 12, 16, 12]]; }
+function wallCollide(m) {
+  const b = [[4, 0, 4, 12, 24, 12]];
+  if (m & 1) b.push([0, 0, 5, 4, 24, 11]);
+  if (m & 2) b.push([12, 0, 5, 16, 24, 11]);
+  if (m & 4) b.push([5, 0, 0, 11, 24, 4]);
+  if (m & 8) b.push([5, 0, 12, 11, 24, 16]);
+  return b;
+}
+// fence gates: solid 1.5 blocks high across the gate's axis while closed
+function gateCollide(m) {
+  const b = BLOCKS[this.id], s = b && b.states && b.states[m];
+  if (!s || s.open === 'true') return [];
+  return s.facing === 'east' || s.facing === 'west' ? [[6, 0, 0, 10, 24, 16]] : [[0, 0, 6, 16, 24, 10]];
+}
+// selection / collision boxes of the block-entity blocks, by kind and state
+function entityBoxes(b, m) {
+  const st = (b.states && b.states[m]) || {}, f = st.facing;
+  const wall = (box) => { // a box against the wall behind a north-facing block, turned to the facing
+    const [x0, y0, z0, x1, y1, z1] = box;
+    return f === 'south' ? [x0, y0, 16 - z1, x1, y1, 16 - z0] : f === 'west' ? [z0, y0, x0, z1, y1, x1] : f === 'east' ? [16 - z1, y0, x0, 16 - z0, y1, x1] : box;
+  };
+  switch (b.be) {
+    case 'head': return [[4, 0, 4, 12, 8, 12]];
+    case 'wall_head': return [wall([4, 4, 8, 12, 12, 16])];
+    case 'banner': return [[4, 0, 4, 12, 16, 12]];
+    case 'wall_banner': return [wall([0, 0, 14, 16, 12.5, 16])];
+    case 'decorated_pot': return [[1, 0, 1, 15, 16, 15]];
+    case 'conduit': return [[5, 5, 5, 11, 11, 11]];
+    case 'golem_statue': return [[2, 0, 2, 14, 14, 14]];
+    case 'invisible': return b.key === 'barrier' ? [[0, 0, 0, 16, 16, 16]] : [];
+  }
+  return [[0, 0, 0, 16, 16, 16]];
+}
+function defDataBlock(d) {
+  const o = { hardness: d.hardness, tool: d.tool || null, level: d.level || 0, needsTool: !!d.needsTool, light: d.light || 0, fuel: d.fuel || 0,
+    damage: d.damage || 0, slip: d.slip || 0.6, climbable: !!d.climbable, replaceable: !!d.replaceable, noItem: !!d.noitem };
+  o.sound = d.sound; // a vanilla sound group; audio.js falls back to a similar material when it has no events
+  if (d.tint) o.tint = d.tint;
+  if (d.drop === 'none') o.drops = nothing;
+  else if (d.drop) o.drops = drop(d.drop);
+  if (d.ore) { const [a, b] = d.oreCount || [1, 1]; o.drops = (m, r) => [[ITEM_KEY[d.ore] !== undefined ? d.ore : d.key, a + ((r() * (b - a + 1)) | 0)]]; }
+  if (d.xp) o.xp = d.xp;
+  if (d.kind === 'entity') {
+    // drawn by blockents.js; the boxes are for selection and collision
+    Object.assign(o, { shape: SH_BOXES, beRender: d.be !== 'invisible', be: d.be, render: 'cutout', opaque: false, opacity: 0, solid: !d.nonsolid, tex: d.particle || 'white' });
+    if (d.be === 'chest') Object.assign(o, { facing: true, chestLike: true, boxes: chestBoxes, onUse: d.key === 'ender_chest' ? null : 'chest' });
+    else o.boxes = (m) => entityBoxes(BLOCKS[d.id], m);
+    const b = defBlock(d.id, d.key, d.cn, o);
+    if (d.states && d.be !== 'chest') b.states = d.states;
+    if (d.key === 'light') b.stateLight = (d.states || []).map(s => +s.level || 0);
+    b.soundGroup = d.sound;
+    return b;
+  }
+  if (d.kind === 'cube') {
+    o.texFaces = d.tex;
+    if (d.axis) { o.axis = true; o.texFn = logTex; o.flammable = true; }
+    if (d.log) o.fuel = /crimson|warped/.test(d.key) ? 0 : 300; // (nether stems and hyphae don't burn in vanilla)
+    if (d.leaves) Object.assign(o, { render: 'cutout', opaque: false, opacity: 1, flammable: true, drops: leafDrops(d.key) });
+    if (d.translucent) Object.assign(o, { render: 'translucent', opaque: false, opacity: 1 });
+    if (d.cutout) Object.assign(o, { render: 'cutout', opaque: false, opacity: 0 });
+  } else {
+    Object.assign(o, { shape: SH_MODEL, render: d.translucent ? 'translucent' : 'cutout', opaque: false, opacity: 0, particle: d.particle });
+    if (d.plant || d.nonsolid) o.solid = false;
+    if (d.plant) o.needsSupport = true;
+    // built-in behaviours share the legacy blocks' meta layout and shapes
+    if (d.stairs) Object.assign(o, { stairs: true, boxes: stairBoxes });
+    else if (d.slab) Object.assign(o, { slab: true, boxes: (m) => SLAB_BOXES[m & 3], drops: slabDrop(d.key) });
+    else if (d.fence) Object.assign(o, { fence: d.fence, boxes: fenceBoxes, collide: fenceCollide });
+    else if (d.wall) Object.assign(o, { fence: 'wall', boxes: (m) => connBoxes(BLOCKS[d.id], m), collide: wallCollide });
+    else if (d.pane) Object.assign(o, { fence: 'pane', boxes: (m) => connBoxes(BLOCKS[d.id], m) });
+    else if (d.door) Object.assign(o, { door: true, noItem: true, boxes: (m) => modelBoxes(BLOCKS[d.id], m & ~8) || [[0, 0, 0, 16, 16, 3]], drops: (m) => (m & 8) ? [] : [[d.key, 1]] });
+    else if (d.trapdoor) Object.assign(o, { trapdoor: true, boxes: (m) => modelBoxes(BLOCKS[d.id], m) || [[0, 0, 0, 16, 3, 16]] });
+    else if (d.bed) Object.assign(o, { bed: true, stack: 1, boxes: () => [[0, 0, 0, 16, 9, 16]], drops: (m) => (m & 4) ? [] : [[d.key, 1]] });
+    else if (d.gate) Object.assign(o, { gate: true, boxes: (m) => modelBoxes(BLOCKS[d.id], m) || [[0, 0, 6, 16, 16, 10]], collide: gateCollide });
+    else o.boxes = (m) => modelBoxes(BLOCKS[d.id], m) || [[0, 0, 0, 16, 16, 16]];
+  }
+  if (CULL_SAME_GEN.has(d.key)) o.cullSame = true;
+  // powder snow's picture has no see-through pixels: drawn as translucent (no depth), its two-sided faces showed
+  // through one another - holes in a flat field of it (players' feedback 2026-10-31「细雪显示bug」)
+  if (d.key === 'powder_snow') o.render = 'cutout';
+  const b = defBlock(d.id, d.key, d.cn, o);
+  if (d.states) b.states = d.states;
+  // lit / unlit states (candles give 3 per candle)
+  if (d.states && d.light && d.states.some(s => 'lit' in s)) b.stateLight = d.states.map(s => s.lit === 'true' ? (s.candles ? 3 * +s.candles : d.light) : 0);
+  b.soundGroup = d.sound;
+  if (d.tint && d.tint[0] === '#') b.tintRGB = [1, 3, 5].map(i => parseInt(d.tint.slice(i, i + 2), 16));
+  return b;
+}
+for (const d of (self.BLOCK_DATA || [])) defDataBlock(d);
+// redstone dust's power (0-15) is part of its vanilla state, but its 81 connection states already fill the meta:
+// power 1-15 are blocks of their own (ids 4081-4095, the same model and connections, vanilla's colour for the
+// level), so the power is saved with the world. WIRE_ID[p] is the block for power p; BLOCKS[id].wirePower its power.
+const WIRE_ID = [];
+function wireColor(p) {
+  const f = p / 15;
+  return [f * 0.6 + (f > 0 ? 0.4 : 0.3), clamp(f * f * 0.7 - 0.5, 0, 1), clamp(f * f * 0.6 - 0.7, 0, 1)].map(v => Math.round(v * 255));
+}
+if (BID.redstone_wire !== undefined) {
+  const w = BLOCKS[BID.redstone_wire];
+  Object.assign(w, { tint: 'rgb', tintRGB: wireColor(0), wirePower: 0 }); WIRE_ID[0] = w.id;
+  for (let p = 1; p <= 15; p++) { const id = 4080 + p; BLOCKS[id] = Object.assign(Object.create(Object.getPrototypeOf(w)), w, { id, tintRGB: wireColor(p), wirePower: p }); WIRE_ID[p] = id; }
+}
+if (BID.barrel !== undefined) BLOCKS[BID.barrel].onUse = 'barrel';
+// a lily pad can be stood on (its 1.5-pixel box collides, like vanilla); a sweet berry bush slows whoever goes
+// through it (players' feedback 2026-10-31)
+if (BID.lily_pad !== undefined) BLOCKS[BID.lily_pad].solid = true;
+if (BID.sweet_berry_bush !== undefined) BLOCKS[BID.sweet_berry_bush].slow = 0.8;
+// plants that only exist under water render (and behave) as if their cell were also water; like vanilla they
+// are cutout, so the translucent water drawn after them tints them
+for (const k of ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'sea_pickle', 'tube_coral', 'brain_coral', 'bubble_coral', 'fire_coral', 'horn_coral',
+  'tube_coral_fan', 'brain_coral_fan', 'bubble_coral_fan', 'fire_coral_fan', 'horn_coral_fan', 'tube_coral_wall_fan', 'brain_coral_wall_fan', 'bubble_coral_wall_fan', 'fire_coral_wall_fan', 'horn_coral_wall_fan'])
+  if (BID[k] !== undefined) Object.assign(BLOCKS[BID[k]], { waterlogged: true, render: 'cutout', solid: false, replaceable: k.includes('seagrass') });
 
 // ---------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------
+// item ids are fixed (tools/item_ids.json, through itemdata.js): saved inventories and chests keep their items
+const ITEM_ID_OF = {};
+for (const d of (self.ITEM_DATA || [])) if (d.id !== undefined) ITEM_ID_OF[d.key] = d.id;
 let nextItem = 256;
 function defItem(key, cn, o = {}) {
-  const id = nextItem++;
-  const it = Object.assign({ id, key, cn, stack: 64, tex: T('i_' + (o.texKey || key)) }, o);
+  const id = ITEM_ID_OF[key] ?? nextItem++;
+  const it = Object.assign({ id, key, cn, stack: 64, tex: o.tex !== undefined ? o.tex : T('i_' + (o.texKey || key)) }, o);
   ITEMS[id] = it; ITEM_KEY[key] = id;
   return it;
 }
@@ -353,6 +540,7 @@ for (const mat of ['wooden', 'stone', 'iron', 'golden', 'diamond']) {
   }
 }
 defItem('oak_door', '橡木门', { places: 'oak_door', fuel: 200 });
+for (const d of (self.BLOCK_DATA || [])) if (d.door) defItem(d.key, d.cn, { places: d.key, fuel: d.fuel || 0 });
 defItem('sugar_cane', '甘蔗', { places: 'sugar_cane' });
 defItem('sugar', '糖');
 defItem('paper', '纸');
@@ -370,24 +558,90 @@ for (const mat of ['leather', 'iron', 'diamond']) {
 
 for (const [m, cn] of [['pig', '猪'], ['cow', '牛'], ['sheep', '羊'], ['chicken', '鸡'], ['zombie', '僵尸'], ['skeleton', '骷髅'], ['creeper', '苦力怕'], ['spider', '蜘蛛']]) defItem(m + '_spawn_egg', cn + '刷怪蛋', { spawnEgg: m });
 
-// ---- 下界 / 末地物品 ----
-defItem('quartz', '下界石英');
 defItem('blaze_rod', '烈焰棒', { fuel: 2400 });
 defItem('blaze_powder', '烈焰粉');
 defItem('ender_pearl', '末影珍珠', { stack: 16 });
 defItem('ender_eye', '末影之眼');
-defItem('nether_star', '下界之星', { stack: 1 });
-defItem('fire_charge', '火焰弹');
-defItem('nether_wart', '下界疣');
-defItem('glowstone_dust', '荧石粉');
+defItem('gold_nugget', '金粒');
+defItem('quartz', '下界石英');
 defItem('magma_cream', '岩浆膏');
 defItem('ghast_tear', '恶魂之泪');
-defItem('end_crystal', '末地水晶', { stack: 1 });
-defItem('dragon_breath', '龙息');
-defItem('netherite_ingot', '下界合金锭');
-defItem('netherite_scrap', '下界合金碎片', { texKey: 'netherite_ingot' });
-for (const [m, cn] of [['zombified_piglin', '僵尸猪灵'], ['ghast', '恶魂'], ['blaze', '烈焰人'], ['magma_cube', '岩浆怪'], ['enderman', '末影人'], ['endermite', '末影螨'], ['shulker', '潜影贝'], ['ender_dragon', '末影龙']]) defItem(m + '_spawn_egg', cn + '刷怪蛋', { spawnEgg: m });
+defItem('nether_wart', '下界疣', { places: 'nether_wart' });
+defItem('glowstone_dust', '荧石粉');
+defItem('nether_brick', '下界砖');
+defItem('fire_charge', '火焰弹');
+defItem('end_crystal', '末影水晶');
+for (const [m, cn] of [['enderman', '末影人'], ['blaze', '烈焰人'], ['ghast', '恶魂'], ['zombified_piglin', '僵尸猪灵'], ['magma_cube', '岩浆怪']]) defItem(m + '_spawn_egg', cn + '刷怪蛋', { spawnEgg: m });
 
+// the rest of vanilla's items (tools/build_items.py -> itemdata.js); behaviour comes later, these show and stack
+// like vanilla's. Defined here so later files (merchant.js, nether_mobs.js ...) can still add to them.
+for (const d of (self.ITEM_DATA || [])) {
+  if (d.id === undefined || ITEM_KEY[d.key] !== undefined) continue;
+  const o = { stack: d.stack, tex: d.tex ? T(d.tex) : T('white') };
+  if (d.dur) o.durability = d.dur;
+  if (d.places) o.places = d.places;
+  defItem(d.key, d.cn, o);
+}
+for (const d of (self.ITEM_DATA || [])) {
+  const it = ITEMS[ITEM_KEY[d.key]]; if (!it) continue;
+  it.stack = d.stack; it.tab = d.tab;
+  // what it places, for the hand-written items without it (redstone dust placed nothing: players' feedback 2026-10-31)
+  if (d.places && !it.places && it.block === undefined) it.places = d.places;
+  // enchantability, what repairs it in an anvil, rarity, an enchantment glint of its own (enchanted golden apple ...)
+  if (d.ench) it.enchantability = d.ench;
+  if (d.rep) it.repair = d.rep;
+  if (d.rar) it.rarity = d.rar;
+  if (d.glint) it.glint = true;
+}
+// vanilla's tool tiers ([mining level, speed]) and attack damage, armour materials ([points by slot], toughness),
+// for every tool and piece of armour (the hand-written ones included)
+const TOOL_TIER = { wooden: [0, 2], stone: [1, 4], copper: [1, 5], iron: [2, 6], golden: [0, 12], diamond: [3, 8], netherite: [4, 9] };
+const TOOL_ATTACK = { sword: [4, 5, 5, 6, 4, 7, 8], axe: [7, 9, 9, 9, 7, 9, 10], pickaxe: [2, 3, 3, 4, 2, 5, 6], shovel: [2.5, 3.5, 3.5, 4.5, 2.5, 5.5, 6.5], hoe: [1, 1, 1, 1, 1, 1, 1], spear: [2, 3, 3, 4, 2, 5, 6] };
+const ARMOR_MAT = { leather: [[1, 3, 2, 1], 0], chainmail: [[2, 5, 4, 1], 0], copper: [[2, 4, 3, 1], 0], iron: [[2, 6, 5, 2], 0], golden: [[2, 5, 3, 1], 0], diamond: [[3, 8, 6, 3], 2], netherite: [[3, 8, 6, 3], 3] };
+for (const it of ITEMS) {
+  if (!it || it.block !== undefined) continue;
+  const m = /^(\w+?)_(sword|axe|pickaxe|shovel|hoe|spear|helmet|chestplate|leggings|boots)$/.exec(it.key);
+  if (!m) continue;
+  const [, mat, kind] = m, ti = Object.keys(TOOL_TIER).indexOf(mat);
+  if (TOOL_ATTACK[kind] && TOOL_TIER[mat]) {
+    if (kind !== 'spear') it.tool = { type: kind, level: TOOL_TIER[mat][0], speed: TOOL_TIER[mat][1] };
+    it.attack = TOOL_ATTACK[kind][ti];
+  } else if (ARMOR_MAT[mat]) {
+    const slot = ['helmet', 'chestplate', 'leggings', 'boots'].indexOf(kind);
+    it.armor = { slot, points: ARMOR_MAT[mat][0][slot], tough: ARMOR_MAT[mat][1], mat };
+  }
+}
+if (ITEM_KEY.turtle_helmet !== undefined) ITEMS[ITEM_KEY.turtle_helmet].armor = { slot: 0, points: 2, tough: 0, mat: 'turtle' };
+if (ITEM_KEY.elytra !== undefined) ITEMS[ITEM_KEY.elytra].armor = { slot: 1, points: 0, tough: 0, mat: 'elytra' };
+// 26.2's own attack damage and speed (itemdata.js: from the item components), the mace, spears and trident included
+for (const d of (self.ITEM_DATA || [])) { const it = ITEMS[ITEM_KEY[d.key]]; if (it && d.atk) { it.attack = d.atk; it.attackSpeed = d.aspd; } }
+// standing block -> its wall form (placed against a block's side)
+const WALL_FORM = {}, IS_WALL_FORM = new Set();
+for (const k in BID) {
+  const w = k.replace(/_hanging_sign$/, '_wall_hanging_sign').replace(/(?<!hanging)_sign$/, '_wall_sign').replace(/_banner$/, '_wall_banner')
+    .replace(/_head$/, '_wall_head').replace(/_skull$/, '_wall_skull').replace(/_coral_fan$/, '_coral_wall_fan').replace(/(^|_)torch$/, '$1wall_torch');
+  if (w !== k && BID[w] !== undefined) { WALL_FORM[k] = w; IS_WALL_FORM.add(w); }
+}
+// a wall form drops what its standing form drops (the data gives them no loot: wall torches, signs, banners and heads
+// broke into nothing - players' feedback 2026-10-31)
+for (const k in WALL_FORM) {
+  const wb = BLOCKS[BID[WALL_FORM[k]]], sb = BLOCKS[BID[k]];
+  if (wb.drops && !wb.drops(0, () => 0.5).length) wb.drops = (m, r, t) => sb.drops ? sb.drops(0, r, t) : sb.noItem ? [] : [[sb.id, 1]];
+}
+// a saved stack of an item that no longer exists: the block items whose vanilla item has another name
+const LEGACY_ITEM = { cocoa: 'cocoa_beans', sweet_berry_bush: 'sweet_berries', cave_vines: 'glow_berries', cave_vines_plant: 'glow_berries',
+  kelp_plant: 'kelp', bamboo_sapling: 'bamboo', tall_seagrass: 'seagrass', powder_snow: 'powder_snow_bucket', big_dripleaf_stem: 'big_dripleaf',
+  weeping_vines_plant: 'weeping_vines', twisting_vines_plant: 'twisting_vines', oak_wall_sign: 'oak_sign', spruce_wall_sign: 'spruce_sign' };
+function fixSavedStack(s) {
+  if (!s || ITEMS[s.id]) return s;
+  const b = BLOCKS[s.id], to = b && ITEM_KEY[LEGACY_ITEM[b.key]];
+  return to !== undefined ? { ...s, id: to } : null;
+}
+// two stacks that may merge: the same item, and the same potion (or other data) if they carry one
+function sameKind(a, b) {
+  return a.id === b.id && (a.pot || '') === (b.pot || '') && (a.x || '') === (b.x || '') && (a.name || '') === (b.name || '') && (a.rc || 0) === (b.rc || 0) && JSON.stringify(a.trim || null) === JSON.stringify(b.trim || null)
+    && (!a.e && !b.e || !!a.e && !!b.e && sameEnchants(a, b));
+}
 function item(key) { const id = ITEM_KEY[key]; if (id === undefined) throw new Error('no item ' + key); return id; }
 function itemDef(id) { return ITEMS[id]; }
 function makeStack(key, count = 1) { const id = typeof key === 'number' ? key : item(key); return { id, count, dmg: 0 }; }
@@ -479,10 +733,23 @@ shapeless('bone_meal', 3, ['bone']);
 shaped('golden_apple', 1, ['GGG', 'GAG', 'GGG'], { G: 'gold_ingot', A: 'apple' });
 shapeless('pumpkin_pie', 1, ['pumpkin', 'sugar', 'egg']);
 shaped('mossy_cobblestone', 1, ['#M'], { '#': 'cobblestone', M: 'moss_block' });
-shaped('glowstone', 1, ['RG', 'GR'], { R: 'redstone', G: 'glass' });
 shaped('sea_lantern', 1, ['LGL', 'GGG', 'LGL'], { L: 'lapis_lazuli', G: 'glass' });
 shaped('note_block', 1, ['###', '#R#', '###'], { '#': 'planks', R: 'redstone' });
-shaped('quartz_block', 1, ['##', '##'], { '#': 'diorite' });
+shaped('quartz_block', 1, ['##', '##'], { '#': 'quartz' });
+shapeless('blaze_powder', 2, ['blaze_rod']);
+shapeless('ender_eye', 1, ['ender_pearl', 'blaze_powder']);
+shaped('glowstone', 1, ['##', '##'], { '#': 'glowstone_dust' });
+shaped('gold_ingot', 1, ['###', '###', '###'], { '#': 'gold_nugget' });
+shapeless('gold_nugget', 9, ['gold_ingot']);
+shaped('nether_bricks', 1, ['##', '##'], { '#': 'nether_brick' });
+shaped('nether_brick_fence', 6, ['#B#', '#B#'], { '#': 'nether_bricks', B: 'nether_brick' });
+shaped('nether_brick_stairs', 4, ['#  ', '## ', '###'], { '#': 'nether_bricks' });
+shaped('nether_brick_slab', 6, ['###'], { '#': 'nether_bricks' });
+shaped('oak_fence', 3, ['#S#', '#S#'], { '#': 'planks', S: 'stick' });
+shapeless('fire_charge', 3, ['gunpowder', 'blaze_powder', 'coals']);
+shaped('magma_block', 1, ['##', '##'], { '#': 'magma_cream' });
+shaped('end_stone_bricks', 4, ['##', '##'], { '#': 'end_stone' });
+shaped('end_crystal', 1, ['GGG', 'GEG', 'GTG'], { G: 'glass', E: 'ender_eye', T: 'ghast_tear' });
 
 // Match a crafting grid (array of stacks|null, width w) against recipes
 function matchRecipe(grid, w) {
@@ -529,31 +796,93 @@ smelt('oak_log', 'charcoal', 0.15); smelt('birch_log', 'charcoal', 0.15); smelt(
 smelt('porkchop', 'cooked_porkchop', 0.35); smelt('beef', 'cooked_beef', 0.35); smelt('mutton', 'cooked_mutton', 0.35); smelt('chicken', 'cooked_chicken', 0.35);
 smelt('stone_bricks', 'cracked_stone_bricks'); smelt('cactus', 'green_concrete' in ITEM_KEY ? 'green_concrete' : 'lime_concrete');
 smelt('carrot', 'baked_potato', 0.35);
+smelt('netherrack', 'nether_brick', 0.1); smelt('nether_quartz_ore', 'quartz', 0.2); smelt('nether_gold_ore', 'gold_ingot', 1);
 
-function fuelValue(id) { const d = ITEMS[id]; return d ? (d.fuel || (BLOCKS[id] && BLOCKS[id].fuel) || 0) : 0; }
+// vanilla's recipes (tools/build_recipes.py -> recipedata.js) replace the hand-written ones above: crafting,
+// cooking in the furnace / blast furnace / smoker / campfire, the stonecutter and the smithing table
+const COOKING = { smelting: SMELTING, blasting: {}, smoking: {}, campfire_cooking: {} }, STONECUTTING = {}, SMITHING = [];
+// an ingredient (item key, '#tag' or a list of those) -> the item ids it stands for
+function itemIds(v) {
+  if (v == null) return [];
+  if (Array.isArray(v)) return [...new Set(v.flatMap(itemIds))];
+  if (v[0] === '#') return [...new Set(((self.RECIPE_DATA && RECIPE_DATA.tags[v.slice(1)]) || []).flatMap(itemIds))];
+  // every item of that name: 47 names are both one of this game's first blocks and the vanilla import (white wool: 128
+  // and 1995) - a recipe took only the latter, the wool sheared or mined was the former: no bed (players' feedback
+  // 2026-10-31, the most reported)
+  if (!itemIds.byKey) { itemIds.byKey = {}; for (const d of ITEMS) if (d && d.key) (itemIds.byKey[d.key] = itemIds.byKey[d.key] || []).push(d.id); }
+  const all = itemIds.byKey[v]; if (all) return all.slice();
+  const id = ITEM_KEY[v]; return id === undefined ? [] : [id];
+}
+(function loadRecipes() {
+  const D = self.RECIPE_DATA; if (!D) return;
+  const ids = itemIds;
+  RECIPES.length = 0; for (const k in SMELTING) delete SMELTING[k];
+  for (const r of D.crafting) {
+    const res = ITEM_KEY[r[1]]; if (res === undefined) continue;
+    if (r[0] === 's') {
+      const keys = {}; let ok = true;
+      for (const c in r[4]) { keys[c] = ids(r[4][c]); if (!keys[c].length) ok = false; }
+      if (ok) RECIPES.push({ type: 'shaped', result: res, count: r[2], pattern: r[3], keys, w: r[3][0].length, h: r[3].length });
+    } else {
+      const ing = r[0] === 'l' ? r[3].map(ids) : [ids(r[2]), ids(r[3])];
+      // transmute (dyeing a shulker box or bundle): the result keeps the first ingredient's other data
+      if (ing.every(a => a.length)) RECIPES.push({ type: 'shapeless', result: res, count: r[0] === 'l' ? r[2] : 1, ing, keep: r[0] === 't' ? 0 : undefined });
+    }
+  }
+  for (const [kind, i, r, xp, time] of D.cooking) { const res = ITEM_KEY[r]; if (res === undefined) continue; for (const id of ids(i)) COOKING[kind][id] = { result: res, xp, time }; }
+  for (const [i, r, n] of D.stonecutting) { const res = ITEM_KEY[r]; if (res === undefined) continue; for (const id of ids(i)) (STONECUTTING[id] = STONECUTTING[id] || []).push({ result: res, count: n }); }
+  for (const [t, tp, base, add, r] of D.smithing) SMITHING.push({ trim: t === 'trim', template: ids(tp), base: ids(base), addition: ids(add), result: t === 'trim' ? null : ITEM_KEY[r], pattern: t === 'trim' ? r : null });
+})();
+// furnaces of each kind cook their own recipes; blast furnaces and smokers twice as fast (fuel lasts half as long)
+const FURNACE_KIND = { furnace: 'smelting', lit_furnace: 'smelting', blast_furnace: 'blasting', smoker: 'smoking' };
+for (const k of ['blast_furnace', 'smoker']) if (BID[k] !== undefined) BLOCKS[BID[k]].onUse = 'furnace';
+// vanilla FuelValues (ticks; 200 smelts one item) for what this game had none for - leaf litter, bamboo, scaffolding,
+// carpets, boats, bowls, dried kelp blocks ... (players' feedback 2026-10-31: leaf litter would not burn). Filled in
+// once, on the first look-up (every item is defined by then); fuel already set stays. Crimson and warped don't burn
+const VANILLA_FUEL = (() => {
+  const W = '(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo)';
+  const COL = '(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)';
+  return [
+    [new RegExp(`^(stripped_)?${W}_(log|wood)$|^${W}_planks$|^(stripped_)?bamboo_block$|^bamboo_mosaic(_stairs)?$|^${W}_(stairs|trapdoor|pressure_plate|fence|fence_gate|shelf)$`), 300],
+    [/^(note_block|bookshelf|chiseled_bookshelf|lectern|jukebox|chest|trapped_chest|crafting_table|daylight_detector|bow|fishing_rod|ladder|crossbow|loom|barrel|cartography_table|fletching_table|smithing_table|composter|mangrove_roots)$/, 300],
+    [new RegExp(`^${COL}_banner$`), 300], [new RegExp(`^${W}_slab$|^bamboo_mosaic_slab$`), 150],
+    [new RegExp(`^${W}_hanging_sign$`), 800], [new RegExp(`^${W}_(sign|door)$|^wooden_(shovel|sword|spear|hoe|axe|pickaxe)$`), 200],
+    [new RegExp(`^${W}_(chest_)?(boat|raft)$`), 1200], [new RegExp(`^${COL}_wool$|^${W}_button$|_sapling$|^mangrove_propagule$`), 100],
+    [/^(stick|bowl|dead_bush|short_dry_grass|tall_dry_grass|azalea|flowering_azalea|leaf_litter)$/, 100],
+    [new RegExp(`^${COL}_carpet$`), 67], [/^dried_kelp_block$/, 4001], [/^(bamboo|scaffolding)$/, 50],
+  ];
+})();
+let vanillaFuelDone = false;
+function fuelValue(id) {
+  if (!vanillaFuelDone) {
+    vanillaFuelDone = true;
+    for (const d of ITEMS) if (d && !(d.fuel || (BLOCKS[d.id] && BLOCKS[d.id].fuel))) { const r = VANILLA_FUEL.find(([re]) => re.test(d.key)); if (r) d.fuel = r[1]; }
+  }
+  const d = ITEMS[id]; return d ? (d.fuel || (BLOCKS[id] && BLOCKS[id].fuel) || 0) : 0;
+}
 
-// Creative inventory ordering
+// Creative inventory: vanilla's tabs (top row, then bottom row); each item's tab comes from itemdata.js
 const CREATIVE_TABS = [
-  { name: '建筑方块', icon: 'bricks', items: ['stone', 'cobblestone', 'mossy_cobblestone', 'smooth_stone', 'stone_bricks', 'mossy_stone_bricks', 'cracked_stone_bricks', 'andesite', 'polished_andesite', 'diorite', 'polished_diorite', 'granite', 'polished_granite', 'deepslate',
-    'oak_planks', 'birch_planks', 'spruce_planks', 'dark_oak_planks', 'jungle_planks', 'acacia_planks', 'cherry_planks', 'oak_log', 'birch_log', 'spruce_log',
-    'bricks', 'mud_bricks', 'sandstone', 'terracotta', 'quartz_block', 'prismarine', 'sea_lantern', 'glowstone', 'obsidian', 'bone_block',
-    'smooth_stone_slab', 'oak_slab', 'birch_slab', 'cobblestone_slab', 'stone_brick_slab', 'oak_stairs', 'spruce_stairs', 'cobblestone_stairs', 'stone_brick_stairs', 'brick_stairs',
-    'glass', ...SGLASS.map(s => s[0] + '_stained_glass'), ...WOOLS.map(w => w[0] + '_wool'), ...CONCRETE.map(c => c[0] + '_concrete'),
-    'iron_block', 'gold_block', 'diamond_block', 'emerald_block', 'lapis_block', 'redstone_block', 'coal_block', 'hay_block'] },
-  { name: '自然方块', icon: 'grass_block', items: ['grass_block', 'dirt', 'farmland', 'sand', 'red_sand', 'gravel', 'clay', 'snow_block', 'snow', 'ice', 'packed_ice', 'moss_block', 'magma_block',
-    'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'redstone_ore', 'lapis_ore', 'emerald_ore', 'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_gold_ore', 'deepslate_diamond_ore',
-    'oak_leaves', 'birch_leaves', 'spruce_leaves', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'short_grass', 'fern', 'dead_bush', ...FLOWERS.map(f => f[0]),
-    'red_mushroom', 'brown_mushroom', 'cactus', 'sugar_cane', 'pumpkin', 'melon', 'bedrock',
-    'netherrack', 'soul_sand', 'soul_soil', 'magma_block', 'glowstone', 'nether_bricks', 'blackstone', 'basalt', 'gilded_blackstone',
-    'nether_wart_block', 'shroomlight', 'crimson_nylium', 'warped_nylium', 'warped_wart_block',
-    'end_stone', 'end_stone_bricks', 'purpur_block', 'purpur_pillar', 'obsidian'] },
-  { name: '功能方块', icon: 'crafting_table', items: ['crafting_table', 'furnace', 'chest', 'red_bed', 'torch', 'jack_o_lantern', 'bookshelf', 'ladder', 'oak_door', 'oak_trapdoor', 'tnt', 'note_block'] },
-  { name: '工具与战斗', icon: 'diamond_pickaxe', items: [] },
-  { name: '食物与材料', icon: 'apple', items: [] },
-  { name: '刷怪蛋', icon: 'creeper_spawn_egg', items: ['pig_spawn_egg', 'cow_spawn_egg', 'sheep_spawn_egg', 'chicken_spawn_egg', 'zombie_spawn_egg', 'skeleton_spawn_egg', 'creeper_spawn_egg', 'spider_spawn_egg'] },
-];
-for (const m of ['wooden', 'stone', 'iron', 'golden', 'diamond']) for (const t of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword']) CREATIVE_TABS[3].items.push(m + '_' + t);
-CREATIVE_TABS[3].items.push('bow', 'arrow', 'shears', 'flint_and_steel', 'bucket', 'water_bucket', 'lava_bucket');
-for (const m of ['leather', 'iron', 'diamond']) for (const p of ['helmet', 'chestplate', 'leggings', 'boots']) CREATIVE_TABS[3].items.push(m + '_' + p);
-CREATIVE_TABS[4].items.push('apple', 'golden_apple', 'bread', 'porkchop', 'cooked_porkchop', 'beef', 'cooked_beef', 'mutton', 'cooked_mutton', 'chicken', 'cooked_chicken', 'rotten_flesh', 'melon_slice', 'cookie', 'pumpkin_pie', 'baked_potato', 'carrot',
-  'wheat_seeds', 'wheat', 'egg', 'sugar', 'stick', 'coal', 'charcoal', 'raw_iron', 'iron_ingot', 'raw_gold', 'gold_ingot', 'diamond', 'emerald', 'lapis_lazuli', 'redstone', 'flint', 'bone', 'bone_meal', 'string', 'feather', 'gunpowder', 'leather', 'snowball', 'clay_ball', 'brick', 'paper', 'book');
+  ['building_blocks', '建筑方块', 'bricks'], ['colored_blocks', '染色方块', 'cyan_wool'], ['natural_blocks', '自然方块', 'grass_block'],
+  ['functional_blocks', '功能方块', 'oak_sign'], ['redstone_blocks', '红石方块', 'redstone'], ['tools_and_utilities', '工具与实用物品', 'diamond_pickaxe'],
+  ['combat', '战斗用品', 'netherite_sword'], ['food_and_drinks', '食物与饮品', 'golden_apple'], ['ingredients', '原材料', 'iron_ingot'],
+  ['spawn_eggs', '刷怪蛋', 'pig_spawn_egg'],
+].map(([id, name, icon]) => ({ id, name, icon, get items() { return creativeTabItems(id); } }));
+function creativeTabItems(tab) {
+  const c = creativeTabItems.cache || (creativeTabItems.cache = {});
+  if (!c[tab]) c[tab] = (self.ITEM_DATA || []).filter(d => d.tab === tab && ITEM_KEY[d.key] !== undefined)
+    .flatMap(d => /^(potion|splash_potion|lingering_potion|tipped_arrow)$/.test(d.key) && typeof POTIONS !== 'undefined'
+      ? Object.keys(POTIONS).filter(p => d.key !== 'tipped_arrow' || POTIONS[p].length).map(pot => ({ key: d.key, pot })) : [d.key]);
+  return c[tab];
+}
+
+// blocks with vanilla's waterlogged property (from the 26.1 block states), less a double slab
+const WATERLOGGABLE_RE = /(_stairs|_slab|_wall|_fence|_pane|_bars|_chain|_trapdoor|_sign|_shelf|_leaves|rail|_candle|_lantern|_coral|_coral_fan|_coral_wall_fan|lightning_rod|_grate|_chest|copper_golem_statue)$|^(candle|lantern|chest|ladder|glow_lichen|resin_clump|barrier|light|dried_ghast|sea_pickle|conduit|scaffolding|campfire|soul_campfire|amethyst_cluster|(large|medium|small)_amethyst_bud|sculk_sensor|calibrated_sculk_sensor|sculk_vein|sculk_shrieker|pointed_dripstone|sulfur_spike|big_dripleaf|big_dripleaf_stem|small_dripleaf|hanging_roots|decorated_pot|heavy_core|mangrove_propagule|mangrove_roots)$/;
+let WATERLOGGABLE = null;
+function canWaterlog(id, meta) {
+  if (!WATERLOGGABLE) {
+    WATERLOGGABLE = new Uint8Array(MAX_BLOCKS);
+    for (const b of BLOCKS) if (b && WATERLOGGABLE_RE.test(b.key) && !/^(jack_o|sea)_lantern$/.test(b.key)) WATERLOGGABLE[b.id] = 1;
+  }
+  return !!WATERLOGGABLE[id] && !(BLOCKS[id].slab && (meta & 3) === 2);
+}
