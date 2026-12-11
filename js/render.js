@@ -1046,6 +1046,7 @@ class Renderer {
     const atlas = document.createElement('canvas'); atlas.width = cols * S; atlas.height = rows * S;
     const actx = atlas.getContext('2d');
     actx.imageSmoothingEnabled = false;
+    const rendered3D = [];
     const fb = gl.createFramebuffer(), tex = gl.createTexture(), rb = gl.createRenderbuffer();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -1072,23 +1073,48 @@ class Renderer {
         this.drawFlatIcon(actx, layer, cx, cy, S, tint);
         continue;
       }
-      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      let meta = 0;
-      if (b.facing) meta = 5;
-      if (b.stairs) meta = 1;
-      const isBed = b.bed;
-      const mb = isBed ? Mesher.multi([[id, 0, 0, 0, 0], [id, 4, 0, 0, -1]]) : Mesher.single(id, meta);
-      const model = M4.create();
-      if (isBed) { M4.scale(model, 0.62, 0.62, 0.62); M4.translate(model, -0.5, -0.3, 0); } else M4.translate(model, -0.5, -0.5, -0.5);
-      this.useChunkProg(env);
-      gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      this.drawMesh(mb, model, env, [1, 0]);
-      gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
-      actx.putImageData(img, cx, cy);
-      if (mb.gl) { gl.deleteVertexArray(mb.gl.vao); gl.deleteBuffer(mb.gl.buf); }
+      rendered3D.push(id);
+      try {
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        let meta = 0;
+        if (b.facing) meta = 5;
+        if (b.stairs) meta = 1;
+        const isBed = b.bed;
+        const mb = isBed ? Mesher.multi([[id, 0, 0, 0, 0], [id, 4, 0, 0, -1]]) : Mesher.single(id, meta);
+        const model = M4.create();
+        if (isBed) { M4.scale(model, 0.62, 0.62, 0.62); M4.translate(model, -0.5, -0.3, 0); } else M4.translate(model, -0.5, -0.5, -0.5);
+        this.useChunkProg(env);
+        gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        this.drawMesh(mb, model, env, [1, 0]);
+        // 桌面上离屏渲染刚提交就 readPixels 偶尔会拿到空图，先等 GPU 画完
+        gl.finish();
+        gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
+        actx.putImageData(img, cx, cy);
+        if (mb.gl) { gl.deleteVertexArray(mb.gl.vao); gl.deleteBuffer(mb.gl.buf); }
+      } catch (err) {
+        console.warn('icon render failed', id, err);
+      }
     }
+    // 校验每个格子是否真的画上了东西：部分设备（桌面 GPU、软件渲染）离屏读像素会得到
+    // 全透明结果，表现为物品栏/背包里的格子“什么都看不到”。空白格子改用 2D 等轴图标补上。
+    try {
+      const all = actx.getImageData(0, 0, atlas.width, atlas.height).data;
+      const empty = [];
+      for (const id of rendered3D) {
+        const cx = (id % cols) * S, cy = Math.floor(id / cols) * S;
+        let solid = 0;
+        for (let yy = 0; yy < S && solid < 24; yy += 4) {
+          for (let xx = 0; xx < S && solid < 24; xx += 4) {
+            if (all[((cy + yy) * atlas.width + cx + xx) * 4 + 3] > 8) solid++;
+          }
+        }
+        if (solid < 24) empty.push(id);
+      }
+      this.iconFallbackIds = empty;
+      for (const id of empty) this.drawIsoBlockIcon(actx, BLOCKS[id], (id % cols) * S, Math.floor(id / cols) * S, S);
+    } catch (err) { console.warn('icon check failed', err); }
     gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(fb); gl.deleteTexture(tex); gl.deleteRenderbuffer(rb);
@@ -1106,6 +1132,46 @@ class Renderer {
     }
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(c, 0, 0, 16, 16, x + 4, y + 4, S - 8, S - 8);
+  }
+  layerCanvas(layer) {
+    this._layerImgs = this._layerImgs || new Map();
+    let c = this._layerImgs.get(layer);
+    if (!c) {
+      c = document.createElement('canvas'); c.width = 16; c.height = 16;
+      const cx = c.getContext('2d');
+      cx.imageSmoothingEnabled = false;
+      if (this.stripCanvas) cx.drawImage(this.stripCanvas, 0, layer * 16, 16, 16, 0, 0, 16, 16);
+      this._layerImgs.set(layer, c);
+    }
+    return c;
+  }
+  // 2D 等轴图标：顶面菱形 + 左右侧面。离屏渲染拿不到像素时用它兜底，
+  // 保证物品栏和背包里的格子永远能看到东西。
+  drawIsoBlockIcon(ctx, b, x, y, S) {
+    if (!b || !b.tex || !this.stripCanvas) return;
+    const lay = (i) => this.layerCanvas(((b.tex[i] == null ? b.tex[0] : b.tex[i]) | 0));
+    const top = lay(3), left = lay(4), right = lay(1);
+    const w = S * 0.74, hh = w * 0.5, sh = w * 0.46;
+    const mx = x + S / 2, y0 = y + (S - (hh + sh)) / 2;
+    const L = mx - w / 2, R = mx + w / 2, midY = y0 + hh / 2, bot = y0 + hh;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    // 顶面
+    ctx.beginPath(); ctx.moveTo(mx, y0); ctx.lineTo(R, midY); ctx.lineTo(mx, bot); ctx.lineTo(L, midY); ctx.closePath();
+    ctx.save(); ctx.clip(); ctx.drawImage(top, L, y0, w, hh); ctx.restore();
+    // 左侧面
+    ctx.beginPath(); ctx.moveTo(L, midY); ctx.lineTo(mx, bot); ctx.lineTo(mx, bot + sh); ctx.lineTo(L, midY + sh); ctx.closePath();
+    ctx.save(); ctx.clip();
+    ctx.drawImage(left, L, midY, w / 2, hh / 2 + sh);
+    ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.fillRect(L, midY, w / 2, hh / 2 + sh);
+    ctx.restore();
+    // 右侧面
+    ctx.beginPath(); ctx.moveTo(R, midY); ctx.lineTo(mx, bot); ctx.lineTo(mx, bot + sh); ctx.lineTo(R, midY + sh); ctx.closePath();
+    ctx.save(); ctx.clip();
+    ctx.drawImage(right, mx, midY, w / 2, hh / 2 + sh);
+    ctx.fillStyle = 'rgba(0,0,0,0.1)'; ctx.fillRect(mx, midY, w / 2, hh / 2 + sh);
+    ctx.restore();
+    ctx.restore();
   }
 }
 
