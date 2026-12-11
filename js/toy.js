@@ -249,14 +249,14 @@ const Toy = (() => {
     // a short Chinese line for an error, for the screens
     explain(e) {
       const t = e && e.type;
-      return t === 'not_logged_in' ? 'B站说你还没登录：在 B站 App 里登录后重新打开，或者用识别码登录'
+      return t === 'not_logged_in' ? 'B站说你还没登录：在 B站 App 里登录后重新打开，或者到 选项 → 账号 里用用户名密码登录'
         : t === 'user_denied' ? '你拒绝了授权，可以再试一次'
           : t === 'unsupported' ? '这里用不了：请在 B站 App 或电脑网页上打开'
             // (the host page not answering is not the player's network - 3115 times on 2026-11-02, players with full
             // Wi-Fi told "网络不太好"; and "unauthorized" is a Bilibili page nobody is logged in on)
-            : t === 'timeout' ? 'B站页面没回应（不是网络问题）：请点同意授权，或重开游戏、用识别码登录'
+            : t === 'timeout' ? 'B站页面没回应（不是网络问题）：请点同意授权，或重开游戏、到 选项 → 账号 里登录'
               : t === 'network_error' ? '连 B站 时网络出错，请稍后再试'
-                : /unauthori[sz]ed/i.test((e && e.message) || '') ? '这个页面没登录 B站：先登录 B站 再打开游戏，或者用识别码登录'
+                : /unauthori[sz]ed/i.test((e && e.message) || '') ? '这个页面没登录 B站：先登录 B站 再打开游戏，或者到 选项 → 账号 里登录'
               : e && e.code === 307044 ? '请求太频繁，请稍后再试'
                 : '出错了：' + ((e && e.message) || '未知错误');
     },

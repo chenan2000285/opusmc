@@ -250,6 +250,14 @@ class UI {
   }
   button(b) {
     const hover = this.hit(b) && b.enabled !== false;
+    // plain: a link-like button with no frame (the quiet way out, like 离线游玩 under the login form)
+    if (b.plain) {
+      const col = b.enabled === false ? '#707070' : hover ? '#FFD24A' : '#A0A0A0';
+      const label = typeof b.label === 'function' ? b.label() : b.label;
+      Font.center(this.ctx, label, b.x + b.w / 2, b.y + (b.h - 8) / 2, col);
+      if (hover) { this.ctx.fillStyle = col; this.ctx.fillRect(b.x + Math.floor((b.w - Font.width(label)) / 2), b.y + b.h - 2, Font.width(label), 1); }
+      return;
+    }
     this.nine(b.enabled === false ? 'button_dis' : hover ? 'button_hl' : 'button', b.x, b.y, b.w, b.h, 3);
     // (goldFrom: a button turning gold - fades in over 0.7 s, the old label fading out before the new one comes)
     const c = this.ctx, k = b.goldFrom ? Math.min(1, (performance.now() - b.goldFrom) / 700) : 1;

@@ -121,27 +121,47 @@ const UnlockSparks = {
 // ---- 登录 / 注册: 用户名 + 密码（Supabase，见 js/supa.js），也可以离线游玩 ----
 class LoginScreen extends FormScreen {
   constructor(game, next, offline) {
-    super(game, '登录 / 注册');
-    this.next = next; this.offlineNext = offline; this.pauses = false; this.titleY = 18;
+    super(game, '');
+    this.next = next; this.offlineNext = offline; this.pauses = false;
     this.user = SUPA.lastUser || ''; this.pass = ''; this.busy = '';
     this.fields = {}; this.field = null;
     this.layout();
   }
+  // 版面随屏幕高度伸缩：小屏（h≈180）和大屏（h≈300）都不会把按钮挤出屏幕
   layout() {
-    const u = this.game.ui, cx = u.w / 2, y = Math.max(100, Math.floor(u.h / 2 - 90));
+    const u = this.game.ui, cx = u.w / 2, H = u.h;
+    this.compact = H < 214;
+    const k = this.compact ? 0.82 : 1;
+    const base = Math.max(2, Math.floor((H - Math.round(196 * k)) / 2) - 2);
+    this.base = base;
+    const Y = (v) => base + Math.round(v * k);
+    const fw = Math.min(248, u.w - 36), fx = Math.floor(cx - fw / 2);
+    const bh = this.compact ? 20 : 22;
     this.fields = {};
-    this.addField('user', cx - 120, y + 34, 240, '用户名（3-16 位，小写字母 / 数字 / 下划线）', 16, (v) => v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
-    this.addField('pass', cx - 120, y + 80, 240, '密码（至少 6 位）', 40, (v) => v.slice(0, 40));
+    this.addField('user', fx, Y(64), fw, '用户名', 16, (v) => v.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+    this.addField('pass', fx, Y(104), fw, '密码', 40, (v) => v.slice(0, 40));
     this.widgets = [
-      { x: cx - 120, y: y + 110, w: 116, h: 22, gold: true, label: () => (this.busy === 'login' ? '正在登录…' : '登录'), enabled: !this.busy, onClick: () => this.go(false) },
-      { x: cx + 4, y: y + 110, w: 116, h: 22, label: () => (this.busy === 'signup' ? '正在注册…' : '注册新账号'), enabled: !this.busy, onClick: () => this.go(true) },
-      { x: cx - 60, y: y + 146, w: 120, h: 18, label: '离线游玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => this.offline() },
+      { x: fx, y: Y(130), w: fw, h: bh, gold: true, label: () => (this.busy === 'login' ? '正在登录…' : '登录'), enabled: !this.busy, onClick: () => this.go(false) },
+      { x: fx, y: Y(158), w: fw, h: this.compact ? 18 : 20, label: () => (this.busy === 'signup' ? '正在注册…' : '注册新账号'), enabled: !this.busy, onClick: () => this.go(true) },
+      { x: Math.floor(cx - 58), y: Y(184), w: 116, h: 16, plain: true, label: '先离线玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => this.offline() },
     ];
   }
+  // 自己画输入框：聚焦时标签变金色，空着的框里给一行灰色提示字
   drawFields(ui) {
-    const pw = this.pass;
+    const c = ui.ctx, pw = this.pass;
     this.pass = '*'.repeat((pw || '').length);
-    try { super.drawFields(ui); } finally { this.pass = pw; }
+    try {
+      for (const k in this.fields) {
+        const r = this.fields[k], on = this.field === k;
+        Font.draw(c, r.label, r.x, r.y - 10, on ? '#FFD24A' : '#A8A8A8');
+        ui.nine(on ? 'text_field_hl' : 'text_field', r.x, r.y, r.w, r.h, 1);
+        if (!on) {
+          const v = String(this[k] || '');
+          if (v) Font.draw(c, v, r.x + 4, r.y + 6, '#E8E8E8');
+          else Font.draw(c, k === 'user' ? '输入用户名' : '输入密码', r.x + 4, r.y + 6, '#6E6E6E');
+        }
+      }
+    } finally { this.pass = pw; }
   }
   done() { const n = this.next; this.next = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
   offline() { Account.chooseOffline(); const n = this.offlineNext || this.next; this.next = null; this.offlineNext = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
@@ -165,12 +185,30 @@ class LoginScreen extends FormScreen {
   }
   submit() { this.go(false); }
   drawExtra(ui) {
-    const c = ui.ctx, cx = ui.w / 2, y = Math.max(100, Math.floor(ui.h / 2 - 90));
-    Font.center(c, '登录后：皮肤、披风全部解锁，存档同步到云端', cx, y - 8, '#FFFFFF');
-    Font.center(c, '注册一个账号，换手机也能接着玩', cx, y + 6, '#A0A0A0');
+    const c = ui.ctx, cx = ui.w / 2, H = ui.h, base = this.base;
+    const k = this.compact ? 0.82 : 1;
+    const Y = (v) => base + Math.round(v * k);
+    // 中间压暗一层，输入框和文字在模糊的菜单背景上更清楚
+    const gr = c.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, 'rgba(0,0,0,0.50)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.26)'); gr.addColorStop(1, 'rgba(0,0,0,0.60)');
+    c.fillStyle = gr; c.fillRect(0, 0, ui.w, H);
+    // 标题（两倍大的像素字 + 投影 + 两侧金线）
+    const ty = Y(8);
+    c.save(); c.translate(cx, ty); c.scale(2, 2);
+    Font.center(c, '登录 / 注册', 1, 1, 'rgba(0,0,0,0.6)');
+    Font.center(c, '登录 / 注册', 0, 0, '#FFD24A');
+    c.restore();
+    const half = Math.floor(Font.width('登录 / 注册'));
+    c.fillStyle = 'rgba(232,184,48,0.5)';
+    c.fillRect(cx - half - 32, ty + 3, 24, 1);
+    c.fillRect(cx + half + 8, ty + 3, 24, 1);
+    Font.center(c, fitText('登录后皮肤、披风全解锁，存档跟账号走', ui.w - 12), cx, Y(30), '#C8C8C8');
+    if (!this.compact) Font.center(c, fitText('第一次来：填好用户名和密码，点「注册新账号」', ui.w - 12), cx, Y(42), '#8E8E8E');
+    const nt = this.note; this.note = '';
     this.drawFields(ui);
-    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + 176, this.noteColor);
-    if (typeof GAME_BUILD !== 'undefined') Font.center(c, '版本 ' + GAME_BUILD, cx, ui.h - 12, '#707070');
+    this.note = nt;
+    if (nt) Font.center(c, fitText(nt, ui.w - 12), cx, this.compact ? H - 14 : H - 28, this.noteColor);
+    if (!this.compact && typeof GAME_BUILD !== 'undefined') Font.center(c, '版本 ' + GAME_BUILD, cx, H - 12, '#6A6A6A');
   }
   onEsc() { }
 }
