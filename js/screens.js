@@ -131,9 +131,11 @@ class TitleScreen extends MenuScreen {
       c.globalAlpha = 0.6; c.fillStyle = '#000'; c.fillRect(Math.floor(w / 2 - Font.width(q) / 2 - 4), l - 2, Font.width(q) + 8, 12); c.globalAlpha = 1;
       Font.center(c, q, w / 2, l, '#FFFF55');
     }
-    Font.draw(c, 'OpusMC · 仅在 B站 Toy 平台发布', 2, ui.h - 10, '#FFFFFF');
-    const t = '非官方作品-UP主自制toy';
-    Font.draw(c, t, ui.w - Font.width(t) - 2, ui.h - 10, '#FFFFFF');
+    // 左下角署名，右下角一句话（原版那样带 1 像素投影，压在草地上也看得清）
+    const shadow = (txt, x, y) => { c.save(); c.globalAlpha = 0.55; Font.draw(c, txt, x + 1, y + 1, '#000000'); c.restore(); Font.draw(c, txt, x, y, '#FFFFFF'); };
+    shadow('晨安制作', 2, ui.h - 10);
+    const t = '非官方作品 · 用心做的方块世界';
+    shadow(t, ui.w - Font.width(t) - 2, ui.h - 10);
   }
 }
 
