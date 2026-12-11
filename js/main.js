@@ -54,14 +54,67 @@ function bindInput(g) {
   });
   // the browser refuses the mouse lock (some browsers and app web views never give it): played with the mouse free
   // instead of the pause menu coming back each time "back to game" is clicked (players' feedback 2026-10-31, ~10)
-  document.addEventListener('pointerlockerror', () => { g.lockFails = (g.lockFails || 0) + 1; });
+  // (a soft refusal - asked with no click behind it, or again right after the player left the lock: game.js
+  // capturePointer marks the request with lockSoftAt - is not counted: the browser said nothing about itself. This
+  // listener runs before game.js's own, which then finds lockSoftAt cleared)
+  document.addEventListener('pointerlockerror', () => {
+    if (g.lockSoftAt && performance.now() - g.lockSoftAt < 1500) { g.lockSoftAt = 0; return; }
+    g.lockFails = (g.lockFails || 0) + 1;
+  });
   const freeMouse = () => g.lockFails > 0 && !locked() && !touchOn(g);
+  // a button let go where the page never heard it (Edge's mouse gestures take the right button's mouseup): the buttons
+  // the event says are down win - before, use stayed held and blocks went on being placed with nothing pressed
+  const syncButtons = (e) => {
+    if (typeof e.buttons !== 'number' || !g.rawMouse) return;
+    for (let b = 0; b < 3; b++) if (g.rawMouse[b] && !(e.buttons & [1, 4, 2][b])) {
+      g.rawMouse[b] = false;
+      for (const act of bindingsFor(g, 'Mouse' + b)) releaseAction(g, act);
+    }
+    unlockIfUp();
+  };
+  // a screen opened by a held button (right click on a chest, a villager): the lock is let go once the button is up
+  // (ui.open, g.unlockOnUp). Let go at once, the pointer jumped back with the button down - to Edge a right-button
+  // drag, its mouse gestures closed or left the page ("右键箱子 / 村民闪退", feedback 11-01 to 11-08)
+  const unlockIfUp = () => {
+    if (!g.unlockOnUp || (g.rawMouse && (g.rawMouse[0] || g.rawMouse[1] || g.rawMouse[2]))) return; // (side buttons aside)
+    g.unlockOnUp = false;
+    if (ui.screen && !ui.screen.keepPointer) g.releasePointer();
+  };
+  // a spike: one event far off the other way to the last (Chrome's lock without raw input as it puts the hidden pointer
+  // back). A fast flick is no spike - every move past 400 was dropped, the view did not follow (feedback 11-01 to 11-08);
+  // with raw input (g.lockRaw) nothing is dropped, as in vanilla
+  let lastMove = [0, 0], lastMoveT = 0;
+  const spike = (v, last) => Math.abs(v) > 400 && Math.abs(last) >= 8 && last * v < 0 && !(g.lockRaw && locked());
+  // the mouse left free (freeMouse): held against an edge of the page the view keeps turning that way - the pointer
+  // cannot go on and movementX stays 0 there ("鼠标到屏幕边缘就转不动", phones / tablets with a mouse, browsers that
+  // refuse the lock; the pointer itself is hidden while playing, ui.draw)
+  let edge = null, edgeT = 0, edgeRaf = 0;
+  const edgeTurn = (t) => {
+    if (!edge || !freeMouse() || ui.screen || g.state !== 'play') { edge = null; edgeRaf = 0; edgeT = 0; return; }
+    const dt = edgeT ? Math.min(0.1, (t - edgeT) / 1000) : 0; edgeT = t;
+    const p = g.player, st = g.settings, k = (st.sens * 0.006 + 0.0006) * 450 * dt; // (as 450 px a second)
+    p.yaw -= edge[0] * k * (st.invertX ? -1 : 1);
+    p.pitch = clamp(p.pitch - edge[1] * k * (st.invertY ? -1 : 1), -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
+    edgeRaf = requestAnimationFrame(edgeTurn);
+  };
+  // (free mouse: the first move back in the window is the whole way it went outside - dropped, the view jumped by it)
+  let reenter = false;
+  document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) { edge = null; reenter = true; } });
+  window.addEventListener('blur', () => { edge = null; reenter = true; });
   window.addEventListener('mousemove', (e) => {
+    syncButtons(e);
     if ((locked() || freeMouse()) && !ui.screen && g.state === 'play') {
-      const p = g.player, st = g.settings, s = st.sens * 0.006 + 0.0006;
-      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return; // browser glitch spikes
+      const p = g.player, st = g.settings, s = st.sens * 0.006 + 0.0006, now = performance.now(), last = now - lastMoveT < 100 ? lastMove : [0, 0];
+      if (reenter) { reenter = false; if (!locked()) return; }
+      if (spike(e.movementX, last[0]) || spike(e.movementY, last[1])) return;
+      lastMove = [e.movementX, e.movementY]; lastMoveT = now;
       p.yaw -= e.movementX * s * (st.invertX ? -1 : 1);
       p.pitch = clamp(p.pitch - e.movementY * s * (st.invertY ? -1 : 1), -Math.PI / 2 + 0.001, Math.PI / 2 - 0.001);
+      if (!locked()) {
+        const m = 2, ex = e.clientX <= m ? -1 : e.clientX >= innerWidth - 1 - m ? 1 : 0, ey = e.clientY <= m ? -1 : e.clientY >= innerHeight - 1 - m ? 1 : 0;
+        edge = ex || ey ? [ex, ey] : null;
+        if (edge && !edgeRaf) edgeRaf = requestAnimationFrame(edgeTurn);
+      } else edge = null;
     } else ui.mouseMove(e);
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -69,20 +122,35 @@ function bindInput(g) {
   // (Edge's mouse gestures start from a right-button drag on the page: the right button and its menu kept from it)
   window.addEventListener('contextmenu', (e) => { if (e.target !== ui.input) e.preventDefault(); }, true);
   window.addEventListener('mousedown', (e) => { if (e.button === 2 && e.target !== ui.input) e.preventDefault(); }, true);
+  // Edge / 360: their mouse gestures (a right-button drag: back, close the tab) are the browser's, past what the page can
+  // stop - the first right click in a world says where they are turned off (the first 3 sessions)
+  const gestureUA = /Edg\/|QIHU|360SE|360EE/i.test(navigator.userAgent || '');
+  let gestureTold = false;
+  const gestureTip = () => {
+    if (!gestureUA || gestureTold) return;
+    gestureTold = true;
+    const n = g.settings.gestureTip || 0;
+    if (n >= 3) return;
+    g.settings.gestureTip = n + 1; g.saveSettings();
+    ui.message('[提示] 浏览器的「鼠标手势」会把按住右键拖动当成后退或关闭网页；用不到的话，可以在浏览器设置里搜索「鼠标手势」关掉', '#FFFF55');
+  };
   window.addEventListener('mousedown', (e) => {
     if (e.target === ui.input) return;
     Sound.init();
+    syncButtons(e);
     if (ui.screen) { ui.mouseDown(e); return; }
     if (g.state !== 'play') return;
     if (!locked()) { g.capturePointer(); if (!freeMouse()) return; }
     if (e.button === 1) e.preventDefault();
     (g.rawMouse || (g.rawMouse = [false, false, false]))[e.button] = true;
     for (const act of bindingsFor(g, 'Mouse' + e.button)) pressAction(g, act, e);
+    if (e.button === 2) gestureTip();
   });
   window.addEventListener('mouseup', (e) => {
     if (ui.screen) { ui.mouseUp(e); }
     if (g.rawMouse) g.rawMouse[e.button] = false;
     for (const act of bindingsFor(g, 'Mouse' + e.button)) releaseAction(g, act);
+    unlockIfUp();
   });
   window.addEventListener('wheel', (e) => {
     if (ui.screen) { ui.wheelShift = e.shiftKey; ui.wheel(e.deltaY); return; }
@@ -109,10 +177,25 @@ Renderer.prototype.playerPreview = function (game, ui, x, y, w, h, opts) {
   // asynchronously: read into a pixel buffer, fenced, and copied out a frame or two later once the fence has
   // passed - a plain readPixels made the CPU wait for the whole frame (the world behind the inventory
   // included) every time the mouse moved
-  const P = game.player, gear = P ? [P.inv.sel, ...[P.inv.held, ...P.inv.slots.slice(36, 41)].map(s => s ? s.id + ':' + (s.dmg || 0) : 0)].join('/') : '';
-  // (the skin, the cape and its frame: the wardrobe's turning preview, skins.js / capes.js)
-  const look = P && typeof Skins !== 'undefined' ? Skins.texOf(game, P) + Skins.modelOf(game, P) + (Capes.of(game, P) || '') + Math.floor(performance.now() / 125) : '';
-  const key = (opts && opts.yaw !== undefined ? 'y' + opts.yaw.toFixed(2) : Math.round(ui.mouse.x) + ',' + Math.round(ui.mouse.y)) + ',' + x + ',' + y + ',' + W + ',' + H + ',' + gear + look;
+  // (a dyed piece's colour too: two leather chestplates swapped differ by it alone - the frame below no longer covers it)
+  const P = game.player, gear = P ? [P.inv.sel, ...[P.inv.held, ...P.inv.slots.slice(36, 41)].map(s => s ? s.id + ':' + (s.dmg || 0) + ':' + (s.color ?? '') : 0)].join('/') : '';
+  // (the skin, the cape and its frame: the wardrobe's turning preview, skins.js / capes.js. The frame (8 a second) only
+  // for an animated cape or the wardrobe, whose pet moves - and for 1.5 s after what is worn changed, as an armour or
+  // wing texture seen for the first time loads a moment later (emodel.js etex: null until then). Always in the key,
+  // the inventory drew the player again 8 times a second with nothing changed)
+  const cape = P && typeof Capes !== 'undefined' ? Capes.of(game, P) : null, cp = cape && Capes.get(cape), now = performance.now();
+  const look = P && typeof Skins !== 'undefined' ? Skins.texOf(game, P) + Skins.modelOf(game, P) + (cape || '') : '';
+  const worn = x + ',' + y + ',' + W + ',' + H + ',' + gear + look;
+  if (this.pvWorn !== worn) { this.pvWorn = worn; this.pvWornT = now; }
+  // (asked for every frame while its screen is open: a gap means the screen was opened again - drawn again once then,
+  // as what the key leaves out may have changed meanwhile: a crossbow loaded, a hat, a trim, where the compass points.
+  // Without it a reopened inventory showed the last picture until the mouse moved - on phones until a touch, 11-04)
+  if (now - (this.pvAt || -1e9) > 500) this.pvForce = true;
+  this.pvAt = now;
+  // (a held compass / clock turns in the hand - the frame keeps it going as before)
+  const dyn = (s) => /^(compass|recovery_compass|clock)$/.test(keyOfStack(s) || '');
+  const moving = (opts && opts.yaw !== undefined) || !!(cp && cp.frames && cp.frames.length > 1) || now - this.pvWornT < 1500 || !!(P && (dyn(P.inv.held) || dyn(P.inv.slots[40])));
+  const key = (opts && opts.yaw !== undefined ? 'y' + opts.yaw.toFixed(2) : Math.round(ui.mouse.x) + ',' + Math.round(ui.mouse.y)) + ',' + worn + (moving ? ',' + Math.floor(now / 125) : '');
   if (this.pv && this.pv.sync && this.pv.W === W && this.pv.H === H) {
     const pv = this.pv;
     if (gl.getSyncParameter(pv.sync, gl.SYNC_STATUS) !== gl.SIGNALED) return pv.cv;
@@ -124,7 +207,8 @@ Renderer.prototype.playerPreview = function (game, ui, x, y, w, h, opts) {
     pv.ctx.putImageData(pv.img, 0, 0);
     pv.key = pv.pendingKey;
   }
-  if (this.pv && this.pv.key === key) return this.pv.cv;
+  if (this.pv && this.pv.key === key && !this.pvForce) return this.pv.cv;
+  this.pvForce = false;
   if (!this.pv || this.pv.W !== W || this.pv.H !== H) {
     if (this.pv) {
       gl.deleteFramebuffer(this.pv.fb); gl.deleteTexture(this.pv.tex); gl.deleteRenderbuffer(this.pv.rb);

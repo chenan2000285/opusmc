@@ -18,7 +18,16 @@ const Account = {
     this.token = SUPA.st.token || '';
     if (SUPA.loggedIn) {
       const name = SUPA.st.name || (old && old.name) || '玩家';
-      this.data = { id: SUPA.st.uid, name, nick: name, created: (old && old.created) || Date.now(), unlocks: { follow: true, triple: true }, super: false, owned: [] };
+      // 保留账号里原有的东西（皮肤/披风的选择、昵称、颜色…），不能每次登录都重建一遍
+      this.data = Object.assign({}, old || {}, {
+        id: SUPA.st.uid, name, nick: (old && old.nick) || name,
+        created: (old && old.created) || Date.now(),
+        unlocks: { follow: true, triple: true }, super: false,
+        owned: (old && old.owned) || [],
+      });
+      // 账号里存过的外观（换设备也带回来）：云端比本地新就用云端的
+      const m = SUPA.st.meta || {};
+      if (m.look && (m.lookAt || 0) > (this.data.lookAt || 0)) { this.data.skin = m.look; this.data.lookAt = m.lookAt; }
       this.save();
     } else if (old) { this.data = null; this.save(); }
   },
@@ -32,7 +41,15 @@ const Account = {
   async signupUser(username, password) { await SUPA.signup(username, password); this.offline = false; this.sync(); this.save(); return this.data; },
   async loginCode() { throw new Error('现在用用户名和密码登录'); },
   async refresh() { try { await SUPA.restore(); } catch (e) { } this.sync(); return this.data; },
-  async update(fields) { if (this.data) Object.assign(this.data, fields || {}); this.save(); return this.data; },
+  async update(fields) {
+    if (this.data) Object.assign(this.data, fields || {});
+    if (fields && fields.skin && this.data) {
+      this.data.lookAt = Date.now();
+      try { await SUPA.setMeta({ look: this.data.skin, lookAt: this.data.lookAt }); } catch (e) { }
+    }
+    this.save();
+    return this.data;
+  },
   async logout() { SUPA.logout(); this.token = ''; this.data = null; this.save(); },
   async resetCode() { throw new Error('现在用用户名和密码登录，不再需要识别码'); },
   async remove() { SUPA.logout(); this.token = ''; this.data = null; this.save(); },

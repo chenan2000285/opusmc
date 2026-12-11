@@ -88,9 +88,9 @@ const Checkin = (() => {
       const get = async (path, body) => {
         let f;
         try { f = await fetch(base + path, body ? { method: 'POST', body: JSON.stringify(body) } : undefined); }
-        catch (e) { this.wait = 600000; throw new Error('连不上游戏服务器'); }
+        catch (e) { this.wait = 600000; throw new Error('游戏正在更新中…请稍后'); }
         if (f.status === 401) return null;
-        let j; try { j = await f.json(); } catch (e) { j = { error: '服务器没有回应（HTTP ' + f.status + '）' }; }
+        let j; try { j = await f.json(); } catch (e) { j = { error: '游戏正在更新中…请稍后' }; }
         if (!f.ok || j.error) throw new Error(j.error || 'HTTP ' + f.status);
         return j;
       };
@@ -199,7 +199,18 @@ class CheckinScreen extends MenuScreen {
   // the panel, its header, the scene, the bar; the slope's height at x; each day's stop on it
   geo() {
     const u = this.game.ui, n = Checkin.count(Checkin.st);
-    const W = Math.min(u.w - 8, 440), H = Math.min(u.h - 8, 270), x = Math.floor((u.w - W) / 2), y = Math.floor((u.h - H) / 2);
+    const W = Math.min(u.w - 8, 440);
+    let H = Math.min(u.h - 8, 270), x = Math.floor((u.w - W) / 2), y = Math.floor((u.h - H) / 2);
+    // inside Bilibili on a phone the container's capsule (… and ✕) floats over the top right corner whatever the safe
+    // area says (mobile.js closeRect): the panel - its × and the snowflakes - kept clear of it: moved left where the
+    // screen has room, else down and a little shorter (players, 11-06: the two ✕ on top of each other)
+    if (typeof Stage !== 'undefined' && Stage.inToy && !Stage.rot) {
+      const k = u.dpr / u.scale, cw = Math.ceil(110 * k), ch = Math.ceil(50 * k);
+      if (x + W > u.w - cw && y < ch) {
+        if (u.w - cw - W >= 4) x = u.w - cw - W;
+        else { y = ch + 2; H = Math.min(270, u.h - y - 4); }
+      }
+    }
     const P = { x, y, w: W, h: H };
     const bar = { x: x + 4, y: y + H - 50, w: W - 8, h: 46 };
     const scene = { x: x + 4, y: y + 34, w: W - 8, h: bar.y - (y + 34) };
@@ -547,7 +558,7 @@ class CheckinScreen extends MenuScreen {
     tl.call(this);
     const g = this.game;
     Checkin.load(g); // (each time the title opens, at most once a minute)
-    if (!Checkin.shown()) return;
+    if (!Checkin.shown() || !(typeof Live === 'undefined' || Live.on('title.checkin'))) return; // (the admin panel can hide it: js/live.js)
     const r = Checkin.titleRect(g.ui);
     this.widgets.push({ ...r, label: '签到', checkin: true, tip: ['开服签到：累计签 ' + Checkin.count() + ' 天，领原创装饰'], onClick: () => g.ui.open(new CheckinScreen(g, this)) });
   };
@@ -556,7 +567,7 @@ class CheckinScreen extends MenuScreen {
     pl.call(this);
     const g = this.game;
     Checkin.load(g);
-    if (!Checkin.shown()) return;
+    if (!Checkin.shown() || !(typeof Live === 'undefined' || Live.on('title.checkin'))) return;
     // (the top left: the menu's own rows change with rooms, the AI companion and local rooms; the top right is where the
     // touch HUD's pause button is - a second tap there to get back to the game opened this)
     this.widgets.push({ x: 4, y: 4, w: 54, h: 16, label: '签到', checkin: true, onClick: () => g.ui.open(new CheckinScreen(g, this)) });

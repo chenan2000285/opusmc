@@ -12,7 +12,7 @@ const Skins = (() => {
   let presetsP = null;
   function presets() {
     if (self.SKIN_PRESETS) return Promise.resolve(self.SKIN_PRESETS);
-    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js?v=' + (typeof GAME_BUILD !== 'undefined' ? String(GAME_BUILD).replace(/\./g, '') : '1'); s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
+    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js'; s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
     return presetsP;
   }
   // an image -> a 64 x 64 skin canvas (vanilla SkinTextureDownloader.processLegacySkin for 64 x 32 ones)
@@ -148,6 +148,9 @@ class WardrobeScreen extends FormScreen {
   // a sign-in reward not owned yet: to the sign-in card (checkin.js), else a line saying how
   toCheckin(id) {
     if (this.giftOf(id) && typeof NewsBoard !== 'undefined') { NewsBoard.open(this.game, this, false); return; }
+    const inf = typeof Cosmetics !== 'undefined' && Cosmetics.info(id);
+    if (inf && inf.go === 'mods' && typeof openModsScreen === 'function') { openModsScreen(this.game, this); return; }
+    if (inf && inf.how) { this.say(inf.how[0]); return; }
     if (typeof CheckinScreen !== 'undefined' && typeof Checkin !== 'undefined' && Checkin.shown()) this.game.ui.open(new CheckinScreen(this.game, this));
     else this.say('签到活动奖励：活动期间每天登录签到，累计签到就能领');
   }
@@ -157,11 +160,14 @@ class WardrobeScreen extends FormScreen {
   giftOf(id) { return !!id && typeof NewsBoard !== 'undefined' && (NewsBoard.list || []).some((x) => x.gift === id && !x.draft); }
   evHow(id) {
     if (this.giftOf(id)) return ['公告里的礼物', '点一下去领取'];
+    // (one given some other way - cosmetics.js LIST: how)
+    const inf = typeof Cosmetics !== 'undefined' && Cosmetics.info(id);
+    if (inf && inf.how) return inf.how;
     const st = typeof Checkin !== 'undefined' && Checkin.st, R = st && st.event && Array.isArray(st.event.rewards) ? st.event.rewards : [];
     const i = R.indexOf(id);
     return [i >= 0 ? '签到第 ' + (i + 1) + ' 天' : '签到活动奖励', ...(typeof Checkin !== 'undefined' && Checkin.shown() ? ['点一下去签到'] : [])];
   }
-  pv() { const u = this.game.ui; return { x: Math.max(8, Math.floor(u.w / 2 - 190)), y: 26, w: 110, h: Math.min(170, Math.max(90, Math.round(u.h * 0.40))) }; }
+  pv() { const u = this.game.ui; return { x: Math.max(8, Math.floor(u.w / 2 - 190)), y: 26, w: 110, h: 170 }; }
   layout() {
     const u = this.game.ui, g = this.game, P = this.pv(), x0 = P.x + P.w + 10, W = Math.min(270, u.w - x0 - 8);
     this.fields = {}; this.widgets = [];

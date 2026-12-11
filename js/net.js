@@ -22,6 +22,8 @@ const toYaw = (deg) => Math.PI - deg / R2D, fromYaw = (rad) => 180 - rad * R2D;
 // this game's face order (-x +x -y +y -z +z) -> vanilla's Direction (down up north south west east)
 const NET_FACE = [4, 5, 0, 1, 2, 3];
 const oursToWin = (i) => i === 40 ? 45 : i < 9 ? 36 + i : i < 36 ? i : 5 + i - 36; // 40: the offhand (window slot 45)
+// the render distance told to the server (vanilla's options range; the proxy keeps it within the server's)
+const netRd = (g) => clamp(Math.round(+(g.settings && g.settings.renderDist) || 10), 2, 32);
 // set_player_inventory numbering: 0-8 hotbar, 9-35 main, 36-39 armour from the feet up
 const pinvToOurs = (s) => s < 36 ? s : s <= 39 ? 36 + 39 - s : -1;
 // two stacks of the same item that may merge (same components; unknown items by their name)
@@ -51,7 +53,8 @@ class NetPlayer extends Mob {
     const swing = lerp(this.limbSwing - this.limbAmt, this.limbSwing, a) * 0.6662, amt = this.limbAmt;
     const l = Math.cos(swing) * 1.4 * amt, r = -l;
     const t = this.swingT > 0 ? clamp((6 - this.swingT + a) / 6, 0, 1) : 0, sw = Math.sin(t * Math.PI);
-    const P = { head: { ry: this.headYaw, rx: this.pitch }, rarm: { rx: r * 0.7 + sw * 1.5 }, larm: { rx: l * 0.7 }, rleg: { rx: l }, lleg: { rx: r } };
+    const off = this.swingHand === 'off'; // (the off hand's swing: animation 3)
+    const P = { head: { ry: this.headYaw, rx: this.pitch }, rarm: { rx: r * 0.7 + (off ? 0 : sw * 1.5) }, larm: { rx: l * 0.7 + (off ? sw * 1.5 : 0) }, rleg: { rx: l }, lleg: { rx: r } };
     if (this.sneaking) { P.body = { rx: -0.5, t: [0, -1.73 / 16, 5.75 / 16] }; P.head.t = [0, -4.2 / 16, 0]; }
     if (this.vehicleRef) { P.rleg = { rx: 1.4137167, ry: -0.31415927 }; P.lleg = { rx: 1.4137167, ry: 0.31415927 }; } // sitting in a boat or minecart
     else if (this.netSwim) return swimLimbs(P, lerp(this.limbSwing - this.limbAmt, this.limbSwing, a), this.swimming);
@@ -89,6 +92,8 @@ function netVehicleTick() {
   if (this.lerpN > 0) { const k = 1 / this.lerpN; for (let i = 0; i < 3; i++) this.pos[i] += (this.netPos[i] - this.pos[i]) * k; this.lerpN--; }
   if (this.netYaw !== undefined) this.yaw += angDiff(this.netYaw + (this.netYawOff || 0), this.yaw) * 0.5;
   if (this.hurtT > 0) this.hurtT--;
+  // (Boat.tick sets this for a boat steered here only: a sunk one would still draw its water patch)
+  if (this instanceof Boat) { const ws = this.waterState(); this.status = ws.under ? 'under' : ws.top !== null ? 'water' : 'air'; }
   if (this.rider) { if (this.rider === p) p.followVehicle(this); else { const s = this.seat(); this.rider.pos = s; this.rider.netPos = s.slice(); this.rider.lerpN = 0; } }
 }
 function netItemTick() {
@@ -129,53 +134,28 @@ class NetClient {
     this.stateMap = null; this.bookStates = new Set(); this.lecternBooks = new Set(); this.biomes = []; this.minY = -64; this.ents = new Map(); this.players = new Map();
     this.unknown = new Map(); this.missing = new Map(); this.stats = { chunks: 0, msgs: 0 };
     this.inv = new Array(40).fill(null); this.w0x = new Array(5).fill(null); this.off = null; this.win = null; this.sentSel = -1; this.unknownItems = new Set(); this.eid = 0; this.pendingItems = new Map();
-    let ws;
-    try { ws = this.ws = new WebSocket(url); }
-    catch (error) {
-      this.connectTimer = setTimeout(() => { if (!this.closed && this.g.net === this) this.fail('联机地址无效：' + error.message); }, 0);
-      return;
-    }
-    const current = () => !this.closed && this.g.net === this && this.ws === ws;
-    const wait = (ms, reason) => {
-      clearTimeout(this.connectTimer);
-      this.connectTimer = setTimeout(() => { if (current()) this.fail(reason); }, ms);
-    };
-    wait(15000, '连接房间服务超时，请检查本地启动窗口与网络');
+    const ws = this.ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => {
-      if (!current()) return;
-      wait(30000, '房间服务没有回应加入请求');
-      ws.send(JSON.stringify({ t: 'hello', name, version: 1, proto: 1, room: opts.room, key: opts.key,
-        token: (opts.room && typeof Account !== 'undefined' && Account.token) || undefined,
-        rd: Math.max(2, Math.min(32, game.settings.renderDist | 0)) }));
-    };
-    ws.onmessage = (e) => {
-      if (!current()) return;
-      this.stats.msgs++;
-      try {
-        if (typeof e.data === 'string') {
-          const message = JSON.parse(e.data);
-          if (message.t === 'login') { this.loginReceived = true; clearTimeout(this.connectTimer); }
-          else if (message.t === 'queue') clearTimeout(this.connectTimer);
-          else if (!this.loginReceived && ['notice', 'room', 'states'].includes(message.t)) wait(120000, '等待房间服务器启动超时，请重新进入');
-          this.onMessage(message);
-        } else this.onBinary(e.data);
-      } catch (err) {
-        console.error('net', err);
-        if (!this.loginReceived) this.fail('无法读取房间初始化数据：' + err.message);
-      }
-    };
-    ws.onerror = () => { if (current()) this.fail(opts.room ? '连不上联机服务器，请确认本地启动窗口仍在运行' : '无法连接到联机中转 ' + url); };
-    ws.onclose = (event) => { if (current()) this.fail(event.reason || '与服务器的连接已断开（' + event.code + '）'); };
+    // (rd: this player's render distance - the proxy asks the server for no more chunks than that, like vanilla's client
+    // information; it asked for 10 whatever the client's: a phone at 6 got 473 chunks out to 11 rings, 26 MB in 20 s on
+    // the local test server, now 265 and 16 MB, 11-03)
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, version: 1, proto: 1, room: opts.room, key: opts.key, token: (opts.room && typeof Account !== 'undefined' && Account.token) || undefined, rd: netRd(game) }));
+    ws.onmessage = (e) => { this.stats.msgs++; try { if (typeof e.data === 'string') this.onMessage(JSON.parse(e.data)); else this.onBinary(e.data); } catch (err) { console.error('net', err); } };
+    ws.onerror = () => { if (!this.closed) this.fail(opts.room ? '游戏正在更新中…请稍后' : '无法连接到联机中转 ' + url + '（中转程序没有启动？）'); };
+    ws.onclose = () => { if (!this.closed) this.fail('游戏正在更新中…请稍后'); };
   }
   send(o) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
-  close() { this.closed = true; clearTimeout(this.connectTimer); try { this.ws?.close(); } catch (e) { } }
+  // the render distance for the server (session.js writes it as the client information): when it changed, a second
+  // after the last change - a slider dragged, or 自动画质 stepping it, is one message
+  sendSettings() { const rd = netRd(this.g); if (rd === this.sentRd) return; this.sentRd = rd; this.send({ t: 'settings', rd }); }
+  settingsSoon() { clearTimeout(this.rdTimer); this.rdTimer = setTimeout(() => { if (!this.closed && this.g.net === this) this.sendSettings(); }, 1000); }
+  close() { this.closed = true; clearTimeout(this.rdTimer); try { this.ws.close(); } catch (e) { } }
   fail(reason) {
     if (this.closed) return;
     this.closed = true;
     const g = this.g;
     g.leaveServer();
-    g.ui.open(new ConfirmScreen(g, '连接已断开', reason, '返回标题画面', () => g.ui.open(new TitleScreen(g))));
+    g.ui.open(new ConfirmScreen(g, reason === '游戏正在更新中…请稍后' ? '游戏正在更新中' : '连接已断开', reason === '游戏正在更新中…请稍后' ? '请稍后再试' : reason, '返回标题画面', () => g.ui.open(new TitleScreen(g))));
   }
 
   // ---- JSON messages ----
@@ -200,7 +180,8 @@ class NetClient {
         break;
       }
       case 'biomes': this.biomes = m.list.map((n) => Math.max(VB_BASE, vbiomeIndex(n))); break;
-      case 'login': this.eid = m.eid; this.enterWorld(m, true); break;
+      // (the render distance again once in the game: the room service passes on a hello of its own, without it)
+      case 'login': this.eid = m.eid; this.enterWorld(m, true); this.sentRd = null; this.sendSettings(); break;
       case 'respawn': this.enterWorld(m, false); break;
       case 'pos': {
         const r = m.rel || {};
@@ -211,6 +192,7 @@ class NetClient {
         p.pitch = r.pitch ? p.pitch - m.pitch / R2D : -m.pitch / R2D;
         p.prev = [...p.pos]; p.vel = [0, 0, 0]; p.fallDist = 0;
         this.send({ t: 'tpok', id: m.id });
+        this.posDue = true; // (vanilla answers a teleport with its position at once, its chunk there or not)
         break;
       }
       case 'abilities': p.flying = !!(m.flags & 2); p.canFly = !!(m.flags & 4); break;
@@ -244,7 +226,7 @@ class NetClient {
       }
       case 'vmove': { const v = p.vehicle; if (v) { v.pos = [m.x, m.y - this.minY, m.z]; v.yaw = toYaw(m.yaw); v.vel = [0, 0, 0]; } break; }
       case 'remove': for (const id of m.ids) { const e = this.ents.get(id); if (e) { e.dead = true; this.ents.delete(id); } this.pendingItems.delete(id); } break;
-      case 'anim': { const e = this.ents.get(m.id); if (e && m.a === 0) e.swingT = 6; break; }
+      case 'anim': { const e = this.ents.get(m.id); if (e && (m.a === 0 || m.a === 3)) { e.swingT = 6; e.swingHand = m.a === 3 ? 'off' : 'main'; } break; }
       case 'hurt': {
         if (m.id === this.eid) { p.hurtTime = 10; Sound.ev('entity.player.hurt', p.pos, 1, 1); break; }
         const e = this.ents.get(m.id); if (e) e.hurtTime = 10; break;
@@ -299,7 +281,8 @@ class NetClient {
       case 'xp': p.xp = g.xpTotalFor(m.level) + Math.round(m.bar * g.xpNeeded(m.level)); break;
       case 'death': this.deathMsg = m.msg; g.ui.message(m.msg); break;
       // ---- what entities hold and look like ----
-      case 'equip': { const e = this.ents.get(m.id); if (e) { const s = this.stackIn(m.item); e.heldId = s && !s.unk ? s.id : null; } break; }
+      // (only the slots that changed come: no main hand in it leaves what it holds alone)
+      case 'equip': { const e = this.ents.get(m.id); if (e && m.item !== undefined) { const s = this.stackIn(m.item); e.heldId = s && !s.unk ? s.id : null; } break; }
       case 'meta': {
         const e = this.ents.get(m.id) || this.pendingItems.get(m.id);
         if (!e) break;
@@ -307,12 +290,14 @@ class NetClient {
         if (m.item !== undefined && e instanceof ItemEntity) {
           const s = this.stackIn(m.item);
           if (s && !s.unk) { e.stack = s; if (this.pendingItems.delete(m.id)) { g.entities.push(e); this.ents.set(m.id, e); } }
-        }
+        } else if (m.item && e.netPotion) { const s = this.stackIn(m.item); if (s) e.netPot = s.pot; }
         break;
       }
       case 'collect': { const e = this.ents.get(m.id); if (e) { e.dead = true; this.ents.delete(m.id); if (m.by === this.eid) Sound.pop && Sound.pop(p.pos); } break; }
       case 'status': { const e = this.ents.get(m.id); if (e && m.s === 3) e.deathTime = 1; break; }
       case 'kick': this.fail(m.reason || '被服务器断开'); break;
+      // the admin panel changed a live setting (js/live.js): read them again now
+      case 'live': if (typeof Live !== 'undefined') Live.fetch(m.v); break;
       // the room service: waiting for the room's server, then which room this is
       case 'notice': if (g.ui.screen instanceof LoadingScreen) { g.ui.screen.text = m.text; g.ui.screen.setQueue(null); } else g.ui.message(m.text, '#AAAAAA'); break;
       // the server's rooms are full: this room waits its turn (rooms.js queue)
@@ -359,10 +344,12 @@ class NetClient {
     const w = this.g.world; if (!w) return;
     const v = this.stateMap[s] || 0, yy = y - this.minY;
     // the cell's water comes with the server's state (taken off first: world.setBlock would leave it as water)
-    const ch = w.getChunk(x >> 4, z >> 4), i = (yy << 8) | ((z & 15) << 4) | (x & 15), was = !!(ch && ch.wl && ch.wl.delete(i));
+    const ch = w.getChunk(x >> 4, z >> 4), i = (yy << 8) | ((z & 15) << 4) | (x & 15), old = ch ? ch.getB(i) : 0, was = !!(ch && ch.wl && ch.wl.delete(i));
     w.setBlock(x, yy, z, v >> 8, v & 255, 0);
     if (ch && this.wlStates[s]) (ch.wl || (ch.wl = new Set())).add(i);
     if (ch && was !== !!this.wlStates[s]) w.markBlock(ch, x & 15, yy, z & 15);
+    // (a sea pickle's light comes with its water, set after world.setBlock looked)
+    if (ch && (was || this.wlStates[s]) && (WET_EMIT[old] || WET_EMIT[v >> 8])) w.relight(x, yy, z);
     const k = x + ',' + yy + ',' + z;
     if (this.bookStates.has(s)) this.lecternBooks.add(k); else this.lecternBooks.delete(k);
   }
@@ -494,6 +481,7 @@ class NetClient {
     if (id === undefined) { this.unknownItems.add(o.n); s.id = ITEM_KEY.stone; s.unk = o.n; }
     if (o.x) s.x = o.x;
     if (o.name) s.name = o.name;
+    if (o.lore) s.lore = o.lore;
     if (o.e) s.e = o.e;
     if (o.pot) s.pot = o.pot;
     if (o.g !== undefined) s.g = o.g;
@@ -728,6 +716,11 @@ class NetClient {
       // survival: the inventory is the server's (moved around through windows)
       for (let i = 0; i < 40; i++) if (!sameStack(p.inv.slots[i], this.inv[i])) { this.applyInv(); break; }
     }
+    // the player's chunk not here yet (the player stands still, game.js tick): no move, look or keys - vanilla's client
+    // doesn't tick its player there - only the end of the tick. A position every tick of hanging in the air is what a
+    // server without allow-flight kicks for flying; the answer to a teleport still goes (posDue)
+    if (!p.loadedHere() && !this.posDue) { this.send({ t: 'tick' }); return; }
+    this.posDue = false;
     const input = g.ui.screen ? null : g.readInput();
     const keys = input && { f: input.fwd > 0, b: input.fwd < 0, l: input.strafe < 0, r: input.strafe > 0, j: input.jump, s: input.sneak, sp: !!p.sprinting };
     const v = p.vehicle;
@@ -878,10 +871,12 @@ const NET_SCREEN = {
     if (list.length === 1) this.net.click(this, list[0].v, b, 0); else if (ui.cursor) this.net.drag(this, list, b);
   },
   key(ui, ev) {
-    const k = ev.key, s = this.slotAt(ui.mouse.x, ui.mouse.y), n = this.net;
-    if (k >= '1' && k <= '9') { if (s && !ui.cursor) n.click(this, s.v, +k - 1, 2); return true; }
-    if (k === 'f' || k === 'F') { if (s && !ui.cursor) n.click(this, s.v, 40, 2); return true; }
-    if (k === 'q' || k === 'Q') { if (s && !ui.cursor && s.get()) n.click(this, s.v, ev.ctrlKey ? 1 : 0, 4); return true; }
+    // (the keys as bound - ContainerScreen.key)
+    const acts = bindingsFor(this.game, ev.code), s = this.slotAt(ui.mouse.x, ui.mouse.y), n = this.net, hb = acts.find((a) => a.startsWith('hotbar.'));
+    if (acts.includes('inventory')) return false;
+    if (hb) { if (s && !ui.cursor) n.click(this, s.v, +hb.slice(7) - 1, 2); return true; }
+    if (acts.includes('swapOffhand')) { if (s && !ui.cursor) n.click(this, s.v, 40, 2); return true; }
+    if (acts.includes('drop')) { if (s && !ui.cursor && s.get()) n.click(this, s.v, ev.ctrlKey ? 1 : 0, 4); return true; }
     return false;
   },
   // closing: the server puts the cursor's and the crafting grid's items back (and says so)
@@ -927,6 +922,8 @@ function netItemLines(stack, lines) {
     lines.splice(1, 0, ...stack.e.map(([k, l]) => ({ text: (NET_ENCH_CN[k] || k) + (NET_ENCH_ONE.has(k) && l === 1 ? '' : ' ' + romanNum(l)), color: /curse/.test(k) ? '#FF5555' : '#AAAAAA' })));
   }
   if (stack.name) lines[0].text = stack.name;
+  // the lines under the name (a minigame shop's prices: minigame.js Legacy), in their first colour; vanilla's purple
+  if (stack.lore && typeof Legacy !== 'undefined') for (const l of stack.lore) lines.push({ text: Legacy.strip(l) || ' ', color: Legacy.first(l, '#AA00AA') });
   return lines;
 }
 
@@ -950,12 +947,17 @@ Game.prototype.netInteraction = function () {
       if (def.food && p.useT >= 52) { p.usingItem = null; p.useT = 0; }
     }
   }
-  if (this.mouseBtn[0]) {
+  // (no attacking or mining while an item is in use, and a spear mines nothing: vanilla's client, as handleInteraction)
+  const spear = typeof isSpear === 'function' && p.inv.held && ITEMS[p.inv.held.id] && isSpear(ITEMS[p.inv.held.id].key);
+  // (a spear's click does nothing before a full charge: vanilla minimum_attack_charge 1, as spearJab)
+  const spearWait = spear && this.attackStrength(0.1) < 1;
+  if ((this.mouseBtn[0] || this.mouseClicked0) && !p.usingItem) { // (a click let go within the tick counts too: handleInteraction)
     if (this.targetEntity) {
       const e = this.targetEntity;
-      if (this.mouseClicked0 && this.attackCd <= 0 && e.netId != null) { n.send({ t: 'attack', id: e.netId }); n.send({ t: 'swing' }); p.swing(); p.attackT = 0; this.attackCd = 4; }
+      if (this.mouseClicked0 && this.attackCd <= 0 && e.netId != null && !spearWait) { n.send({ t: 'attack', id: e.netId }); n.send({ t: 'swing' }); p.swing(); p.attackT = 0; this.attackCd = 4; }
       this.breaking = null;
-    } else if (this.target) {
+    } else if (this.target && spear) { this.breaking = null; if (this.mouseClicked0 && !spearWait) { p.swing(); n.send({ t: 'swing' }); p.attackT = 0; } }
+    else if (this.target) {
       const t = this.target, key = t.pos.join(','), b = BLOCKS[t.id];
       if (this.mode === 'creative') {
         if (this.attackCd <= 0) {
@@ -972,12 +974,13 @@ Game.prototype.netInteraction = function () {
           if (this.breaking.progress >= 1) { n.dig(2, t); this.netBreak(t.pos); this.breaking = null; this.attackCd = 5; }
         }
       }
-    } else { this.breaking = null; if (this.mouseClicked0) { p.swing(); n.send({ t: 'swing' }); } }
+    } else { this.breaking = null; if (this.mouseClicked0 && !spearWait) { p.swing(); n.send({ t: 'swing' }); if (spear) p.attackT = 0; } }
   } else this.breaking = null;
   // a block given up half-mined
   if (n.digging && (!this.breaking || this.breaking.key !== n.digging.key)) { n.dig(1, n.digging.t); n.digging = null; }
   this.mouseClicked0 = false;
-  if (this.mouseBtn[2] && this.useCd <= 0 && !p.usingItem) this.netUse();
+  if ((this.mouseBtn[2] || this.useClicked) && this.useCd <= 0 && !p.usingItem) this.netUse();
+  this.useClicked = false;
 };
 // items with no use on a block (Item.useOn passes), so a right click at a block uses them in the air too
 const NET_USE_ON_PASS = /^(snowball|egg|blue_egg|brown_egg|ender_pearl|splash_potion|lingering_potion|experience_bottle|ender_eye|wind_charge|fishing_rod|bucket|water_bucket|lava_bucket|(cod|salmon|pufferfish|tropical_fish|axolotl|tadpole)_bucket|map|bundle|\w+_bundle|elytra|crossbow|knowledge_book|turtle_helmet|\w+_(helmet|chestplate|leggings|boots))$/;
@@ -985,24 +988,50 @@ const NET_USE_ON_PASS = /^(snowball|egg|blue_egg|brown_egg|ender_pearl|splash_po
 Game.prototype.netUse = function () {
   const p = this.player, n = this.net, held = p.inv.held, def = held && ITEMS[held.id], t = this.target;
   this.useCd = 4;
-  if (this.targetEntity && this.targetEntity.netId != null) {
-    n.send({ t: 'interact', id: this.targetEntity.netId, x: 0, y: this.targetEntity.h / 2, z: 0, sneak: p.sneaking });
-    p.swing(); n.send({ t: 'swing' }); return;
-  }
   // held to use (the server times it; letting go says so): food, drinks, bows, crossbows, shields, tridents, spears
-  const usable = !!def && !!(def.food || /^(bow|potion|milk_bucket|honey_bottle|shield|trident|crossbow|spyglass|goat_horn|brush)$|_spear$/.test(def.key)) && !(def.key === 'crossbow' && held.charged);
+  const heldUse = (st, d) => !!d && !!(d.food || /^(bow|potion|milk_bucket|honey_bottle|shield|trident|crossbow|spyglass|goat_horn|brush)$|_spear$/.test(d.key)) && !(d.key === 'crossbow' && st.charged);
+  const usable = heldUse(held, def);
+  // the other hand's turn (vanilla's client tries it when the main hand passes): the main hand has no use of its own
+  // and no tool that works on the aimed block, the other hand's item has one - only its shield and blocks were ever
+  // tried, so its food, bow, crossbow, spear, wind charge, firework or potion did nothing ("副手的东西不能用")
+  const off = p.inv.slots[40], od = off && ITEMS[off.id], offHeld = heldUse(off, od);
+  const tb = t && !this.targetEntity && BLOCKS[t.id], blockUse = !!(tb && (tb.onUse || tb.door || tb.trapdoor || tb.gate || tb.bed));
+  // what an axe, shovel or hoe does to the aimed block (vanilla useOn; anywhere else, or at the air or a mob, it
+  // passes): an axe strips, scrapes or takes wax off (not with a shield in the other hand unless sneaking), a shovel
+  // makes a path or puts a campfire out, a hoe tills
+  const toolOn = () => {
+    const tt = def.tool.type, tk = tb.key, [x, y, z] = t.pos, w = this.world, airUp = !w.getBlock(x, y + 1, z);
+    if (tt === 'axe') {
+      const cu = copperInfo(tk);
+      return !(od && od.key === 'shield' && !p.sneaking) && ((STRIP.test(tk) && !tk.startsWith('stripped_') && BID['stripped_' + tk] !== undefined) || !!(cu && (cu.waxed || cu.stage > 0)));
+    }
+    if (tt === 'shovel') return t.face !== 2 && ((PATHABLE.has(tk) && airUp) || (/campfire$/.test(tk) && Features.propOf(t.id, w.getMeta(x, y, z), 'lit') === 'true'));
+    if (tt === 'hoe') return tk === 'rooted_dirt' || (/^(grass_block|dirt|dirt_path|coarse_dirt)$/.test(tk) && t.face !== 2 && airUp);
+    return false;
+  };
+  const idle = !usable && !(def && (NET_USE_ON_PASS.test(def.key) || /_(boat|raft)$/.test(def.key))) && !this.mainHandBusy(held, def) && !(def && def.tool && tb && toolOn());
+  const offTurn = !!od && idle && (offHeld || NET_USE_ON_PASS.test(od.key) || od.key === 'firework_rocket') && !(blockUse && !p.sneaking);
+  if (this.targetEntity && this.targetEntity.netId != null) {
+    const e = this.targetEntity;
+    n.send({ t: 'interact', id: e.netId, x: 0, y: e.h / 2, z: 0, sneak: p.sneaking });
+    // most mobs have nothing to do with an empty hand or a weapon (PASS): on to the other hand - its shield goes up
+    // with the crosshair on a mob ("准星对着生物时右键不能举盾"); not at one that trades, carries a rider, sits down
+    // or hands an item back (vanilla mobInteract SUCCESS)
+    const takes = /^(villager|wandering_trader|horse|donkey|mule|llama|trader_llama|camel|camel_husk|zombie_horse|skeleton_horse)$/.test(e.type) ? !e.baby
+      : /^(pig|strider)$/.test(e.type) ? !!e.saddled && !e.baby : /^(wolf|cat|parrot|nautilus|zombie_nautilus)$/.test(e.type) ? !!e.owner
+      : e.type === 'happy_ghast' ? !!e.harness : e.type === 'allay' ? !!e.hand : e.type === 'copper_golem' && !!(def && def.tool && def.tool.type === 'axe');
+    if (!(offTurn && (!def || def.tool || def.attack) && e instanceof Mob && !takes)) { p.swing(); n.send({ t: 'swing' }); return; }
+  }
   // books open their screen here (like vanilla's client); the pages go back with edit_book
   if (def && /^(writable_book|written_book)$/.test(def.key) && !(t && BLOCKS[t.id].key === 'lectern')) { this.ui.open(new BookScreen(this, held, def.key === 'writable_book')); return; }
   // boats are put down by using the item (on water too), not on a block
   const itemUse = !!def && /_(boat|raft)$/.test(def.key);
-  // an offhand shield goes up when the main hand has nothing to do
-  const off = p.inv.slots[40];
   // (not at a block with a use of its own - doors, trapdoors, gates and beds too: the shield went up and the door
-  // stayed shut, 10-31 feedback)
-  const tb = t && BLOCKS[t.id], blockUse = !!(tb && (tb.onUse || tb.door || tb.trapdoor || tb.gate || tb.bed));
-  if (off && ITEMS[off.id].key === 'shield' && !this.mainHandBusy(held, def) && !(blockUse && !p.sneaking)) {
+  // stayed shut, 10-31 feedback; a firework at a block is launched from it, below)
+  if (offTurn && !(od.key === 'firework_rocket' && t && !this.targetEntity && !p.gliding)) {
     n.send({ t: 'use', hand: 'off', yaw: fromYaw(p.yaw), pitch: -p.pitch * R2D });
-    p.usingItem = off.id; p.useHand = 'off'; p.useT = 0; return;
+    if (offHeld && (!od.food || p.food < 20 || this.mode === 'creative' || od.key === 'golden_apple')) { p.usingItem = off.id; p.useHand = 'off'; p.useT = 0; }
+    return;
   }
   if (t && !itemUse && (!usable || (BLOCKS[t.id].onUse && !p.sneaking))) {
     const pt = t.point || [t.pos[0] + 0.5, t.pos[1] + 0.5, t.pos[2] + 0.5];
@@ -1014,12 +1043,14 @@ Game.prototype.netUse = function () {
     if (pass) { n.send({ t: 'use', yaw: fromYaw(p.yaw), pitch: -p.pitch * R2D }); p.swing(); n.send({ t: 'swing' }); return; }
     // the other hand's block or torch when the main hand has nothing to do there (vanilla's client tries the other
     // hand after the main one passes; only the main hand went, 10-31 feedback)
-    const od = off && ITEMS[off.id], idle = !this.mainHandBusy(held, def) && (!def || !def.tool || /^(sword|pickaxe)$/.test(def.tool.type));
-    if (od && (od.block !== undefined || od.places) && !od.armor && idle && !(blockUse && !p.sneaking)) {
+    const offPlace = !!(od && (od.block !== undefined || od.places || od.key === 'firework_rocket') && !od.armor && idle && !(blockUse && !p.sneaking));
+    if (offPlace) {
       n.send({ t: 'place', hand: 'off', x: t.pos[0], y: t.pos[1] + n.minY, z: t.pos[2], face: NET_FACE[t.face] ?? 1,
         cx: clamp(pt[0] - t.pos[0], 0, 1), cy: clamp(pt[1] - t.pos[1], 0, 1), cz: clamp(pt[2] - t.pos[2], 0, 1) });
     }
-    if (held) p.swing(); n.send({ t: 'swing' });
+    // (placing from the other hand swings that hand here)
+    if (offPlace && p.swingOff) p.swingOff(); else if (held) p.swing();
+    n.send(offPlace ? { t: 'swing', hand: 'off' } : { t: 'swing' });
     return;
   }
   if (!def) return;
@@ -1038,7 +1069,6 @@ Game.prototype.netBreak = function (pos) {
   this.flushMesh();
 };
 Game.prototype.joinServer = function (url, name) {
-  this.net?.close();
   if (this.world) { this.unloadAll(); this.world = null; }
   this.net = new NetClient(this, url, name);
   this.ui.open(new LoadingScreen(this, '正在连接…'));
@@ -1068,8 +1098,13 @@ Game.prototype.netTick = function () {
 const RoomService = {
   base() {
     const q = new URLSearchParams(location.search).get('rooms');
-    const base = String(q || (window.NET_CONFIG && NET_CONFIG.rooms) || '').replace(/\/+$/, '');
-    return window.NET_CONFIG?.official && base === 'https://xz.honghemc.cn:8443' ? location.origin + '/official' : base;
+    const cfg = String((window.NET_CONFIG && NET_CONFIG.rooms) || '');
+    // a test page on this machine (localhost, *.localhost, *.test) leaves the live service alone unless ?rooms= says
+    // otherwise: it refuses those pages anyway, and each refusal counted against the developer's address until it
+    // was banned (2026-11-03)
+    // (本地版: NET_CONFIG.rooms 就是这台机器上的游戏服务器，localhost 也要用它)
+    if (!q && !cfg && /^(localhost|127\.|\[::1\])|\.(localhost|test)$/.test(location.hostname)) return '';
+    return String(q || cfg).replace(/\/+$/, '');
   },
   ws() { return this.base().replace(/^http/, 'ws') + '/ws'; },
   // this browser's own key: rooms it made and names it took belong to it
@@ -1086,7 +1121,7 @@ const RoomService = {
       x.setRequestHeader('Content-Type', 'text/plain'); // (the bytes as they are; text/plain so no preflight - account.js)
       x.upload.onprogress = (e) => { if (e.lengthComputable && progress) progress(e.loaded / e.total); };
       x.onload = () => { let j = null; try { j = JSON.parse(x.responseText); } catch (e) { } if (x.status === 200 && j && !j.error) resolve(j); else reject(new Error((j && j.error) || 'HTTP ' + x.status)); };
-      x.onerror = () => reject(new Error('连不上联机服务器'));
+      x.onerror = () => reject(new Error('游戏正在更新中…请稍后'));
       x.send(bytes);
     });
   },
@@ -1094,8 +1129,8 @@ const RoomService = {
     let r;
     // (sent as plain text: no preflight - account.js)
     try { r = await fetch(this.base() + path, body ? { method: 'POST', body: JSON.stringify(body) } : {}); }
-    catch (e) { throw new Error('连不上联机服务器'); }
-    const j = await r.json().catch(() => ({ error: '联机服务器没有回应' }));
+    catch (e) { throw new Error('游戏正在更新中…请稍后'); }
+    const j = await r.json().catch(() => ({ error: '游戏正在更新中…请稍后' }));
     if (!r.ok || (j && j.error)) throw new Error((j && j.error) || 'HTTP ' + r.status);
     return j;
   },
@@ -1103,10 +1138,9 @@ const RoomService = {
     const share = window.NET_CONFIG && NET_CONFIG.share, base = share || (location.origin + location.pathname);
     return base + (base.includes('?') ? '&' : '?') + 'room=' + code;
   },
-  fromUrl() { const c = new URLSearchParams(location.search).get('room'); return c ? c.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) : ''; },
+  fromUrl() { const c = new URLSearchParams(location.search).get('room'); return c ? c.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : ''; },
 };
 Game.prototype.joinRoom = function (code, name) {
-  this.net?.close();
   if (this.world) { this.unloadAll(); this.world = null; }
   this.net = new NetClient(this, RoomService.ws(), name, { room: code, key: RoomService.key() });
   this.ui.open(new LoadingScreen(this, '正在连接房间 ' + code + '…'));
@@ -1150,7 +1184,7 @@ class FormScreen extends MenuScreen {
   onEsc() { this.back(); }
 }
 const nameOnly = (v) => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-const codeOnly = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+const codeOnly = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 
 // 多人游戏: the public rooms (every room on the service is public: anyone may come in), joining one by its
 // invite code, making one, the rooms this browser made
@@ -1184,7 +1218,7 @@ class MultiplayerScreen extends FormScreen {
     // (logged in: the account's game name, changed in 选项 → 账号)
     if (!(typeof Account !== 'undefined' && Account.loggedIn)) this.addField('name', cx - 152, 42, 148, '你的名字（英文、数字、下划线）', 16, nameOnly);
     else this.name = Account.name;
-    this.addField('code', cx + 4, 42, 98, '邀请码', 12, codeOnly);
+    this.addField('code', cx + 4, 42, 98, '邀请码', 8, codeOnly);
     const pages = Math.max(1, Math.ceil(list.length / n));
     this.page = clamp(this.page, 0, pages - 1);
     this.widgets = [
@@ -1199,6 +1233,9 @@ class MultiplayerScreen extends FormScreen {
       const mine = typeof Account !== 'undefined' && !!Account.name && String(r.owner || '').toLowerCase() === Account.name.toLowerCase();
       this.widgets.push({ x: cx + 106, y: 84 + i * 24, w: 46, h: 20, label: full && !sup && !mine ? '已满' : '进入', enabled: !full || sup || mine, gold: full && sup && !mine, blue: mine,
         tip: [r.name, `房主 ${r.owner}，${r.players}/${r.max} 人，${GM_CN[r.gamemode] || ''}`].concat(mine ? ['你的房间：满员了也能进'] : full && sup ? ['满员了，管理员可以进'] : []), onClick: () => this.join(r.code) });
+      // (a super administrator: any room's 管理 - its server stopped, the room deleted, a player banned; the user 11-08)
+      if (sup) this.widgets.push({ x: cx + 76, y: 84 + i * 24, w: 28, h: 20, label: '管理', gold: true, tip: ['管理员：关闭这个房间的服务器、删除房间、封禁里面的玩家'],
+        onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new AdminRoomScreen(this.game, this, r.code)); } });
     });
     this.widgets.push(
       { x: cx - 152, y: u.h - 52, w: 98, h: 20, label: '创建房间', onClick: () => this.go(CreateRoomScreen) },
@@ -1233,9 +1270,10 @@ class MultiplayerScreen extends FormScreen {
     list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
       const y = 84 + i * 24, run = r.state !== 'stopped';
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 152, y, 254, 20);
-      Font.draw(c, fitText(r.name, 248), cx - 149, y + 2, '#FFFFFF');
+      const tw = typeof Account !== 'undefined' && Account.data && Account.data.super ? 222 : 248; // (room for 管理)
+      Font.draw(c, fitText(r.name, tw), cx - 149, y + 2, '#FFFFFF');
       const st = run ? `${r.players}/${r.max} 人 · ${GM_CN[r.gamemode] || ''} · ${roomAge(r.started)}` : `休息中 · 最多 ${r.max} 人 · ${GM_CN[r.gamemode] || ''}`;
-      Font.draw(c, fitText(`房主 ${r.owner} · ${st}`, 248), cx - 149, y + 11, run ? '#90C890' : '#909090');
+      Font.draw(c, fitText(`房主 ${r.owner} · ${st}`, tw), cx - 149, y + 11, run ? '#90C890' : '#909090');
     });
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 62, this.noteColor);
   }
@@ -1495,6 +1533,8 @@ class RoomScreen extends MenuScreen {
       { x: cx + 138, y: 80, w: 22, h: 14, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
     );
     if (owner && I && (I.bans || []).length) this.widgets.push({ x: cx - 160, y: u.h - 52, w: 150, h: 20, label: `封禁名单（${I.bans.length}）…`, onClick: () => this.game.ui.open(new BanListScreen(this.game, this)) });
+    if (typeof Account !== 'undefined' && Account.data && Account.data.super) this.widgets.push({ x: cx + 10, y: u.h - 52, w: 150, h: 20, label: '管理员：管理房间…', gold: true,
+      tip: ['关闭这个房间的服务器、删除房间、全服封禁玩家'], onClick: () => this.game.ui.open(new AdminRoomScreen(this.game, this, R.code)) });
     this.widgets.push({ x: cx - 100 + (owner && I && (I.bans || []).length ? 110 : 0), y: u.h - 30, w: 200 - (owner && I && (I.bans || []).length ? 110 : 0), h: 20, label: '完成', onClick: () => this.game.ui.open(this.parent) });
   }
   twice(k, f) { if (this.confirm === k) f(); else { this.confirm = k; this.layout(); } }
@@ -1535,6 +1575,83 @@ class BanListScreen extends MenuScreen {
     bans.slice(0, 8).forEach((b, i) => Font.draw(ui.ctx, b, ui.w / 2 - 100, 49 + i * 22, '#FFFFFF'));
   }
   onEsc() { this.game.ui.open(this.parent); }
+}
+// 管理房间 (a super administrator, from the public list or 房间 - the user 11-08): anyone's room - its server stopped
+// (everyone in it out; whoever goes in again starts it), the room deleted, a player in it banned from the whole
+// service (the account frozen, its address banned: 管理员 → 冻结名单 lifts it)
+class AdminRoomScreen extends MenuScreen {
+  constructor(game, parent, code) {
+    super(game, '管理房间'); this.parent = parent; this.code = code; this.pauses = false; this.titleY = 12;
+    this.info = null; this.gone = false; this.page = 0; this.confirm = null; this.busy = false; this.note = ''; this.noteColor = '#80FF80';
+    this.load();
+  }
+  async load() {
+    try { this.info = await RoomService.api('/api/rooms/' + this.code); } catch (e) { this.info = null; this.say(e.message, true); }
+    if (this.game.ui.screen === this) this.layout();
+  }
+  say(t, bad) { this.note = t; this.noteColor = bad ? '#FF6060' : '#80FF80'; }
+  rows() { return Math.max(2, Math.floor((this.game.ui.h - 96 - 56) / 22)); }
+  twice(k, f) { if (this.confirm === k) { this.confirm = null; f(); } else { this.confirm = k; this.layout(); } }
+  async room(action) {
+    this.busy = true; this.layout();
+    try {
+      const j = await Account.api('/api/account/admin/room', { code: this.code, action });
+      if (action === 'delete') { this.gone = true; this.info = null; this.say('房间已删除'); }
+      else { this.info = j.room; this.say('服务器已关闭，房间里的人都被请出了'); }
+    } catch (e) { this.say(e.message, true); }
+    this.busy = false; this.layout();
+  }
+  async ban(name) {
+    this.busy = true; this.layout();
+    try {
+      const j = await Account.api('/api/account/admin/freeze', { name });
+      this.say(`已封禁 ${j.name}：账号冻结${j.ip ? `，IP 封禁 ${j.hours} 小时` : ''}（冻结名单里可以解除）`);
+      await new Promise((r) => setTimeout(r, 600)); await this.load(); // (out of the room by then)
+    } catch (e) { this.say(e.message, true); }
+    this.busy = false; this.layout();
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, I = this.info, me = (this.game.net && this.game.net.name) || (typeof Account !== 'undefined' && Account.name) || '';
+    const run = !!I && I.state !== 'stopped';
+    this.widgets = [];
+    if (!this.gone) this.widgets.push(
+      { x: cx - 160, y: 48, w: 100, h: 20, label: () => (this.confirm === 'stop' ? '确定关闭？' : '关闭服务器'), enabled: run && !this.busy,
+        tip: ['保存世界并关掉这个房间的服务器', '房间里的人都会被请出；之后有人进入会重新启动'], onClick: () => this.twice('stop', () => this.room('stop')) },
+      { x: cx - 56, y: 48, w: 100, h: 20, label: () => (this.confirm === 'delete' ? '确定删除？' : '删除房间'), enabled: !!I && !this.busy,
+        tip: ['删除这个房间和它的世界，不能恢复', '房间里的人都会被请出'], onClick: () => this.twice('delete', () => this.room('delete')) },
+    );
+    const players = (I && I.players) || [], n = this.rows(), pages = Math.max(1, Math.ceil(players.length / n));
+    this.page = clamp(this.page, 0, pages - 1);
+    players.slice(this.page * n, this.page * n + n).forEach((p, i) => {
+      if (p === me) return;
+      this.widgets.push({ x: cx + 92, y: 96 + i * 22, w: 68, h: 18, label: () => (this.confirm === 'ban:' + p ? '确定封禁？' : '全服封禁'), enabled: !this.busy,
+        tip: ['冻结这个玩家的账号，并封禁他的 IP', '他会被请出所有房间，以后也登录不了', '管理员 → 冻结名单 里可以解除'], onClick: () => this.twice('ban:' + p, () => this.ban(p)) });
+    });
+    if (pages > 1) this.widgets.push(
+      { x: cx + 114, y: 80, w: 22, h: 14, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
+      { x: cx + 138, y: 80, w: 22, h: 14, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
+    );
+    this.widgets.push({ x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.onEsc() });
+  }
+  drawExtra(ui) {
+    const c = ui.ctx, cx = ui.w / 2, I = this.info, n = this.rows();
+    if (this.gone) Font.center(c, '房间 ' + this.code + ' 已删除', cx, 60, '#A0A0A0');
+    else if (!I) Font.center(c, '正在读取…', cx, 60, '#A0A0A0');
+    else {
+      const st = I.state === 'running' ? '运行中' : I.state === 'starting' ? '正在启动' : '休息中';
+      Font.center(c, fitText(`${I.name}　邀请码 ${I.code}　房主 ${I.owner}　${st}`, ui.w - 8), cx, 30, '#FFFF55');
+      const players = I.players || [];
+      Font.draw(c, `玩家（${players.length}/${I.max}）`, cx - 160, 82, '#FFFFFF');
+      if (!players.length) Font.draw(c, '房间里没有人', cx - 157, 101, '#909090');
+      players.slice(this.page * n, this.page * n + n).forEach((p, i) => {
+        const y = 96 + i * 22;
+        c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 160, y, 320, 18);
+        Font.draw(c, fitText(p, 240), cx - 157, y + 5, '#FFFFFF');
+      });
+    }
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 44, this.noteColor);
+  }
+  onEsc() { const P = this.parent; if (P && P.load) { if (P instanceof MultiplayerScreen) P.list = null; P.load(); } this.game.ui.open(P); }
 }
 // reporting a player: why, a few words; it goes to the service (and to us)
 const REPORT_REASONS = [['cheat', '作弊'], ['abuse', '说脏话 / 刷屏'], ['grief', '破坏别人的建筑'], ['other', '其他']];
@@ -1604,6 +1721,8 @@ function netShotTick() {
       else if (t === 'shulker_bullet') { e = new ShulkerBullet(g, m.x, y, m.z, null, null); }
       else if (t === 'llama_spit') { e = new MobShot(g, m.x, y, m.z, [0, 0, 0], null, { sprite: 'p_generic_2' }); }
       else { e = new Entity(g, m.x, y, m.z, 0.25, 0.25); const k = NET_SPRITE[t]; e.spriteLayer = k && ITEM_KEY[k] !== undefined ? ITEMS[ITEM_KEY[k]].tex : T('p_generic_0'); }
+      // (a potion: its liquid in its colour - the item in its metadata, 'meta' - and the bottle, effects.js)
+      if (/^(splash|lingering)_potion$/.test(NET_SPRITE[t]) && typeof potionSprites === 'function') { const k = NET_SPRITE[t]; e.netPotion = true; e.drawSelf = (gg, ip) => potionSprites(gg, ip, k, e.netPot); }
       e.netGrav = /fireball|wind_charge|wither_skull|shulker|firework/.test(t) ? 0 : 0.03; kind = 'shot';
     } else if (t === 'experience_orb') { e = new ExperienceOrb(g, m.x, y, m.z, 1); e.pickup = 1e9; kind = 'shot'; e.netGrav = 0.03; }
     else if (t === 'tnt') { e = new PrimedTNT(g, m.x, y, m.z, 80); kind = 'shot'; e.netGrav = 0.04; }
@@ -1713,17 +1832,17 @@ function netSelfMeta(net, m) {
   if ('sleeping_pos' in m) net.sleepPos = m.sleeping_pos;
   if ('pose' in m) net.selfPose = m.pose;
   if ('pose' in m || 'sleeping_pos' in m) {
-    const bp = net.sleepPos;
+    const sp = net.sleepPos, bp = sp && [sp[0], sp[1] - net.minY, sp[2]]; // (the server's y: local is y - minY)
     if ((net.selfPose === 'sleeping' || net.selfPose === 2) && bp && !g.sleeping) {
       const meta = g.world ? g.world.getMeta(bp[0], bp[1], bp[2]) : 0;
-      g.sleeping = { x: bp[0] + 0.5, y: bp[1] + 0.5625, z: bp[2] + 0.5, t: 0, rot: meta & 3, net: true };
+      g.sleeping = { x: bp[0] + 0.5, y: bp[1] + 0.5625, z: bp[2] + 0.5, t: 0, rot: meta & 3, bed: [bp[0], bp[1], bp[2]], net: true };
       p.vel = [0, 0, 0];
       g.ui.message('正在睡觉…（' + (touchOn(g) ? '点击潜行按钮' : '按 Shift ') + '起床）', '#AAAAAA');
     } else if (net.selfPose !== 'sleeping' && net.selfPose !== 2 && g.sleeping && g.sleeping.net) {
+      // (where the server's vanilla puts the player too - its teleport came before this and was lost to it; climbing
+      // out of blocks from the bed went through a low ceiling onto the roof)
       const s = g.sleeping; g.sleeping = null;
-      p.pos = [s.x, s.y + 0.5, s.z]; p.prev = [...p.pos];
-      while (p.collides(p.box()) && p.pos[1] < HEIGHT) p.pos[1] += 1;
-      p.prev = [...p.pos];
+      g.standUp(s);
     }
   }
   for (const side of ['shoulder_parrot_left', 'shoulder_parrot_right']) if (side in m) {
@@ -1773,7 +1892,7 @@ function netApplyMeta(net, e, m) {
   if (k === 'horse' && has('type_variant')) { const tv = m.type_variant | 0; e.variant = (tv & 255) + ((tv >> 8) & 255) * 8; }
   if (has('chest')) { e.chest = !!m.chest; if (e.chest && !e.chestInv) e.chestInv = []; }
   if (has('strength')) e.strength = m.strength;
-  if (k === 'camel' || k === 'camel_husk') { if (has('last_pose_change_tick')) { const sit = Number(m.last_pose_change_tick) < 0; if (sit !== !!e.sit) { e.sit = sit; e.sitT = 0; e.anims = {}; } } if (m.dash) e.anims.CAMEL_DASH = e.age; }
+  if (k === 'camel' || k === 'camel_husk') { if (has('last_pose_change_tick')) { const sit = Number(m.last_pose_change_tick) < 0; if (sit !== !!e.sit) { e.sit = sit; e.sitT = 0; e.anims = {}; } } if (m.dash) e.anims.CAMEL_DASH = e.age; else if (has('dash')) delete e.anims.CAMEL_DASH; }
   if (k === 'fox' && has('type')) e.variant = m.type === 1 ? 'snow' : 'red';
   if (k === 'panda') { const G = ['normal', 'lazy', 'worried', 'playful', 'brown', 'weak', 'aggressive']; if (has('main_gene')) e.main = G[m.main_gene | 0] || 'normal'; if (has('hidden_gene')) e.hidden = G[m.hidden_gene | 0] || 'normal'; }
   if (k === 'rabbit' && has('type')) e.variant = { 0: 'brown', 1: 'white', 2: 'black', 3: 'white_splotched', 4: 'gold', 5: 'salt', 99: 'evil' }[m.type] || 'brown';
@@ -1970,18 +2089,32 @@ const NET_CHUNK_MSG = new Set(['block', 'blocks', 'unload', 'signs', 'be']);
     if (m.t === 'respawn' || m.t === 'login') this.cq = [];
     return _om.call(this, m);
   };
+  // (the frame's chunk budget - perf.js, from the display's refresh and the rest of the frame - twice it while a join's
+  // burst is waiting; it was a fixed 6 ms, 18 over 300 queued, whatever the frame had to spare: the same on a phone
+  // with little left as on the test PC, whose budget is 12. Counted as chunk work, so the pacer backs off after a late
+  // frame, and the decoding no longer counts as the frame's other time - that shrank the budget the meshing got.
+  // Joining the local test server at 8 chunks with the CPU slowed 6x, 11-04: a frame's decoding p95 5.3-5.8 ms, was
+  // 8.3-9.1; the queue empty 7.0-7.9 s after joining, was 7.5-7.8)
   NetClient.prototype.drainChunks = function (budget) {
     const q = this.cq; if (!q || !q.length) return;
-    const t0 = performance.now(), lim = q.length > 300 ? budget * 3 : budget;
+    const t0 = performance.now(), lim = q.length > 300 ? budget * 2 : budget;
     let i = 0;
     while (i < q.length && (i === 0 || performance.now() - t0 < lim)) {
       const [k, v] = q[i++];
       try { if (k === 0) _ob.call(this, v); else _om.call(this, v); } catch (e) { console.error('net', e); }
     }
     q.splice(0, i);
+    const P = this.g.pacer; if (P) P.chunkMs += performance.now() - t0;
   };
   const _fr = Game.prototype.frame;
-  Game.prototype.frame = function (...a) { if (this.net) this.net.drainChunks(6); return _fr.apply(this, a); };
+  // (on the loading screen at least the 6 ms it had: its meshing takes 30 a frame anyway, and the pacer's budget, backed
+  // off by those long frames, kept the screen up longer - phone emulation, CPU slowed 6x, 8 chunks, 11-05: 3.06 s to
+  // the world on average over 8 joins, 2.80 over 6 with this, 2.89 over 6 with the old fixed slice)
+  Game.prototype.frame = function (...a) { if (this.net) this.net.drainChunks(this.state === 'loading' ? Math.max(6, this.chunkBudget()) : this.chunkBudget()); return _fr.apply(this, a); };
+  // a render distance changed in the options: to the server too (only a change of it starts the wait: dynamic resolution
+  // applies the settings every few seconds, and each call put a slider's change off another second)
+  const _as = Game.prototype.applySettings;
+  Game.prototype.applySettings = function (...a) { const r = _as.apply(this, a), n = this.net; if (n) { const rd = netRd(this); if (rd !== n.seenRd) { n.seenRd = rd; n.settingsSoon(); } } return r; };
 })();
 
 // ---- the recipe book on a server (1.21.2+): the recipes the player has unlocked come from the server, each with
@@ -2178,6 +2311,34 @@ function netRecipe(o) {
     }
     if (best) { for (let i = 0; i < 3; i++) p.pos[i] += best.o[i]; p.prev = [...p.pos]; }
     return r;
+  };
+})();
+// on a server nothing pauses, as in vanilla's multiplayer: with the pause menu (or another pausing screen) open this
+// client stopped ticking - no moves went out and the server saw the player hang in mid-air ("联机里空中按 Esc 会悬浮",
+// feedback 2026-11-01 09:53), which rooms now kick as flying (rooms.js allow-flight). (pauses is a getter on some
+// screens - ItemDexScreen: shadowed for the tick, not assigned; the buttons held let go, like opening a screen does)
+(() => {
+  const tick = Game.prototype.tick;
+  Game.prototype.tick = function () {
+    const sc = this.net && this.state === 'play' && this.ui && this.ui.screen;
+    if (!sc || !sc.pauses) return tick.call(this);
+    const own = Object.getOwnPropertyDescriptor(sc, 'pauses');
+    this.mouseBtn = [false, false, false]; this.mouseClicked0 = this.useClicked = false;
+    Object.defineProperty(sc, 'pauses', { value: false, configurable: true, writable: true });
+    try { return tick.call(this); } finally { if (own) Object.defineProperty(sc, 'pauses', own); else delete sc.pauses; }
+  };
+})();
+// 选项's difficulty on a server or in someone's local room: the room's (its owner sets it, 房间 → 难度), not this page's -
+// the button changed only what this page showed, and players took it for a hole「成员可以在设置中切换游戏难度」
+// (feedback 11-01, 11-02; those rooms' server logs show no /difficulty at all)
+(() => {
+  const lay = OptionsScreen.prototype.layout;
+  OptionsScreen.prototype.layout = function () {
+    lay.call(this);
+    const g = this.game; if (!(g.net || g.p2pGuest) || g.state !== 'play') return;
+    const b = this.widgets.find((w) => w && typeof w.label === 'function' && /^难度：/.test(String(w.label())));
+    const own = g.net && g.net.room && g.net.room.isOwner;
+    if (b) Object.assign(b, { enabled: false, onClick: () => { }, label: '难度：' + (g.net && !g.net.room ? '由服务器决定' : '由房主决定'), tip: [own ? '在 暂停菜单 → 房间… 里改难度' : g.net && !g.net.room ? '服务器的难度由服务器的管理员决定' : '房间的难度只有房主能改'] });
   };
 })();
 // the game mode on a server: an operator's switch (F3 + F4 / F3 + N, the pause menu) asks the server (/gamemode)

@@ -75,6 +75,7 @@ const SUPA = {
     this.st.uid = d.user && d.user.id;
     this.st.at = Date.now();
     const meta = (d.user && d.user.user_metadata) || {};
+    this.st.meta = meta;
     this.st.name = meta.username || this.st.name || '';
     this.persist();
     if (this.st.name) { this.lastUser = this.st.name; try { localStorage.setItem('mcjs:lastuser', this.st.name); } catch (e) { } }
@@ -136,6 +137,17 @@ const SUPA = {
   },
 
   logout() { this.clear(); this.lastError = ''; },
+
+  // 把外观（皮肤/披风的选择）写进账号的 user_metadata，换设备登录也能带回来
+  async setMeta(patch) {
+    if (!this.loggedIn) return false;
+    const cur = Object.assign({}, this.st.meta || {}, patch || {});
+    try {
+      await this.authed('/auth/v1/user', { method: 'PUT', body: { data: cur } });
+      this.st.meta = cur; this.persist();
+      return true;
+    } catch (e) { return false; }
+  },
 
   // ---- 云存档 ------------------------------------------------------------------
   encU16(arr) {

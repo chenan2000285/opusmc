@@ -36,8 +36,8 @@ const NewsBoard = {
     const get = async () => {
       if (!quiet) return Account.api('/api/news');
       let f;
-      try { f = await fetch(RoomService.base() + '/api/news'); } catch (e) { throw new Error('连不上游戏服务器'); }
-      let j; try { j = await f.json(); } catch (e) { j = { error: '服务器没有回应（HTTP ' + f.status + '）' }; }
+      try { f = await fetch(RoomService.base() + '/api/news'); } catch (e) { throw new Error('游戏正在更新中…请稍后'); }
+      let j; try { j = await f.json(); } catch (e) { j = { error: '游戏正在更新中…请稍后' }; }
       if (!f.ok || j.error) throw new Error(j.error || 'HTTP ' + f.status);
       return j;
     };
@@ -569,7 +569,7 @@ class NewsEditScreen extends FormScreen {
     if (!ta) {
       const touch = navigator.maxTouchPoints > 0;
       ta = this.ta = document.createElement('textarea');
-      ta.maxLength = 1000; ta.value = this.body; ta.placeholder = '正文（换行就是分段）'; ta.spellcheck = false; ta.setAttribute('autocomplete', 'off');
+      ta.maxLength = 3000; ta.value = this.body; ta.placeholder = '正文（换行就是分段）'; ta.spellcheck = false; ta.setAttribute('autocomplete', 'off');
       // (16px on touch screens: iPhones zoom the page in on a smaller field; the page itself turns selection and
       // touch scrolling off, the box turns them back on)
       Object.assign(ta.style, {

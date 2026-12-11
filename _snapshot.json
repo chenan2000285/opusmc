@@ -1,0 +1,15 @@
+{
+  "base": "https://www.bilibilitoy.com/toy/OpusMC/47455601425408-v47877/index.html",
+  "files": 5148,
+  "bytes": 80058573,
+  "sounds": {
+    "expected": 4849,
+    "got": 4849,
+    "missing": []
+  },
+  "missing": [
+    "mods/farmersdelight/LICENSE.txt"
+  ],
+  "startedAt": "2026-11-13T15:24:10.919Z",
+  "finishedAt": "2026-11-13T15:24:36.402Z"
+}

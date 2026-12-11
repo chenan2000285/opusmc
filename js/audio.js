@@ -7,7 +7,7 @@ const Sound = {
   ctx: null, master: null, sfx: null, noiseBuf: null,
   volume: 0.8, listener: { x: 0, y: 0, z: 0, yaw: 0 },
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.idle) this.wake(); else if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     // iPhones: web audio follows the ring / silent switch unless the page says it plays media (iOS 16.4+), or plays
     // through an <audio> element once (older) - with the switch on silent the game had no sound while videos did
     try {
@@ -28,6 +28,7 @@ const Sound = {
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     if (this.packReady && this.predecode) this.predecode();
+    this.watch();
   },
   setVolume(v) { this.volume = v; if (this.sfx) this.sfx.gain.value = v; },
   // spatial output node
@@ -51,7 +52,7 @@ const Sound = {
     return g;
   },
   noise(pos, { dur = 0.15, vol = 0.5, type = 'bandpass', freq = 1000, q = 1, freqEnd, attack = 0.005, delay = 0 }) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.idle) return;
     const c = this.ctx, o = this.out(pos, vol); if (!o) return;
     const t = c.currentTime + delay;
     const src = c.createBufferSource(); src.buffer = this.noiseBuf;
@@ -63,7 +64,7 @@ const Sound = {
     src.start(t, Math.random() * 1.5); src.stop(t + dur + 0.05);
   },
   tone(pos, { freq = 440, freqEnd, dur = 0.2, vol = 0.3, type = 'sine', attack = 0.01, delay = 0, dest }) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.idle) return;
     const c = this.ctx, o = dest || this.out(pos, vol); if (!o) return;
     const t = c.currentTime + delay;
     const osc = c.createOscillator(); osc.type = type; osc.frequency.setValueAtTime(freq, t);
@@ -140,42 +141,22 @@ const Sound = {
 // files up front held ~230 MB of PCM.
 const SOUND_CACHE_BYTES = 32 << 20;
 Object.assign(Sound, {
-  buffers: new Map(), pending: new Map(), bad: new Set(), packReady: false, cacheBytes: 0,
+  buffers: new Map(), pending: new Map(), packReady: false, cacheBytes: 0,
   // WebKit (every browser on an iPhone, the Bilibili app there, Safari on a Mac) did not decode Ogg until lately -
-  // The site ships the vanilla effects as Ogg (sounds/sfx/<name>.ogg). A browser that cannot decode Ogg
-  // switches to the AAC files (sounds/sfx/<name>.m4a) where a package carries those instead
-  ext: '.ogg',
+  // iPhones had no sound at all (players' feedback 2026-10-31): the effects are AAC (sounds/sfx/<name>.m4a), which
+  // every browser decodes; the Toy package carries only those (both doubled its files and Bilibili's upload timed
+  // out). A browser that can't decode AAC switches to the Ogg files where they are (decode)
+  ext: '.m4a',
   loadPack() {
     if (window.SOUNDS) { this.packReady = true; this.predecode(); return; }
-    if (location.protocol === 'file:') {
-      // file:// cannot fetch: js/sounds.js carries the event list with every file embedded
-      const s = document.createElement('script');
-      s.src = 'js/sounds.js';
-      s.onload = () => { this.packReady = !!window.SOUNDS; this.predecode(); };
-      document.head.appendChild(s);
-      return;
-    }
-    // fetched and run here rather than through a <script> tag: on phones that tag's load event sometimes never
-    // fires, and the game then went silent for good
-    fetch('js/sound_events.js').then(r => r.ok ? r.text() : null).then(t => {
-      if (!t) return null;
-      try { (new Function(t))(); } catch (e) { return null; }
-      if (!window.SOUND_EVENTS) return null;
-      window.SOUNDS = { events: SOUND_EVENTS, files: null };
-      return this.loadIndex();
-    }).then(() => { this.packReady = !!window.SOUNDS; this.predecode(); })
-      .catch(() => { this.packReady = !!window.SOUNDS; });
-  },
-  loadIndex() {
-    return fetch('sounds/pack.json').then(r => r.ok ? r.json() : null).then(list => {
-      if (!list || !window.SOUNDS || !SOUNDS.events) return;
-      const have = new Set(list);
-      for (const ev in SOUNDS.events) {
-        const a = SOUNDS.events[ev];
-        if (a && a.length && !a.some(x => have.has(x.name))) delete SOUNDS.events[ev];
-      }
-      this.filtered = true;
-    }).catch(() => {});
+    const embedded = location.protocol === 'file:';
+    const s = document.createElement('script');
+    s.src = embedded ? 'js/sounds.js' : 'js/sound_events.js';
+    s.onload = () => {
+      if (!embedded && window.SOUND_EVENTS) window.SOUNDS = { events: SOUND_EVENTS, files: null };
+      this.packReady = !!window.SOUNDS; this.predecode();
+    };
+    document.head.appendChild(s);
   },
   cached(name) {
     const b = this.buffers.get(name);
@@ -195,7 +176,6 @@ Object.assign(Sound, {
     if (have) return Promise.resolve(have);
     if (this.pending.has(name)) return this.pending.get(name);
     if (!window.SOUNDS || !this.ctx) return Promise.resolve(null);
-    if (this.bad.has(name)) return Promise.resolve(null);
     let data;
     if (SOUNDS.files) {
       const b64 = SOUNDS.files[name];
@@ -203,7 +183,7 @@ Object.assign(Sound, {
       const bin = atob(b64), arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
       data = Promise.resolve(arr.buffer);
-    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => { if (!r.ok) { this.bad.add(name); return null; } return r.arrayBuffer(); });
+    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null);
     const dec = (ab) => ab && new Promise((res) => this.ctx.decodeAudioData(ab, res, () => res(null)));
     let came = false;
     const p = data.then(ab => { came = !!ab; return dec(ab); })
@@ -232,6 +212,7 @@ Object.assign(Sound, {
     if (!this.ctx || !this.packReady) return false;
     const list = SOUNDS.events[event];
     if (!list || !list.length) return false;
+    if (this.idle) return true; // (asleep: dropped, not queued - Sound.sleep)
     if (this.onPlay) this.onPlay(event, pos, vol); // (subtitles)
     let total = 0; for (const s of list) total += s.weight || 1;
     let r = Math.random() * total, pick = list[0];
@@ -246,9 +227,7 @@ Object.assign(Sound, {
     };
     const buf = this.cached(pick.name);
     if (buf) play(buf);
-    // the first play of a sound waits for its file over the network: still play it if that was quick enough,
-    // otherwise the sound would be lost (and a late echo is worse than none)
-    else { const t = performance.now(); this.decode(pick.name).then(b => { if (performance.now() - t < 600) play(b); }); }
+    else { const t = performance.now(); this.decode(pick.name).then(b => { if (performance.now() - t < 250) play(b); }); }
     return true;
   },
   rr() { return Math.random() - Math.random(); },
@@ -289,7 +268,7 @@ Sound.loops = new Set();
 Sound.loop = function (event) {
   const S = this, h = { update() {}, stop() {} };
   const list = window.SOUNDS && SOUNDS.events[event];
-  if (!S.ctx || !S.packReady || !list || !list.length) return h;
+  if (!S.ctx || !S.packReady || !list || !list.length || S.idle) return h;
   const pick = list[0], c = S.ctx, g = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
   g.gain.value = 0;
   if (pan) { g.connect(pan); pan.connect(S.sfx); } else g.connect(S.sfx);
@@ -315,9 +294,28 @@ Sound.loop = function (event) {
   h.stop = () => { if (dead) return; dead = true; h.live = false; S.loops.delete(h); if (src) try { src.stop(); } catch (e) { } g.disconnect(); };
   h.stale = () => performance.now() - last > 500;
   S.loops.add(h);
-  if (!S.loopSweep) S.loopSweep = setInterval(() => { for (const l of S.loops) if (l.stale()) l.stop(); }, 250);
+  // (the sweep runs only while there are loops: it went on 4 times a second for good after the first minecart ride)
+  if (!S.loopSweep) S.loopSweep = setInterval(() => { for (const l of S.loops) if (l.stale()) l.stop(); if (!S.loops.size) { clearInterval(S.loopSweep); S.loopSweep = 0; } }, 250);
   return h;
 };
+
+// ---- the audio device asleep while nothing can be heard: the page hidden, or a pausing screen over a frozen world
+// (single player) for 5 s with no loop playing. A running AudioContext keeps the audio output and its thread going,
+// silent or not - battery on a phone. One-shot sounds meanwhile are dropped (they would all come at once on waking);
+// a tap or key (Sound.init: a menu button's click plays), the world going on or the page shown again wake it ----
+Object.assign(Sound, {
+  idle: null, pauseT: 0,
+  sleep(why) { if (this.idle || !this.ctx) return; this.idle = why; try { this.ctx.suspend().catch(() => { }); } catch (e) { } },
+  wake() { if (!this.idle) return; this.idle = null; this.pauseT = performance.now(); try { this.ctx.resume().catch(() => { }); } catch (e) { } },
+  watch() {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.sleep('hidden'); else if (this.idle === 'hidden') this.wake(); });
+    setInterval(() => {
+      const g = typeof game !== 'undefined' && game, sc = g && g.ui && g.ui.screen, now = performance.now();
+      if (!(g && g.state === 'play' && sc && sc.pauses && !g.net && !g.p2pHost && !g.p2pGuest)) { this.pauseT = now; if (this.idle === 'pause') this.wake(); return; }
+      if (!this.idle && !this.loops.size && now - this.pauseT > 5000) this.sleep('pause');
+    }, 1000);
+  },
+});
 
 (() => {
   const S = Sound, wrap = (name, fn) => { const orig = S[name]; S[name] = function (...a) { if (fn.apply(this, a) !== false) return; return orig.apply(this, a); }; };
@@ -343,7 +341,14 @@ Sound.loop = function (event) {
   wrap('burp', function (pos) { return this.ev('entity.player.burp', pos, 0.5, Math.random() * 0.1 + 0.9); });
   wrap('bow', function (pos) { return this.ev('entity.arrow.shoot', pos, 1, 1 / (Math.random() * 0.4 + 1.2) + 0.5); });
   wrap('arrowHit', function (pos) { return this.ev('entity.arrow.hit', pos, 1, 1.2 / (Math.random() * 0.2 + 0.9)); });
-  wrap('door', function (pos, open) { return this.ev(open ? 'block.wooden_door.open' : 'block.wooden_door.close', pos, 1, Math.random() * 0.1 + 0.9); });
+  // doors, trapdoors and fence gates by their block's set (vanilla BlockSetType / WoodType sounds): iron, copper, cherry,
+  // bamboo, nether wood; all played the wooden door's before
+  wrap('door', function (pos, open, key) {
+    const k = key || '', kind = /trapdoor$/.test(k) ? 'trapdoor' : /fence_gate$/.test(k) ? 'fence_gate' : 'door';
+    const set = /^iron_/.test(k) ? 'iron' : /copper/.test(k) ? 'copper' : /^cherry_/.test(k) ? 'cherry_wood' : /^bamboo_/.test(k) ? 'bamboo_wood' : /^(crimson|warped)_/.test(k) ? 'nether_wood' : '';
+    const name = set ? set + '_' + kind : kind === 'fence_gate' ? 'fence_gate' : 'wooden_' + kind;
+    return this.ev('block.' + name + (open ? '.open' : '.close'), pos, 1, Math.random() * 0.1 + 0.9);
+  });
   wrap('levelup', function () { return this.ev('entity.player.levelup', null, 0.75, 1); });
   // a toast sliding in (and ui.toast.out when it leaves: ui.js); vanilla's challenge advancements add challenge_complete
   wrap('toast', function () { return this.ev('ui.toast.in', null, 1, 1); });

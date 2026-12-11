@@ -101,10 +101,11 @@ class TitleScreen extends MenuScreen {
       { x: cx - 124, y: l + 84, w: 20, h: 20, icon: 'icon_language', tip: ['游戏说明'], onClick: () => g.ui.open(new HelpScreen(g, this)) },
       { x: cx - 100, y: l + 84, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
       { x: cx + 2, y: l + 84, w: 98, h: 20, label: '退出游戏', onClick: () => quitGame(g) },
-      { x: cx + 104, y: l + 84, w: 20, h: 20, icon: 'icon_accessibility', tip: ['全屏'], onClick: () => toggleFullscreen() },
-    ];
+      // (no 全屏 where the page can't go full screen: iPhones - see toggleFullscreen)
+      fsSupported() ? { x: cx + 104, y: l + 84, w: 20, h: 20, icon: 'icon_accessibility', tip: ['全屏'], onClick: () => toggleFullscreen() } : null,
+    ].filter(Boolean);
     // the account (top left) and, until everything is unlocked, the way to unlock it (top right)
-    if (Account.loggedIn) this.widgets.push({ x: 4, y: 4, w: Math.min(120, Font.width(Account.name) + 30), h: 18, label: fitText(Account.name, 110), tip: ['账号：游戏名、退出登录、切换账号'], onClick: () => g.ui.open(new AccountScreen(g, this)) });
+    if (Account.loggedIn) this.widgets.push({ x: 4, y: 4, w: Math.min(120, Font.width(Account.name) + 30), h: 18, label: fitText(Account.name, 110), tip: ['账号：游戏名、识别码、退出登录'], onClick: () => g.ui.open(new AccountScreen(g, this)) });
     else this.widgets.push({ x: 4, y: 4, w: 60, h: 18, gold: true, label: '登录', tip: ['登录后可以联机、云存档、换皮肤和披风'], onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new TitleScreen(g)))) });
     if (Account.loggedIn && !Account.allUnlocked()) this.widgets.push({ x: u.w - 112, y: 4, w: 108, h: 18, gold: true, label: '解锁披风和联机', onClick: () => g.ui.open(new UnlockScreen(g, this)) });
   }
@@ -127,15 +128,18 @@ class TitleScreen extends MenuScreen {
     c.restore();
     // 「退出游戏」could not close the page (quitGame)
     if (this.quitTip && performance.now() - this.quitTip < 6000) {
-      const q = '这里不能直接关闭网页，请用返回键或关闭标签页退出', l = Math.floor(ui.h / 4 + 48) + 108;
+      const q = '这里不能直接关闭网页，请用返回键或关闭标签页退出', l = Math.floor(ui.h / 4 + 48) + (typeof Mods !== 'undefined' ? 120 : 108); // (below the options row, moved down for 模组 - mods_ui.js)
       c.globalAlpha = 0.6; c.fillStyle = '#000'; c.fillRect(Math.floor(w / 2 - Font.width(q) / 2 - 4), l - 2, Font.width(q) + 8, 12); c.globalAlpha = 1;
       Font.center(c, q, w / 2, l, '#FFFF55');
     }
-    // 左下角署名，右下角一句话（原版那样带 1 像素投影，压在草地上也看得清）
-    const shadow = (txt, x, y) => { c.save(); c.globalAlpha = 0.55; Font.draw(c, txt, x + 1, y + 1, '#000000'); c.restore(); Font.draw(c, txt, x, y, '#FFFFFF'); };
-    shadow('晨安制作', 2, ui.h - 10);
-    const t = '非官方作品 · 用心做的方块世界';
-    shadow(t, ui.w - Font.width(t) - 2, ui.h - 10);
+    // (the fan-work line, 11-13: shortened when it would meet the left one on a narrow screen, else a row higher)
+    const left = 'OpusMC · 仅在 B站 Toy 平台发布';
+    Font.draw(c, left, 2, ui.h - 10, '#FFFFFF');
+    let t = 'Minecraft 粉丝二创 · 非官方 · 永久免费 · 请支持正版', ty = ui.h - 10;
+    if (Font.width(left) + Font.width(t) + 10 > ui.w) t = '粉丝二创 · 非官方 · 永久免费 · 请支持正版';
+    if (Font.width(left) + Font.width(t) + 10 > ui.w) t = '粉丝二创 · 永久免费 · 请支持正版';
+    if (Font.width(left) + Font.width(t) + 10 > ui.w) ty = ui.h - 20;
+    Font.draw(c, t, ui.w - Font.width(t) - 2, ty, '#FFFFFF');
   }
 }
 
@@ -143,7 +147,9 @@ class TitleScreen extends MenuScreen {
 class WorldListScreen extends MenuScreen {
   constructor(game) {
     super(game, '选择世界'); this.titleY = 8; this.worlds = null; this.sel = -1; this.scroll = 0; this.filter = ''; this.icons = {};
-    DB.listWorlds().then(w => { this.worlds = w; this.layout(); });
+    // (storage that fails - blocked, full, a broken database: said, instead of 加载世界列表中 for ever)
+    DB.listWorlds().then(w => { this.worlds = w; this.layout(); })
+      .catch((e) => { console.error(e); this.worlds = []; this.loadErr = '读取存档失败: ' + String(e && e.message || e); this.layout(); });
   }
   shown() { return (this.worlds || []).filter(w => !this.filter || w.name.toLowerCase().includes(this.filter.toLowerCase())); }
   layout() {
@@ -188,6 +194,7 @@ class WorldListScreen extends MenuScreen {
     if (!ui.input.value && document.activeElement !== ui.input) Font.draw(c, '搜索世界', this.search.x + 4, this.search.y + 6, '#707070');
     if (DB.backend === 'memory') Font.center(c, '注意：当前浏览器禁止本地存储，存档在关闭页面后会丢失', cx, bottom + 2, '#FF5555');
     if (!this.worlds) { Font.center(c, '加载世界列表中', cx, top + 20, '#FFFFFF'); return; }
+    if (this.loadErr) Font.center(c, fitText(this.loadErr, ui.w - 8), cx, top + 20, '#FF5555');
     const list = this.shown(), rowH = 36, x0 = Math.floor(cx - this.rowW / 2) + 2;
     const vis = Math.floor((bottom - top - 4) / rowH);
     this.scroll = clamp(this.scroll, 0, Math.max(0, list.length - vis));
@@ -288,7 +295,7 @@ class EditWorldScreen extends MenuScreen {
 // vanilla CreateWorldScreen: TabNavigationBar (游戏 / 世界 / 更多) + footer
 class CreateWorldScreen extends MenuScreen {
   constructor(game, parent, from) {
-    super(game, null); this.parent = parent; this.tab = 0;
+    super(game, null); this.parent = parent; this.tab = 0; this.from = from || null;
     this.name = from ? from.name : '新的世界'; this.seed = from ? String(from.seed) : '';
     this.mode = from ? (from.hardcore ? 'hardcore' : from.mode === 'creative' ? 'creative' : 'survival') : 'survival'; this.flat = from ? !!from.flat : false;
     this.difficulty = from ? (from.difficulty ?? 2) : 2; this.cheats = from ? (from.cheats ?? true) : false;
@@ -334,10 +341,19 @@ class CreateWorldScreen extends MenuScreen {
   }
   back() { this.game.ui.hideInput(); this.game.ui.open(this.parent); }
   create() {
-    this.game.ui.hideInput();
+    const g = this.game;
+    g.ui.hideInput();
     const hc = this.mode === 'hardcore';
-    this.game.createWorld(this.name.trim() || '新的世界', this.seed.trim(), hc ? 'survival' : this.mode, this.flat,
-      { hardcore: hc, difficulty: hc ? 3 : this.difficulty, cheats: !hc && this.cheats, structures: this.structures, bonus: this.bonus });
+    this.error = null;
+    // (a world that could not be made - storage refused, the generator threw: this screen again with why, instead of
+    // nothing happening or the loading screen for ever)
+    g.createWorld(this.name.trim() || '新的世界', this.seed.trim(), hc ? 'survival' : this.mode, this.flat,
+      { hardcore: hc, difficulty: hc ? 3 : this.difficulty, cheats: !hc && this.cheats, structures: this.structures, bonus: this.bonus })
+      .catch((e) => {
+        console.error(e);
+        this.error = '创建世界失败: ' + String(e && e.message || e);
+        if (g.state !== 'play' && g.state !== 'loading') g.ui.open(this);
+      });
   }
   drawExtra(ui) {
     const c = ui.ctx, t0 = this.tabs[0], t2 = this.tabs[2];
@@ -352,6 +368,7 @@ class CreateWorldScreen extends MenuScreen {
       if (sel) { const lw = Math.min(Font.width(t.label), t.w - 4); c.fillStyle = '#FFFFFF'; c.fillRect(Math.floor(t.x + (t.w - lw) / 2), t.y + t.h - 2, lw, 1); }
     });
     ui.tile(ui.sepName('footer'), 0, ui.h - 35, ui.w, 2);
+    if (this.error) Font.center(c, fitText(this.error, ui.w - 8), ui.w / 2, ui.h - 46, '#FF5555');
     if (this.field) {
       Font.draw(c, this.fieldLabel[0], this.field.x, this.fieldLabel[1], '#FFFFFF');
       ui.nine('text_field_hl', this.field.x, this.field.y, this.field.w, this.field.h, 1);
@@ -387,12 +404,21 @@ class OptionsScreen extends MenuScreen {
       sub(6, '资源包…', null),
       sub(7, '辅助功能设置…', () => new OptionsListScreen(g, this, '辅助功能设置', 'access')),
       sub(8, '遥测数据…', () => new TelemetryScreen(g, this)),
-      sub(9, '制作人员名单与致谢…', () => new HelpScreen(g, this)),
+      sub(9, '制作人员名单与致谢…', () => creditsRoll(g, this)),
       { x: cx - 100, y: u.h - 27, w: 200, h: 20, label: '完成', onClick: () => this.done() },
     ];
   }
   done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
   onEsc() { this.done(); }
+}
+// 选项 → 制作人员名单与致谢: the credits roll (dims.js CreditsScreen) - the button opened 游戏说明 (players' feedback
+// 11-01 to 11-03, 4+). As vanilla's from the options: without the End poem; and a click or a tap goes back (a phone has
+// no Esc, and the whole roll takes minutes)
+function creditsRoll(g, parent) {
+  const sc = new CreditsScreen(g, () => g.ui.open(parent)), L = sc.lines, i = L.findIndex((l) => l.t === '============');
+  if (i > 9) sc.lines = [...L.slice(0, 9), ...L.slice(i - 1)]; // (the blank lines and the logo, then the credits)
+  sc.pauses = g.state === 'play'; sc.onEsc = () => sc.finish(); sc.mouseDown = () => sc.finish();
+  return sc;
 }
 
 // vanilla OptionsSubScreen: header title, OptionsList (rows of two 150-wide buttons, 25 tall) on the list background, 完成
@@ -413,7 +439,8 @@ class OptionsListScreen extends MenuScreen {
     ];
     // changing one of the options a preset sets makes the preset "custom"
     const own = (fn) => (v) => { s.preset = 'custom'; fn(v); };
-    const fpsLabel = () => '最大帧率：' + (s.maxFps ? s.maxFps + ' fps' : '无限制');
+    // (maxFps 0 is 60 on a 90/120 Hz phone or tablet, -1 the display's own rate there - perf.js FramePacer.playLimit)
+    const fpsLabel = () => '最大帧率：' + (s.maxFps > 0 ? s.maxFps + ' fps' : s.maxFps !== -1 && this.game.pacer && this.game.pacer.auto60 ? '自动（60 fps）' : '无限制');
     return [
       bt(() => '画质预设：' + (PRESET_NAMES[s.preset] || '自定义') + (s.preset === 'auto' && s.autoPreset ? '（' + PRESET_NAMES[s.autoPreset] + '）' : ''), () => {
         const order = ['auto', 'low', 'medium', 'high', 'ultra'];
@@ -425,13 +452,13 @@ class OptionsListScreen extends MenuScreen {
       bt(() => '渲染分辨率：' + Math.round(s.resScale * 100) + '%', own(() => { s.resScale = s.resScale >= 1 ? 0.5 : s.resScale + 0.25; })),
       sl(() => '渲染距离：' + s.renderDist + '个区块', (s.renderDist - 2) / 14, own(v => s.renderDist = Math.round(2 + v * 14)), true),
       // vanilla: 10 - 260 in steps of 10, the top end is "unlimited"
-      sl(fpsLabel, s.maxFps ? (s.maxFps - 10) / 250 : 1, v => { const f = Math.round(v * 25) * 10 + 10; s.maxFps = f >= 260 ? 0 : f; }),
+      sl(fpsLabel, s.maxFps > 0 ? (s.maxFps - 10) / 250 : 1, v => { const f = Math.round(v * 25) * 10 + 10; s.maxFps = f >= 260 ? (s.maxFps === -1 ? -1 : 0) : f; }),
       bt(() => '垂直同步：' + onoff(s.vsync !== false), () => s.vsync = s.vsync === false, { tip: ['开：帧与显示器刷新同步，不撕裂', '关：帧率可超过刷新率（浏览器需带 --disable-gpu-vsync 启动才能显示出来）'] }),
       bt(() => '动态分辨率：' + onoff(s.dynRes), own(() => s.dynRes = !s.dynRes), { tip: ['显卡跟不上时自动降低渲染分辨率（最低 50%），恢复后再调回'] }),
       bt(() => '云：' + (s.clouds ? '高品质' : '关'), own(() => s.clouds = !s.clouds)),
       sl(() => '亮度：' + (s.gamma < 0.01 ? '昏暗' : s.gamma > 0.99 ? '明亮' : Math.round(s.gamma * 100) + '%'), s.gamma, v => s.gamma = v),
       bt(() => '界面尺寸：' + (s.guiScale || '自动'), () => { s.guiScale = (s.guiScale + 1) % 5; setTimeout(() => g.ui.resize(), 0); }),
-      bt(() => '全屏：' + onoff(!!document.fullscreenElement), () => toggleFullscreen()),
+      fsSupported() ? bt(() => '全屏：' + onoff(!!fsElement()), () => toggleFullscreen()) : bt('全屏：不支持', () => { }, { enabled: false, tip: ['这个浏览器不支持网页全屏'] }),
       bt(() => '视角摇晃：' + onoff(s.bobbing), () => s.bobbing = !s.bobbing),
       bt('平滑光照：开', () => { }, { enabled: false }),
       bt('复制性能报告', () => copyText(PerfMon.report(g, null, 0)).then(ok => g.ui.message(ok ? '性能报告已复制到剪贴板' : '无法写入剪贴板，报告已输出到浏览器控制台', '#FFFF55')),
@@ -533,7 +560,9 @@ class DeathScreen extends MenuScreen {
   constructor(game) { super(game, null); this.blurBg = false; this.bgDim = 0; this.pauses = false; this.t = performance.now(); }
   layout() {
     const u = this.game.ui, cx = u.w / 2, y = Math.floor(u.h / 4 + 72), g = this.game;
-    const toTitle = () => { g.player.health = 20; g.player.deathTime = 0; g.respawn(); g.quitToTitle(); };
+    // (hardcore: saved dead, as vanilla leaves - back in, the death screen again, then only to watch. It respawned the
+    // player first, and the world opened again with a live survival player: "极限模式死后点标题屏幕能复活")
+    const toTitle = () => { if (g.hardcore && !g.net && !g.p2pGuest) { g.quitToTitle(); return; } g.player.health = 20; g.player.deathTime = 0; g.respawn(); g.quitToTitle(); };
     this.widgets = g.hardcore ? [
       { x: cx - 100, y, w: 200, h: 20, label: '旁观世界', onClick: () => { g.respawn(); g.setMode('spectator', true); } },
       { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
@@ -598,10 +627,17 @@ class ChatScreen extends MenuScreen {
   constructor(game, prefill = '') { super(game, null); this.blurBg = false; this.bgDim = 0; this.isChat = true; this.prefill = prefill; this.hist = game.chatHistory || (game.chatHistory = []); this.hi = this.hist.length; game.ui.chatOff = 0; }
   // the wheel (or a finger dragged) goes back through the last 100 messages, 7 lines a notch, 1 with shift - like
   // vanilla's ChatScreen.mouseScrolled; there was no scrolling at all (players' feedback 2026-10-31)
-  wheel(ui, dy) { ui.chatOff = clamp((ui.chatOff || 0) - Math.sign(dy) * (ui.wheelShift ? 1 : 7), 0, Math.max(0, ui.chat.length - 20)); ui.wheelShift = false; }
+  wheel(ui, dy) { ui.chatOff = clamp((ui.chatOff || 0) - Math.sign(dy) * (ui.wheelShift ? 1 : 7), 0, Math.max(0, ui.chatRowCount() - 20)); ui.wheelShift = false; }
   layout() {
-    const u = this.game.ui;
-    u.showInput(2, u.h - 14, u.w - 4, 12, this.prefill, (v) => { u.close(); if (v.trim()) { this.hist.push(v); runCommand(this.game, v.trim()); } }, { onEsc: () => u.close(), max: 256 });
+    const u = this.game.ui, send = (v) => { u.close(); if (v.trim()) { this.hist.push(v); runCommand(this.game, v.trim()); } };
+    // (on a touch screen a 发送 button at the end of the line, and the keyboard's return key reads 发送: iOS players
+    // found no way to send - feedback 2026-11-01 12:58)
+    const tb = navigator.maxTouchPoints > 0 || (typeof touchOn === 'function' && touchOn(this.game)), bw = tb ? 34 : 0;
+    this.widgets = tb ? [{ x: u.w - 2 - bw, y: u.h - 15, w: bw, h: 14, label: '发送', onClick: () => send(u.input.value) }] : [];
+    // (laid out again - the window resized, as Android's on-screen keyboard coming up does - the text typed so far
+    // stays: it went back to the prefill, "安卓打字时聊天框文字被清空", feedback 2026-11-01 09:15)
+    const v = this.shownOnce && u.input.style.display === 'block' ? u.input.value : this.prefill; this.shownOnce = true;
+    u.showInput(2, u.h - 14, u.w - 4 - (bw ? bw + 2 : 0), 12, v, send, { onEsc: () => u.close(), max: 256, enter: 'send' });
     const el = u.input, prev = el.onkeydown;
     el.onkeydown = (e) => {
       if (e.key === 'ArrowUp' && this.hi > 0) { this.hi--; el.value = this.hist[this.hi]; e.preventDefault(); }
@@ -616,8 +652,16 @@ class ChatScreen extends MenuScreen {
     else if (parts[0] === '/summon' && parts.length === 2) { const m = Object.keys(MOB_TYPES).filter(k => k.startsWith(parts[1])); if (m.length) el.value = '/summon ' + m[0]; }
     else if (parts.length === 1) { const m = ['/gamemode', '/time', '/weather', '/give', '/tp', '/summon', '/kill', '/locate', '/tpdim', '/spawnpoint', '/seed', '/clear', '/xp', '/help'].filter(k => k.startsWith(v)); if (m.length) el.value = m[0] + ' '; }
   }
-  draw(ui) { const c = ui.ctx; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4, 12); }
+  draw(ui) { const c = ui.ctx, b = this.widgets[0]; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4 - (b ? b.w + 2 : 0), 12); if (b) ui.button(b); }
 }
+
+// leaving a world for the title (single player, a room on the server, a local room) takes its chat along, like vanilla's
+// disconnect (the lines typed stay for ↑): a room's messages were still there in the single-player world entered next
+// (players' feedback 2026-11-01 10:09)
+(() => {
+  const st = Game.prototype.startTitle;
+  Game.prototype.startTitle = function (...a) { if (this.ui) { this.ui.chat.length = 0; this.ui.chatOff = 0; } return st.apply(this, a); };
+})();
 
 // a command as typed, made what a server accepts: runs of spaces outside quotes one space, none at the ends (a taken
 // suggestion leaves a space after it; the server's parser refuses "/gamemode creative " and double spaces - the
@@ -751,8 +795,21 @@ Game.prototype.setMode = function (m, quiet) {
   const p = this.player, prev = this.mode;
   if (m !== prev) this.prevMode = prev;
   this.mode = m;
-  if (m === 'spectator') { p.flying = true; p.noClip = true; }
+  // (into spectator: the fall speed of standing on the ground, -0.08, is dropped - it carried the player, now passing
+  // through blocks, about 0.07 into the ground, and back in survival or creative the ground they were in no longer
+  // held them: they fell into it and choked - "旁观/创造切回生存卡进地里", feedback 11-01 to 11-11)
+  if (m === 'spectator') { p.flying = true; p.noClip = true; if (prev !== 'spectator') p.vel[1] = 0; }
   else {
+    // out of spectator a little way into the top of a block (less than half a block): stood on it
+    if (prev === 'spectator' && p.noClip) {
+      const bb = p.box(), bs = blockBoxes(this.world, bb[0], bb[1], bb[2], bb[3], bb[4], bb[5], [], p);
+      let top = bb[1];
+      for (const b of bs) if (bb[0] < b[3] && bb[3] > b[0] && bb[1] < b[4] && bb[4] > b[1] && bb[2] < b[5] && bb[5] > b[2]) top = Math.max(top, b[4]);
+      if (top > bb[1] && top - bb[1] < 0.5) {
+        const y0 = p.pos[1]; p.pos[1] = top;
+        if (p.collides(p.box())) p.pos[1] = y0; else { p.prev[1] = top; p.vel[1] = 0; p.fallDist = 0; }
+      }
+    }
     p.noClip = false;
     if (m === 'survival') p.flying = false;
     if (prev === 'spectator' && m === 'creative') p.flying = true;
@@ -765,7 +822,7 @@ Game.prototype.setMode = function (m, quiet) {
 // container closes it (toy.closeBrowser); elsewhere the page tries, and if it is still here a moment later, says how
 async function quitGame(g) {
   const sc = g.ui.screen;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+  if (fsElement()) fsExit();
   try {
     if (typeof Toy !== 'undefined' && await Promise.race([Toy.inToy(), new Promise((r) => setTimeout(() => r(false), 1500))]))
       await Promise.race([Toy.closeBrowser(), new Promise((r) => setTimeout(r, 1500))]);
@@ -774,8 +831,27 @@ async function quitGame(g) {
   setTimeout(() => { if (!document.hidden && g.ui.screen === sc && sc) sc.quitTip = performance.now(); }, 600);
 }
 
+// the page full screen and back. iPhone WebKit has no element full screen at all (only a <video> can), iPads and older
+// Safari only the webkit-prefixed one: requestFullscreen called where it is missing threw - telemetry 11-02/03: 878
+// devices, the iOS Bilibili app and Safari. Where there is none (or the frame may not: fullscreenEnabled false) the
+// 全屏 buttons say so and the key tells the player instead of doing nothing
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+// Not on an iPad either (IOS_WEBGL, 11-07): the webkit-prefixed call there since 11-06, and iPad sessions that went full
+// screen died 3x as often (33.7% vs 10.6% - the page killed and opened again); before, the call failed and none did
+function fsSupported() {
+  const de = document.documentElement;
+  if (typeof IOS_WEBGL !== 'undefined' && IOS_WEBGL) return false;
+  return !!(de.requestFullscreen || de.webkitRequestFullscreen) && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) !== false;
+}
+function fsExit() {
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  try { const r = ex && ex.call(document); if (r && r.catch) r.catch(() => { }); } catch (e) { }
+}
 function toggleFullscreen() {
-  if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen().then(() => { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Escape']).catch(() => { }); }).catch(() => { });
-  } else document.exitFullscreen();
+  if (fsElement()) { fsExit(); return; }
+  const de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+  const no = () => { if (typeof game !== 'undefined' && game.ui) game.ui.message('这个浏览器不支持网页全屏', '#FFFF55'); };
+  if (!req || !fsSupported()) { no(); return; }
+  const lock = () => { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Escape']).catch(() => { }); };
+  try { const r = req.call(de); if (r && r.then) r.then(lock, () => { }); } catch (e) { no(); }
 }

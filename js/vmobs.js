@@ -124,6 +124,24 @@ function lootCond(c, ctx) {
   return false;
 }
 const condsOk = (o, ctx) => !o.conditions || o.conditions.every(c => lootCond(c, ctx));
+// a loot table's enchant_with_levels (the enchanting table's choice at that level, its primary items) and
+// enchant_randomly (one enchantment of those that fit, at a random level); a book becomes an enchanted book.
+// options: the #on_random_loot tag (all but the treasure ones, less curses, frost walker and mending) or a list
+const LOOT_TREASURE = new Set(['binding_curse', 'vanishing_curse', 'frost_walker', 'mending']);
+function lootEnchant(st, fn, f) {
+  const o = f.options, keys = o && (typeof o !== 'string' || o[0] !== '#') ? new Set([].concat(o).map(k => String(k).replace('minecraft:', ''))) : null;
+  const ok = (E) => keys ? keys.has(E.key) : !E.treasure || LOOT_TREASURE.has(E.key), book = ITEMS[st.id].key === 'book';
+  let list;
+  if (fn === 'enchant_with_levels') list = selectEnchants(new JRandom((Math.random() * 2 ** 31) | 0), st.id, Math.max(0, lootInt(f.levels)), ok);
+  else {
+    const can = ENCH_LIST.filter(E => ok(E) && (book || E.sup.has(st.id)));
+    if (!can.length) return;
+    const E = can[(Math.random() * can.length) | 0]; list = [[E.key, 1 + ((Math.random() * E.max) | 0)]];
+  }
+  if (!list.length) return;
+  if (book) st.id = ITEM_KEY.enchanted_book;
+  st.e = list;
+}
 function lootEntry(en, ctx, out) {
   const t = en.type.replace('minecraft:', '');
   if (t === 'empty') return;
@@ -143,6 +161,9 @@ function lootEntry(en, ctx, out) {
     else if (fn === 'furnace_smelt') { const r = COOKING.smelting && COOKING.smelting[st.id]; if (r) st.id = r.result; }
     else if (fn === 'set_potion') st.pot = String(f.id).replace('minecraft:', '');
     else if (fn === 'set_ominous_bottle_amplifier') { const a = f.amplifier; st.amp = a && /uniform/.test(a.type || '') ? randInt(lootNum(a.min), lootNum(a.max)) : Math.floor(lootNum(a)); }
+    // worn and enchanted: a fished bow or boots came whole and plain (players' feedback 2026-11)
+    else if (fn === 'set_damage') { const d = ITEMS[st.id].durability; if (d) st.dmg = clamp(Math.floor((1 - lootNum(f.damage)) * d), 0, d - 1); }
+    else if ((fn === 'enchant_with_levels' || fn === 'enchant_randomly') && typeof selectEnchants === 'function') lootEnchant(st, fn, f);
   }
   n = Math.floor(n);
   if (n <= 0) return;
@@ -437,7 +458,7 @@ class VMob extends Mob {
     }
     if (this.inWater && !D.sinks && (this.vel[1] < 0.02 || this.collidedH)) c.jump = true;
     if (this.inLava && this.T.fireproof && D.lavaWalker) c.jump = true;
-    if (c.jump && this.onGround && !this.inWater) { this.vel[1] = D.jump || 0.42; this.jumpFromY = this.pos[1]; }
+    if (c.jump && this.onGround && !this.inWater) { this.vel[1] = (D.jump || 0.42) * jumpFactorOf(this); this.jumpFromY = this.pos[1]; }
     else if (this.onGround) this.jumpFromY = undefined;
     const s = this.T.speed * c.mod * (this.baby && D.babyFast ? 1.2 : 1);
     this.travel(c.fwd, c.strafe, s * s * (D.landSpeedMul || 1), c.jump);
@@ -447,7 +468,8 @@ class VMob extends Mob {
   // swimming or flying straight toward the goal (no gravity), turning to face where it goes
   move3d(c) {
     const D = this.D, v = this.vel, g = c.goal, fly = this.ai === 'fly';
-    const sp = (fly ? (this.T.flySpeed || 0.6) * 0.1 : this.T.speed * 0.12) * c.mod * (D.speed3 || 1);
+    // (swimAcc: the push per tick vanilla's swim move control gives at speed modifier 1; the drag of 0.9 makes ten times that the top speed)
+    const sp = (fly ? (this.T.flySpeed || 0.6) * 0.1 * (D.speed3 || 1) : D.swimAcc || this.T.speed * 0.12 * (D.speed3 || 1)) * c.mod;
     if (g) {
       const dx = g[0] - this.pos[0], dy = g[1] - this.pos[1], dz = g[2] - this.pos[2], d = Math.hypot(dx, dy, dz);
       if (d > 0.2) {
@@ -523,7 +545,7 @@ class VMob extends Mob {
     EM.reset(md); this.setupAnim(md, a);
     const tex = this.texKey(r);
     const att = this.attachments ? this.attachments(g, md, lt, env) : null;
-    r.drawEM(md, tex, m, lt, env, { overlay, attach: att, cull: this.D.cull, bright: this.D.bright });
+    r.drawEM(md, tex, m, lt, env, { overlay, attach: att, cull: typeof this.D.cull === 'function' ? this.D.cull(this) : this.D.cull, bright: this.D.bright });
     if (this.drawLayers) this.drawLayers(g, r, md, m, a, env, lt, overlay);
     if (this.D.glow) { const gt = r.etex(typeof this.D.glow === 'function' ? this.D.glow(this) : this.D.glow); if (gt) r.drawEMGlow(md, gt, m, env, {}); }
   }
@@ -582,13 +604,42 @@ Game.prototype.drawVMob = function (e, ip, a, env, l) {
   };
 })();
 
-// a mob drawn into a small picture for a screen (the horse's inventory), turned toward the mouse like vanilla's
+// a mob drawn into a small picture for a screen (the horse's inventory), turned toward the mouse like vanilla's.
+// Read back like main.js's playerPreview: into a pixel buffer, fenced, copied out once the GPU is past it (the first
+// picture at once) - a plain readPixels made the CPU wait for the whole frame, the world behind the screen included,
+// each time the mouse moved. The key: what changes the picture (JSON of saveData each frame took in a donkey's whole
+// chest, and breedCd, counting down every tick, drew the horse again each tick)
+const mobLookKey = (e) => {
+  const st = (s) => s ? s.id + ':' + (s.color ?? '') : '';
+  return [e.type, e.variant, e.baby ? 1 : 0, e.saddled ? 1 : 0, e.rider ? 1 : 0, st(e.armorItem), e.chest ? 1 : 0, st(e.carpet), e.sit ? 1 : 0, e.sitting ? 1 : 0, e.cvar ?? '', e.sheared ? 1 : 0].join('/');
+};
 Renderer.prototype.mobPreview = function (game, e, ui, x, y, w, h) {
   const gl = this.gl, S = Math.max(2, ui.scale), W = w * S, H = h * S;
-  const key = e.id + ',' + Math.round(ui.mouse.x / 2) + ',' + Math.round(ui.mouse.y / 2) + ',' + W + ',' + H + ',' + JSON.stringify(e.saveData ? e.saveData() : 0);
+  const key = e.id + ',' + Math.round(ui.mouse.x / 2) + ',' + Math.round(ui.mouse.y / 2) + ',' + W + ',' + H + ',' + mobLookKey(e);
+  // (asked for every frame while its screen is open: a gap means the screen was opened again)
+  const now = performance.now(), gap = this.mpv ? now - (this.mpv.at || 0) : 1e9;
+  if (this.mpv) this.mpv.at = now;
+  if (this.mpv && this.mpv.sync && this.mpv.W === W && this.mpv.H === H) {
+    const pv = this.mpv;
+    if (pv.eid !== e.id) { gl.deleteSync(pv.sync); pv.sync = null; pv.key = null; } // (another mob's picture on its way: not wanted)
+    else {
+      if (gl.getSyncParameter(pv.sync, gl.SYNC_STATUS) !== gl.SIGNALED) return pv.cv;
+      gl.deleteSync(pv.sync); pv.sync = null;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pv.pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pv.px);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      for (let r = 0; r < H; r++) pv.img.data.set(pv.px.subarray((H - 1 - r) * W * 4, (H - r) * W * 4), r * W * 4);
+      pv.ctx.putImageData(pv.img, 0, 0);
+      pv.key = pv.pendingKey;
+    }
+  }
   if (this.mpv && this.mpv.key === key) return this.mpv.cv;
   if (!this.mpv || this.mpv.W !== W || this.mpv.H !== H) {
-    if (this.mpv) { gl.deleteFramebuffer(this.mpv.fb); gl.deleteTexture(this.mpv.tex); gl.deleteRenderbuffer(this.mpv.rb); }
+    if (this.mpv) {
+      gl.deleteFramebuffer(this.mpv.fb); gl.deleteTexture(this.mpv.tex); gl.deleteRenderbuffer(this.mpv.rb);
+      if (this.mpv.pbo) gl.deleteBuffer(this.mpv.pbo);
+      if (this.mpv.sync) gl.deleteSync(this.mpv.sync);
+    }
     const fb = gl.createFramebuffer(), tex = gl.createTexture(), rb = gl.createRenderbuffer();
     gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H);
@@ -596,7 +647,9 @@ Renderer.prototype.mobPreview = function (game, e, ui, x, y, w, h) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    this.mpv = { fb, tex, rb, W, H, cv, ctx: cv.getContext('2d'), px: new Uint8Array(W * H * 4), img: cv.getContext('2d').createImageData(W, H) };
+    const pbo = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, W * H * 4, gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    this.mpv = { fb, tex, rb, pbo, W, H, cv, ctx: cv.getContext('2d'), px: new Uint8Array(W * H * 4), img: cv.getContext('2d').createImageData(W, H), first: true };
   }
   const pv = this.mpv;
   gl.bindFramebuffer(gl.FRAMEBUFFER, pv.fb);
@@ -614,12 +667,25 @@ Renderer.prototype.mobPreview = function (game, e, ui, x, y, w, h) {
   try { e.drawVM(game, this, m, 1, env, [1, 0], null); } catch (err) { }
   e.headYaw = hy; e.pitch = pt; e.limbAmt = la;
   this.vp = savedVP; this.camPos = savedCam;
-  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pv.px);
-  for (let r = 0; r < H; r++) pv.img.data.set(pv.px.subarray((H - 1 - r) * W * 4, (H - r) * W * 4), r * W * 4);
-  pv.ctx.putImageData(pv.img, 0, 0);
+  const done = e.texKey && e.texKey(this) ? key : null; // (drawn again once its texture has loaded)
+  if (pv.first || pv.eid !== e.id || gap > 500) {
+    // the first picture of a screen (another mob, or opened again) is read at once: never a frame of the last one
+    pv.first = false;
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pv.px);
+    for (let r = 0; r < H; r++) pv.img.data.set(pv.px.subarray((H - 1 - r) * W * 4, (H - r) * W * 4), r * W * 4);
+    pv.ctx.putImageData(pv.img, 0, 0);
+    pv.key = done;
+  } else {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pv.pbo);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    pv.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    pv.pendingKey = done;
+  }
+  pv.eid = e.id; pv.at = now;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-  pv.key = e.texKey && e.texKey(this) ? key : null; // drawn again once its texture has loaded
   return pv.cv;
 };
 
