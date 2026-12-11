@@ -12,7 +12,7 @@ const Skins = (() => {
   let presetsP = null;
   function presets() {
     if (self.SKIN_PRESETS) return Promise.resolve(self.SKIN_PRESETS);
-    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js'; s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
+    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js?v=' + (typeof GAME_BUILD !== 'undefined' ? String(GAME_BUILD).replace(/\./g, '') : '1'); s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
     return presetsP;
   }
   // an image -> a 64 x 64 skin canvas (vanilla SkinTextureDownloader.processLegacySkin for 64 x 32 ones)
@@ -170,7 +170,7 @@ class WardrobeScreen extends FormScreen {
       color: this.tab === k ? '#FFFF55' : undefined, onClick: () => { this.tab = k; this.page = 0; this.layout(); } }));
     const cell = 30, cols = Math.max(3, Math.floor(W / cell)), y0 = 48;
     if (this.tab === 'skin') {
-      const all = [{ id: null, name: '默认（史蒂夫）' }, ...this.list.filter((p) => p.own)];
+      const all = [{ id: null, name: '默认（史蒂夫）' }, ...this.list];   // 预设皮肤全部免费可用
       // 68 款皮肤一屏放不下：按能放下的行数分页
       const rowsFit = Math.max(2, Math.floor((u.h - y0 - 92) / (cell + 2)));
       const per = cols * rowsFit, pages = Math.max(1, Math.ceil(all.length / per));

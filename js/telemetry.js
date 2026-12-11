@@ -17,7 +17,7 @@
 // here must not mix into the real data.
 // ---------------------------------------------------------------------------
 const TELEMETRY_V = 1;
-const GAME_BUILD = '2026.12.11';
+const GAME_BUILD = '2026.12.12';
 const Telemetry = {
   g: null, sid: Math.random().toString(36).slice(2, 10), seq: 0, t0: performance.now(),
   hist: new Uint16Array(201), frames: 0, sum: { cpu: 0, chunk: 0, render: 0, gpu: 0, gpuN: 0 }, minuteAt: 0, playMs: 0,
