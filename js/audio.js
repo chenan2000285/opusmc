@@ -140,12 +140,11 @@ const Sound = {
 // files up front held ~230 MB of PCM.
 const SOUND_CACHE_BYTES = 32 << 20;
 Object.assign(Sound, {
-  buffers: new Map(), pending: new Map(), packReady: false, cacheBytes: 0,
+  buffers: new Map(), pending: new Map(), bad: new Set(), packReady: false, cacheBytes: 0,
   // WebKit (every browser on an iPhone, the Bilibili app there, Safari on a Mac) did not decode Ogg until lately -
-  // iPhones had no sound at all (players' feedback 2026-10-31): the effects are AAC (sounds/sfx/<name>.m4a), which
-  // every browser decodes; the Toy package carries only those (both doubled its files and Bilibili's upload timed
-  // out). A browser that can't decode AAC switches to the Ogg files where they are (decode)
-  ext: '.m4a',
+  // The site ships the vanilla effects as Ogg (sounds/sfx/<name>.ogg). A browser that cannot decode Ogg
+  // switches to the AAC files (sounds/sfx/<name>.m4a) where a package carries those instead
+  ext: '.ogg',
   loadPack() {
     if (window.SOUNDS) { this.packReady = true; this.predecode(); return; }
     const embedded = location.protocol === 'file:';
@@ -175,6 +174,7 @@ Object.assign(Sound, {
     if (have) return Promise.resolve(have);
     if (this.pending.has(name)) return this.pending.get(name);
     if (!window.SOUNDS || !this.ctx) return Promise.resolve(null);
+    if (this.bad.has(name)) return Promise.resolve(null);
     let data;
     if (SOUNDS.files) {
       const b64 = SOUNDS.files[name];
@@ -182,7 +182,7 @@ Object.assign(Sound, {
       const bin = atob(b64), arr = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
       data = Promise.resolve(arr.buffer);
-    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null);
+    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => { if (!r.ok) { this.bad.add(name); return null; } return r.arrayBuffer(); });
     const dec = (ab) => ab && new Promise((res) => this.ctx.decodeAudioData(ab, res, () => res(null)));
     let came = false;
     const p = data.then(ab => { came = !!ab; return dec(ab); })
@@ -225,7 +225,9 @@ Object.assign(Sound, {
     };
     const buf = this.cached(pick.name);
     if (buf) play(buf);
-    else { const t = performance.now(); this.decode(pick.name).then(b => { if (performance.now() - t < 250) play(b); }); }
+    // the first play of a sound waits for its file over the network: still play it if that was quick enough,
+    // otherwise the sound would be lost (and a late echo is worse than none)
+    else { const t = performance.now(); this.decode(pick.name).then(b => { if (performance.now() - t < 600) play(b); }); }
     return true;
   },
   rr() { return Math.random() - Math.random(); },
