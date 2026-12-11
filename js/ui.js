@@ -30,28 +30,31 @@ const Font = {
   width(str) { let w = 0; for (const c of String(str)) w += this.charW(c); return w; },
   // the string rendered at atlas scale (16 px tall), tinted
   render(str, color) {
-    const key = color + (this.noEmo ? '\u0001' : '\u0000') + str;
+    const n = this.scale || 1;
+    const key = color + '|' + n + (this.noEmo ? '\u0001' : '\u0000') + str;
     let cv = this.cache.get(key);
     if (cv) { this.cache.delete(key); this.cache.set(key, cv); return cv; }
     const F = window.FONT_MC, cell = F.cell, cols = F.cols;
-    const w = Math.max(1, Math.ceil(this.width(str) * 2) + 2);
-    cv = document.createElement('canvas'); cv.width = w; cv.height = cell;
+    // draw at DEVICE resolution (8 * scale px tall, one bitmap pixel per screen pixel); the interface then blits it
+    // back to GUI pixels 1:1, so the glyphs keep their hard edges instead of being resampled at 1.5x on a 3x screen
+    const W = Math.max(1, Math.ceil(this.width(str) * n) + 2), H = Math.max(1, Math.round(8 * n));
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     x.imageSmoothingEnabled = false;
     let px = 0; const emo = [];
     for (const c of String(str)) {
       if (this.charW(c) === 0) continue;
-      if (this.emo && this.emo.has(c)) { emo.push([this.emo.get(c), px]); px += this.charW(c) * 2; continue; }
+      if (this.emo && this.emo.has(c)) { emo.push([this.emo.get(c), px]); px += this.charW(c); continue; }
       const i = this.index.get(c);
-      if (i !== undefined) x.drawImage(this.atlas, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell, px, 0, cell, cell);
-      else { x.fillStyle = '#fff'; x.font = '16px sans-serif'; x.textBaseline = 'alphabetic'; x.fillText(c, px, F.ascent); }
-      px += this.charW(c) * 2;
+      if (i !== undefined) x.drawImage(this.atlas, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell, px * n, 0, 8 * n, 8 * n);
+      else { x.fillStyle = '#fff'; x.font = (8 * n) + 'px sans-serif'; x.textBaseline = 'alphabetic'; x.fillText(c, px * n, 7 * n); }
+      px += this.charW(c);
     }
-    x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, w, cell);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, W, H);
     // (the emoji in colour, over the tint; not in the shadow)
     if (emo.length && !this.noEmo && this.emoImg) {
       const E = window.EMOJI, es = E.size; x.globalCompositeOperation = 'source-over'; x.imageSmoothingEnabled = true;
-      for (const [k, ex] of emo) x.drawImage(this.emoImg, (k % E.cols) * es, Math.floor(k / E.cols) * es, es, es, ex + 1, 0, cell - 1, cell - 1);
+      for (const [k, ex] of emo) x.drawImage(this.emoImg, (k % E.cols) * es, Math.floor(k / E.cols) * es, es, es, ex * n + 0.5, 0, 8 * n - 1, 8 * n - 1);
     }
     this.cache.set(key, cv);
     if (this.cache.size > 800) this.cache.delete(this.cache.keys().next().value);
@@ -62,10 +65,10 @@ const Font = {
     if (!str) return x;
     if (!this.atlas) return x + this.width(str);
     const cv = this.render(str, color);
-    // render() already gives an 8 px tall (half-atlas-size) bitmap: draw it at its own size, one GUI pixel per
-    // source pixel. Halving it again here (cv.width / 2) squeezed every glyph to 4 px, which is what looked soft.
+    const n = this.scale || 1;
+    // the bitmap is at device resolution: draw it back over width * scale device pixels, i.e. exactly 1:1
     if (ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(cv, Math.round(x), Math.round(y));
+    ctx.drawImage(cv, Math.round(x), Math.round(y), cv.width / n, cv.height / n);
     return x + this.width(str);
   },
   draw(ctx, str, x, y, color = '#FFFFFF', shadow = true) {
