@@ -305,6 +305,7 @@ class Game {
     }
     this.state = 'loading';
     this.loadStart = performance.now();
+    this.loadForced = false; this.loadDiagText = ''; this.loadDiagText2 = '';
   }
   // vanilla spawn_bonus_chest: a chest on the surface near spawn, a torch on each side
   placeBonusChest(sx, sz) {
@@ -666,6 +667,7 @@ class Game {
       if (meshing) { if (!this.meshWaitT) this.meshWaitT = now; } else this.meshWaitT = 0;
       this.loadProgress = (ready - (meshing ? 0.5 : 0)) / need;
       this.chunkWatchdog(pcx, pcz, now);
+      this.loadStall(now, pcx, pcz, ready, need);
       if (ready === need && (!meshing || now - this.meshWaitT > 5000)) {
         this.meshWaitT = 0;
         if (this.onDimReady) { const f = this.onDimReady; this.onDimReady = null; f(); this.flushMesh(); }
@@ -829,6 +831,29 @@ class Game {
     this.bubbleColumnFx();
     this.guard('ambient sounds', () => this.ambientSounds());
     Sound.listener = { x: p.pos[0], y: p.pos[1] + 1.6, z: p.pos[2], yaw: p.yaw };
+  }
+  // 加载界面停着不动时（周围该有的区块迟迟不就绪）：把现场写到屏幕上——缺几个区块、有几个没画完、区块线程
+  // 什么状态，反馈的人照着念一句就够了；等满 25 秒还没有起色，就把缺的地形先放过去让人进得去，没画出来的
+  // 地方随后继续补（比一直卡在加载画面强）。2026-12-12，手机上创建世界卡在「区块: 69」
+  loadStall(now, pcx, pcz, ready, need) {
+    const t0 = this.loadStart || (this.loadStart = now), el = now - t0;
+    if (el < 8000) { this.loadDiagText = ''; this.loadDiagText2 = ''; return; }
+    const w = this.world, cw = this.chunkWorker, miss = [], dirty = [];
+    const R = Math.max(0, Math.min(2, (this.settings.renderDist | 0) - 1));
+    for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+      const ch = w.getChunk(pcx + dx, pcz + dz);
+      if (!ch) miss.push(ckey(pcx + dx, pcz + dz)); else if (ch.dirty) dirty.push(ch);
+    }
+    const ws = !cw ? '没有区块线程' : cw.failed ? '区块线程已停用（在主线程生成）'
+      : (cw.ready ? '区块线程正常' : '区块线程还没就绪') + (cw.restarts ? '，重启过 ' + cw.restarts + ' 次' : '');
+    this.loadDiagText = `等了 ${Math.round(el / 1000)} 秒 · 就绪 ${ready}/${need} · 缺区块 ${miss.length} · 没画完 ${dirty.length}`;
+    this.loadDiagText2 = `${ws} · 已加载 ${w.chunks.size} 个区块`;
+    if (el > 25000 && !this.loadForced) {
+      this.loadForced = true;
+      for (const k of miss) this.finishStub(w, Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
+      for (const ch of dirty) ch.dirty = 0;
+      this.ui.message('这片地形迟迟没生成出来，先放你进去；没画出来的地方会随后补上', '#FFAA00');
+    }
   }
   // Chunks next to the player (the 7 x 7 the loading screen and drawing need) that have been missing for 8 s
   // while nothing around them arrived: whatever they wait for (a generation job, the chunk worker, a saved
