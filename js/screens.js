@@ -599,44 +599,61 @@ class ModsScreen extends MenuScreen {
 }
 
 // ---------------------------------------------------------------------------
-// 个性化：皮肤与披风（带 3D 预览）
+// 个性化：皮肤与披风（分页网格 + 3D 预览）
 // ---------------------------------------------------------------------------
+// 文本超出宽度时截断加省略号（Font.width 按实际字形量）
+function fitText(t, maxW) {
+  if (typeof Font === 'undefined' || Font.width(t) <= maxW) return t;
+  let s = t;
+  while (s.length > 1 && Font.width(s + '…') > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
 class PersonalizeScreen extends MenuScreen {
   constructor(game, parent) {
     super(game, '个性化');
     this.parent = parent;
     this.bgDirt = true;
-    this.capeScroll = 0;
+    this.tab = 'skin';
+    this.scroll = { skin: 0, cape: 0 };
+    this.maxScroll = { skin: 0, cape: 0 };
   }
   layout() {
     const u = this.game.ui, cx = u.w / 2;
-    this.titleY = 14;
-    const ph = Math.round(clamp(u.h * 0.32, 88, 150));
-    this.ps = ph / 38;                                   // 每皮肤像素对应的屏幕像素
-    const mvW = 16 * this.ps, gapW = 14 * this.ps;
-    const pw = Math.min(Math.round(mvW * 2 + gapW + 12), u.w - 20);
-    this.pv = { x: Math.round(cx - pw / 2), y: 24, w: pw, h: ph };
-    // 皮肤卡片
+    this.titleY = 12;
+    const ph = Math.round(clamp(u.h * 0.27, 76, 128));
+    this.ps = ph / 38;
+    const total = 16 * this.ps * 2 + 14 * this.ps;
+    const pw = Math.min(Math.round(total + 14), u.w - 16);
+    this.pv = { x: Math.round(cx - pw / 2), y: 20, w: pw, h: ph };
+    // 分页标签
+    const tabY = this.pv.y + ph + 4;
+    const tw = Math.min(122, Math.floor((u.w - 28) / 2));
     const skins = (window.SKINS ? SKINS.SKINS : [{ id: 'steve', name: '史蒂夫' }]);
-    const sw = Math.min(120, (u.w - 24 - 8 * (skins.length - 1)) / skins.length);
-    const sx0 = Math.round(cx - (skins.length * sw + (skins.length - 1) * 8) / 2);
-    this.skinLabelY = this.pv.y + ph + 7;
-    this.skinCards = skins.map((sk, i) => ({ x: sx0 + i * (sw + 8), y: this.skinLabelY + 11, w: sw, h: 22, id: sk.id, name: sk.name }));
-    // 披风网格
-    const gap = 6, cols = u.w >= 330 ? 4 : 3, gw = Math.min(400, u.w - 20);
-    this.capeLabelY = this.skinCards[0].y + 22 + 13;
-    const areaY = this.capeLabelY + 11;
-    this.capeArea = { x: Math.round(cx - gw / 2), y: areaY, w: gw, h: Math.max(58, u.h - areaY - 32) };
-    this.capeCards = [];
-    const cwid = Math.floor((gw - gap * (cols - 1)) / cols), chh = 58;
-    const capes = (window.SKINS ? SKINS.CAPES : []);
-    capes.forEach((c, i) => this.capeCards.push({
-      x: this.capeArea.x + (i % cols) * (cwid + gap),
-      y: this.capeArea.y + Math.floor(i / cols) * (chh + gap),
-      w: cwid, h: chh, id: c.id, name: c.name,
+    const capes = (window.SKINS ? SKINS.CAPES : [{ id: 'none', name: '无' }]);
+    this.tabs = [
+      { x: Math.round(cx - tw - 3), y: tabY, w: tw, h: 17, id: 'skin', label: '皮肤 ' + skins.length },
+      { x: Math.round(cx + 3), y: tabY, w: tw, h: 17, id: 'cape', label: '披风 ' + Math.max(0, capes.length - 1) },
+    ];
+    const gap = 5, cols = u.w >= 340 ? 4 : 3;
+    const gw = Math.min(430, u.w - 14);
+    this.area = { x: Math.round(cx - gw / 2), y: tabY + 21, w: gw, h: Math.max(36, u.h - (tabY + 21) - 30) };
+    const cw = Math.floor((gw - gap * (cols - 1)) / cols);
+    const sh = 62;
+    this.skinCards = skins.map((sk, i) => ({
+      x: this.area.x + (i % cols) * (cw + gap),
+      y: this.area.y + Math.floor(i / cols) * (sh + gap),
+      w: cw, h: sh, id: sk.id, name: sk.name,
     }));
-    this.maxScroll = Math.max(0, Math.ceil(capes.length / cols) * (chh + gap) - this.capeArea.h);
-    this.capeScroll = clamp(this.capeScroll, 0, this.maxScroll);
+    this.maxScroll.skin = Math.max(0, Math.ceil(skins.length / cols) * (sh + gap) - this.area.h);
+    const chh = 56;
+    this.capeCards = capes.map((c, i) => ({
+      x: this.area.x + (i % cols) * (cw + gap),
+      y: this.area.y + Math.floor(i / cols) * (chh + gap),
+      w: cw, h: chh, id: c.id, name: c.name,
+    }));
+    this.maxScroll.cape = Math.max(0, Math.ceil(capes.length / cols) * (chh + gap) - this.area.h);
+    this.scroll.skin = clamp(this.scroll.skin, 0, this.maxScroll.skin);
+    this.scroll.cape = clamp(this.scroll.cape, 0, this.maxScroll.cape);
     this.widgets = [{ x: cx - 80, y: u.h - 25, w: 160, h: 20, label: '完成', onClick: () => this.done() }];
   }
   drawExtra(ui) {
@@ -645,68 +662,97 @@ class PersonalizeScreen extends MenuScreen {
     c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(pv.x, pv.y, pv.w, pv.h);
     c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 1;
     c.strokeRect(pv.x + 0.5, pv.y + 0.5, pv.w - 1, pv.h - 1);
-    const capeName = window.SKINS ? SKINS.capeById(s.cape).name : '无披风';
-    const cur = window.SKINS ? SKINS.skinById(s.skin).name + ' · ' + (capeName === '无' ? '无披风' : capeName + ' 披风') : '';
-    Font.center(c, cur, pv.x + pv.w / 2, pv.y + 4, '#C0C0C0');
+    const sk = window.SKINS ? SKINS.skinById(s.skin) : null;
+    const cp = window.SKINS ? SKINS.capeById(s.cape) : null;
+    const cur = (sk ? sk.name : '') + ' · ' + (cp && cp.id !== 'none' ? cp.name + ' 披风' : '无披风');
+    Font.center(c, cur, pv.x + pv.w / 2, pv.y + 3, '#C0C0C0');
     const ps = this.ps, total = 16 * ps * 2 + 14 * ps;
-    const x1 = pv.x + (pv.w - total) / 2 + 8 * ps, y0 = pv.y + 14;
+    const x1 = pv.x + (pv.w - total) / 2 + 8 * ps, y0 = pv.y + 13;
     if (window.SKINS) {
       SKINS.drawPlayer2D(c, s.skin, s.cape, Math.round(x1), Math.round(y0), ps, false);
       SKINS.drawPlayer2D(c, s.skin, s.cape, Math.round(x1 + 16 * ps + 14 * ps), Math.round(y0), ps, true);
     }
-    Font.center(c, '正面', x1, pv.y + pv.h - 10, '#707070');
-    Font.center(c, '背面', x1 + 16 * ps + 14 * ps, pv.y + pv.h - 10, '#707070');
-    // 皮肤
-    Font.center(c, '皮肤', ui.w / 2, this.skinLabelY, '#A0A0A0');
-    for (const card of this.skinCards) {
-      const sel = card.id === s.skin;
-      ui.nine(sel ? 'button_hl' : 'button', card.x, card.y, card.w, card.h, 3);
-      Font.center(c, card.name + (card.id === 'steve' ? ' · 粗臂' : ' · 细臂'), card.x + card.w / 2, card.y + (card.h - 8) / 2, sel ? '#FFFF55' : '#FFFFFF');
+    Font.center(c, '正面', x1, pv.y + pv.h - 9, '#707070');
+    Font.center(c, '背面', x1 + 16 * ps + 14 * ps, pv.y + pv.h - 9, '#707070');
+    // 标签
+    for (const t of this.tabs) {
+      const sel = this.tab === t.id;
+      ui.nine(sel ? 'button_hl' : 'button', t.x, t.y, t.w, t.h, 3);
+      Font.center(c, t.label, t.x + t.w / 2, t.y + (t.h - 8) / 2, sel ? '#FFFF55' : '#FFFFFF');
     }
-    // 披风
-    Font.center(c, '披风', ui.w / 2, this.capeLabelY, '#A0A0A0');
-    const a = this.capeArea;
+    // 网格
+    const a = this.area;
     c.save(); c.beginPath(); c.rect(a.x, a.y, a.w, a.h); c.clip();
-    for (const card of this.capeCards) {
-      const y = Math.round(card.y - this.capeScroll);
-      if (y + card.h < a.y - 2 || y > a.y + a.h + 2) continue;
-      const sel = card.id === s.cape;
-      ui.nine(sel ? 'button_hl' : 'button', card.x, y, card.w, card.h, 3);
-      const th = window.SKINS ? SKINS.capeThumb(card.id) : null;
-      c.imageSmoothingEnabled = false;
-      if (th) c.drawImage(th, 0, 0, 10, 16, card.x + card.w / 2 - 10, y + 5, 20, 32);
-      else {
-        c.strokeStyle = '#555'; c.strokeRect(card.x + card.w / 2 - 10.5, y + 5.5, 20, 32);
-        c.beginPath(); c.moveTo(card.x + card.w / 2 - 10, y + 6); c.lineTo(card.x + card.w / 2 + 10, y + 37); c.stroke();
+    if (this.tab === 'skin') {
+      for (const card of this.skinCards) {
+        const y = Math.round(card.y - this.scroll.skin);
+        if (y + card.h < a.y - 2 || y > a.y + a.h + 2) continue;
+        const sel = card.id === s.skin;
+        ui.nine(sel ? 'button_hl' : 'button', card.x, y, card.w, card.h, 3);
+        const th = window.SKINS ? SKINS.skinThumb(card.id) : null;
+        const sz = Math.min(40, card.w - 14);
+        if (th) {
+          c.imageSmoothingEnabled = false;
+          // 头像下垫一块深色，避免浅色皮肤看不清
+          c.fillStyle = 'rgba(0,0,0,0.28)';
+          c.fillRect(Math.round(card.x + (card.w - sz) / 2) - 2, y + 4, sz + 4, sz + 4);
+          c.drawImage(th, 0, 0, 8, 8, Math.round(card.x + (card.w - sz) / 2), y + 6, sz, sz);
+        }
+        Font.center(c, fitText(card.name, card.w - 6), card.x + card.w / 2, y + card.h - 12, sel ? '#FFFF55' : '#FFFFFF');
       }
-      Font.center(c, card.name, card.x + card.w / 2, y + card.h - 12, sel ? '#FFFF55' : '#FFFFFF');
+    } else {
+      for (const card of this.capeCards) {
+        const y = Math.round(card.y - this.scroll.cape);
+        if (y + card.h < a.y - 2 || y > a.y + a.h + 2) continue;
+        const sel = card.id === s.cape;
+        ui.nine(sel ? 'button_hl' : 'button', card.x, y, card.w, card.h, 3);
+        const th = window.SKINS ? SKINS.capeThumb(card.id) : null;
+        c.imageSmoothingEnabled = false;
+        if (th) c.drawImage(th, 0, 0, 10, 16, card.x + card.w / 2 - 10, y + 4, 20, 32);
+        else {
+          c.strokeStyle = '#555'; c.strokeRect(card.x + card.w / 2 - 10.5, y + 4.5, 20, 32);
+          c.beginPath(); c.moveTo(card.x + card.w / 2 - 10, y + 5); c.lineTo(card.x + card.w / 2 + 10, y + 36); c.stroke();
+        }
+        Font.center(c, fitText(card.name, card.w - 6), card.x + card.w / 2, y + card.h - 12, sel ? '#FFFF55' : '#FFFFFF');
+      }
     }
     c.restore();
-    if (this.maxScroll > 0) {
-      const t = a.h / (a.h + this.maxScroll);
-      const bh = Math.max(10, a.h * t), by = a.y + (a.h - bh) * (this.capeScroll / this.maxScroll);
+    // 滚动条
+    const maxS = this.maxScroll[this.tab];
+    if (maxS > 0) {
+      const t = a.h / (a.h + maxS);
+      const bh = Math.max(10, a.h * t), by = a.y + (a.h - bh) * (this.scroll[this.tab] / maxS);
       c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(a.x + a.w + 2, a.y, 3, a.h);
       c.fillStyle = 'rgba(200,200,200,0.6)'; c.fillRect(a.x + a.w + 2, by, 3, bh);
     }
   }
   mouseDown(ui, mx, my, b) {
     const s = this.game.settings;
-    for (const card of this.skinCards) {
-      if (ui.hit(card, mx, my)) {
-        if (s.skin !== card.id) { s.skin = card.id; this.game.saveSettings(); Sound.click(); }
+    for (const t of this.tabs) {
+      if (mx >= t.x && mx < t.x + t.w && my >= t.y && my < t.y + t.h) {
+        if (this.tab !== t.id) { this.tab = t.id; Sound.click(); }
         return;
       }
     }
-    for (const card of this.capeCards) {
-      const y = card.y - this.capeScroll;
-      if (mx >= card.x && mx < card.x + card.w && my >= y && my < y + card.h) {
-        if (s.cape !== card.id) { s.cape = card.id; this.game.saveSettings(); Sound.click(); }
-        return;
+    const a = this.area;
+    if (mx >= a.x && mx < a.x + a.w && my >= a.y && my < a.y + a.h) {
+      const off = this.scroll[this.tab], cards = this.tab === 'skin' ? this.skinCards : this.capeCards;
+      for (const card of cards) {
+        const y = card.y - off;
+        if (mx >= card.x && mx < card.x + card.w && my >= y && my < y + card.h) {
+          const key = this.tab === 'skin' ? 'skin' : 'cape';
+          if (s[key] !== card.id) { s[key] = card.id; this.game.saveSettings(); Sound.click(); }
+          return;
+        }
       }
+      return;
     }
     super.mouseDown(ui, mx, my, b);
   }
-  wheel(ui, dy) { this.capeScroll = clamp(this.capeScroll + Math.sign(dy) * 36, 0, this.maxScroll); }
+  wheel(ui, dy) {
+    const k = this.tab;
+    this.scroll[k] = clamp(this.scroll[k] + Math.sign(dy) * 36, 0, this.maxScroll[k]);
+  }
   done() { this.game.saveSettings(); this.game.ui.open(this.parent); }
   onEsc() { this.done(); }
 }

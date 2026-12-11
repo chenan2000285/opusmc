@@ -1937,7 +1937,9 @@ class Game {
     const r = this.renderer, gl = r.gl;
     const isPlayer = e === this.player;
     const skinId = isPlayer ? (this.settings.skin || 'steve') : null;
-    const model = isPlayer ? (skinId === 'alex' ? 'alex' : 'steve') : e.T.model;
+    const skinDef = isPlayer && window.SKINS ? SKINS.skinById(skinId) : null;
+    const model = isPlayer ? (skinDef && skinDef.model === 'alex' ? 'alex' : 'steve') : e.T.model;
+    const skinTex = isPlayer ? 'skin_' + (skinDef ? skinDef.id : 'steve') : null;
     const m = M4.create();
     M4.translate(m, ip[0], ip[1], ip[2]);
     let by = isPlayer ? e.yaw : e.bodyYaw;
@@ -1967,7 +1969,7 @@ class Game {
       } else { M4.scale(am, 0.375, 0.375, 0.375); M4.translate(am, -0.5, -0.8, -0.5); }
       this.drawItemModel(heldId, am, lt, env, 'hand');
     } } : null;
-    r.drawModel(model, isPlayer ? model : (e.type === 'sheep' ? 'sheep' : model), m, poses, lt, env, { overlay, attach });
+    r.drawModel(model, isPlayer ? skinTex : (e.type === 'sheep' ? 'sheep' : model), m, poses, lt, env, { overlay, attach });
     // 披风：跟在背部，跑动/下落时向后飘
     const capeId = isPlayer ? (this.settings.cape || 'none') : null;
     if (capeId && capeId !== 'none' && r.entityTex['cape_' + capeId]) {
@@ -2062,7 +2064,8 @@ class Game {
       M4.translate(m, 5.6, 0, 0);
       M4.translate(m, -6 / 16, 2 / 16, 0);
       M4.rotZ(m, PI);
-      r.drawModel('arm', 'steve', m, null, lt, env2, { vp: proj });
+      const hdef = window.SKINS ? SKINS.skinById(this.settings.skin || 'steve') : null;
+      r.drawModel('arm', hdef ? 'skin_' + hdef.id : 'steve', m, null, lt, env2, { vp: proj });
     } else {
       const def = ITEMS[held.id];
       const b = def.block !== undefined ? BLOCKS[def.block] : null;

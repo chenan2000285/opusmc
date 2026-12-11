@@ -336,7 +336,7 @@ class Renderer {
     for (const k of ['pig', 'cow', 'sheep', 'sheep_wool', 'chicken', 'zombie', 'skeleton', 'creeper', 'spider', 'spider_eyes', 'steve', 'alex', 'sun', 'moon0', 'moon1', 'moon2', 'moon3', 'moon4', 'moon5', 'moon6', 'moon7', 'arrow_entity', 'shadow', 'rain', 'snowfall']) {
       if (this.images[k]) this.entityTex[k] = this.tex2D(this.images[k], k === 'rain' || k === 'snowfall');
     }
-    for (const k in this.images) if (/^cape_/.test(k)) this.entityTex[k] = this.tex2D(this.images[k]);
+    for (const k in this.images) if (/^cape_/.test(k) || /^skin_/.test(k)) this.entityTex[k] = this.tex2D(this.images[k]);
     // colormaps
     const cm = (img) => { const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, 256, 256).data; };
     this.grassMap = cm(this.images.grass_color); this.foliageMap = cm(this.images.foliage_color);
@@ -642,15 +642,17 @@ class Renderer {
   // 披风：一块 10x16 像素的双面薄板（挂在背后），纹理由 skins.js 生成
   makeCapeMesh() {
     const gl = this.gl, data = [];
-    const W = 10 / 16, H = 16 / 16, z = 2 / 16;
+    // z 必须比身体的背面（2/16）再往外一点，否则和身体共面会被深度测试挡掉
+    const W = 10 / 16, H = 16 / 16, z = 3 / 16;
     const U1 = 10 / 64, V1 = 16 / 32;
-    const quad = (dir, order) => {
+    const quad = (dir, order, ou, ov) => {
       const c = [[-W / 2, 0, z], [W / 2, 0, z], [W / 2, -H, z], [-W / 2, -H, z]];
-      const uv = [[0, 0], [U1, 0], [U1, V1], [0, V1]];
+      const uv = [[ou, ov], [U1 + ou, ov], [U1 + ou, V1 + ov], [ou, V1 + ov]];
       for (const i of order) data.push(c[i][0], c[i][1], c[i][2], uv[i][0], uv[i][1], 0, 0, dir);
     };
-    quad(1, [0, 1, 2, 0, 2, 3]);
-    quad(-1, [0, 2, 1, 0, 3, 2]);
+    // 外面用 (0,0) 起的 10x16，内表面在贴图里整体偏移一格
+    quad(1, [0, 1, 2, 0, 2, 3], 0, 0);
+    quad(-1, [0, 2, 1, 0, 3, 2], 1 / 64, 1 / 32);
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);

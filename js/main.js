@@ -116,7 +116,9 @@ function bindInput(g) {
 Renderer.prototype.playerPreview = function (game, ui, x, y, w, h, opt) {
   opt = opt || {};
   const skinId = opt.skin || (game.settings && game.settings.skin) || 'steve';
-  const model = skinId === 'alex' ? 'alex' : 'steve';
+  const sdef = window.SKINS ? SKINS.skinById(skinId) : null;
+  const model = sdef && sdef.model === 'alex' ? 'alex' : 'steve';
+  const skinTex = sdef ? 'skin_' + sdef.id : model;
   const capeId = opt.cape || (game.settings && game.settings.cape) || 'none';
   const gl = this.gl, S = Math.max(2, ui.scale), W = w * S, H = h * S;
   if (!this.pv || this.pv.W !== W || this.pv.H !== H) {
@@ -142,7 +144,7 @@ Renderer.prototype.playerPreview = function (game, ui, x, y, w, h, opt) {
   M4.scale(m, 0.9375, 0.9375, 0.9375);
   const env = { day: 1, fogColor: [0, 0, 0], fogNear: 1e8, fogFar: 2e8, nightTint: [1, 1, 1] };
   const savedCam = this.camPos; this.camPos = [0, 0, 0];
-  this.drawModel(model, model, m, { head: { ry: -Math.atan(mx) * 0.5, rx: Math.atan(my) * 0.6 } }, [1, 0], env, { vp });
+  this.drawModel(model, skinTex, m, { head: { ry: -Math.atan(mx) * 0.5, rx: Math.atan(my) * 0.6 } }, [1, 0], env, { vp });
   if (capeId && capeId !== 'none' && this.entityTex['cape_' + capeId]) {
     const cm = new Float32Array(m);
     M4.translate(cm, 0, 24 / 16, 0);
