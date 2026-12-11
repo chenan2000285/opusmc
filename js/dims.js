@@ -84,7 +84,7 @@ Game.prototype.changeDimension = async function (target, pos, place) {
   this.sleeping = null; this.breaking = null;
   this.onDimReady = place || null;
   this.state = 'loading';
-  this.loadStart = performance.now(); this.loadForced = false; this.loadForceMesh = false; this.loadDiagText = ''; this.loadDiagText2 = '';
+  this.loadStart = performance.now();
   Sound.ev('block.portal.travel', null, 0.25, 0.8 + Math.random() * 0.4);
 };
 

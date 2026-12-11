@@ -85,9 +85,6 @@ class LoadingScreen extends MenuScreen {
     c.fillStyle = '#808080'; c.fillRect(bx, by, bw, 3);
     c.fillStyle = '#80FF80'; c.fillRect(bx, by, Math.floor(bw * p), 3);
     Font.center(c, `区块: ${g.world ? g.world.chunks.size : 0}`, ui.w / 2, by + 10, '#A0A0A0');
-    // (卡了很久还没好：把现场写在下面，见 game.js loadStall)
-    if (g.loadDiagText) Font.center(c, g.loadDiagText, ui.w / 2, by + 24, '#FFAA00');
-    if (g.loadDiagText2) Font.center(c, g.loadDiagText2, ui.w / 2, by + 36, '#A0A0A0');
   }
 }
 

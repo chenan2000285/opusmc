@@ -305,7 +305,7 @@ class Game {
     }
     this.state = 'loading';
     this.loadStart = performance.now();
-    this.loadForced = false; this.loadForceMesh = false; this.loadDiagText = ''; this.loadDiagText2 = '';
+
   }
   // vanilla spawn_bonus_chest: a chest on the surface near spawn, a torch on each side
   placeBonusChest(sx, sz) {
@@ -660,15 +660,18 @@ class Game {
       // neighbours to be meshed and a new world stayed at「区块: 37」for good - players' feedback 2026-10-31)
       let ready = 0, need = 0;
       const R = Math.max(0, Math.min(2, (this.settings.renderDist | 0) - 1));
-      for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) { need++; const ch = this.world.getChunk(pcx + dx, pcz + dz); if (ch && !ch.dirty) ready++; }
+      // 就绪 = 这块地形已经「生成出来了」，不再要求它的网格也已经建好。以前这里用 !ch.dirty，
+      // 而网格要等 3 x 3 邻居都在才建（updateChunksIn），只要有一个邻区块没完成，这块的 dirty 就永远清不掉，
+      // 加载判定永远差一口 —— 画面停在「区块: 69」再也不动（2026-12-12 的反馈，手机上创建世界）。
+      // 地形数据在 = 能进去；网格进游戏后由 updateChunks 每帧继续建，最多闪一下
+      for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) { need++; if (this.world.getChunk(pcx + dx, pcz + dz)) ready++; }
       // (meshed in the chunk worker - updateChunksIn: its meshes still on their way or not yet uploaded are waited for,
-      // so the world never shows with holes; not more than 5 s, a worker that went quiet aside)
+      // so the world rarely shows with holes; not more than 2 s, a worker that went quiet aside)
       const cw = this.chunkWorker, meshing = ready === need && ((this.meshResQ && this.meshResQ.length) || (cw && !cw.failed && cw.inflightMeshes() > 0));
       if (meshing) { if (!this.meshWaitT) this.meshWaitT = now; } else this.meshWaitT = 0;
       this.loadProgress = (ready - (meshing ? 0.5 : 0)) / need;
       this.chunkWatchdog(pcx, pcz, now);
-      this.loadStall(now, pcx, pcz, ready, need);
-      if (ready === need && (!meshing || now - this.meshWaitT > 5000)) {
+      if (ready === need && (!meshing || now - this.meshWaitT > 2000)) {
         this.meshWaitT = 0;
         if (this.onDimReady) { const f = this.onDimReady; this.onDimReady = null; f(); this.flushMesh(); }
         if (p.needsGround) {
@@ -832,41 +835,6 @@ class Game {
     this.guard('ambient sounds', () => this.ambientSounds());
     Sound.listener = { x: p.pos[0], y: p.pos[1] + 1.6, z: p.pos[2], yaw: p.yaw };
   }
-  // 加载界面停着不动时（周围该有的区块迟迟不就绪）：把现场写到屏幕上——缺几个区块、有几个没画完、区块线程
-  // 什么状态，反馈的人照着念一句就够了；等满 25 秒还没有起色，就把缺的地形先放过去让人进得去，没画出来的
-  // 地方随后继续补（比一直卡在加载画面强）。2026-12-12，手机上创建世界卡在「区块: 69」
-  loadStall(now, pcx, pcz, ready, need) {
-    const t0 = this.loadStart || (this.loadStart = now), el = now - t0;
-    if (el < 8000) { this.loadDiagText = ''; this.loadDiagText2 = ''; return; }
-    const w = this.world, cw = this.chunkWorker, miss = [], dirty = [];
-    const R = Math.max(0, Math.min(2, (this.settings.renderDist | 0) - 1));
-    for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
-      const ch = w.getChunk(pcx + dx, pcz + dz);
-      if (!ch) miss.push(ckey(pcx + dx, pcz + dz)); else if (ch.dirty) dirty.push(ch);
-    }
-    const ws = !cw ? '没有区块线程' : cw.failed ? '区块线程已停用（在主线程生成）'
-      : (cw.ready ? '区块线程正常' : '区块线程还没就绪') + (cw.restarts ? '，重启过 ' + cw.restarts + ' 次' : '');
-    this.loadDiagText = `等了 ${Math.round(el / 1000)} 秒 · 就绪 ${ready}/${need} · 缺区块 ${miss.length} · 没画完 ${dirty.length}`;
-    this.loadDiagText2 = `${ws} · 已加载 ${w.chunks.size} 个区块`;
-    // 12 秒还没好：不再等「旁边的区块都到齐」——把内圈没画完的区块在页面里直接建一次网格。
-    // 这些区块几乎都是因为邻居缺了一块，永远过不了 updateChunks 的「3 x 3 邻居都在才建网格」那一关，
-    // 于是 ch.dirty 一直不为 0，加载判定 ready 永远差一口，停在「区块: 69」再也不动（2026-12-12 的反馈）。
-    // 同步建网格会把 dirty 清掉，加载就能往下走；缺的邻居随走动再补
-    if (el > 12000 && !this.loadForceMesh) {
-      this.loadForceMesh = true;
-      for (let dx = -R - 1; dx <= R + 1; dx++) for (let dz = -R - 1; dz <= R + 1; dz++) {
-        const ch = w.getChunk(pcx + dx, pcz + dz);
-        if (ch && ch.dirty) this.guard('mesh ' + ch.cx + ',' + ch.cz, () => this.meshChunk(ch));
-      }
-    }
-    // 16 秒还缺区块：用空区块顶上，先放人进去（总比一直停在加载画面强）
-    if (el > 16000 && !this.loadForced) {
-      this.loadForced = true;
-      for (const k of miss) this.finishStub(w, Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
-      for (const ch of dirty) ch.dirty = 0;
-      this.ui.message('这片地形迟迟没生成出来，先放你进去；没画出来的地方会随后补上', '#FFAA00');
-    }
-  }
   // Chunks next to the player (the 7 x 7 the loading screen and drawing need) that have been missing for 8 s
   // while nothing around them arrived: whatever they wait for (a generation job, the chunk worker, a saved
   // record being read) is forgotten and they are asked for again. Before, a chunk lost on its way (an error,
@@ -890,7 +858,7 @@ class Game {
     if (now - this.wdSince < 8000) return;
     // (generation still moving - terrain2.js genProgressT, a job finished in the last 4 s - is not a stall: these wait
     // behind work still being done, on a slow phone for more than 8 s, and were reported, their jobs thrown away)
-    if (now - (this.genProgressT || 0) < 4000) { this.wdSince = now; return; }
+    if (this.state !== 'loading' && now - (this.genProgressT || 0) < 4000) { this.wdSince = now; return; }
     this.wdSince = now;
     this.reportError('区块加载停住了，重新请求 ' + missing.length + ' 个区块', new Error('chunk stall'), true);
     const cw = this.chunkWorker, gone = [];
