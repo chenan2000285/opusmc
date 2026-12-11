@@ -147,14 +147,35 @@ Object.assign(Sound, {
   ext: '.ogg',
   loadPack() {
     if (window.SOUNDS) { this.packReady = true; this.predecode(); return; }
-    const embedded = location.protocol === 'file:';
-    const s = document.createElement('script');
-    s.src = embedded ? 'js/sounds.js' : 'js/sound_events.js';
-    s.onload = () => {
-      if (!embedded && window.SOUND_EVENTS) window.SOUNDS = { events: SOUND_EVENTS, files: null };
-      this.packReady = !!window.SOUNDS; this.predecode();
-    };
-    document.head.appendChild(s);
+    if (location.protocol === 'file:') {
+      // file:// cannot fetch: js/sounds.js carries the event list with every file embedded
+      const s = document.createElement('script');
+      s.src = 'js/sounds.js';
+      s.onload = () => { this.packReady = !!window.SOUNDS; this.predecode(); };
+      document.head.appendChild(s);
+      return;
+    }
+    // fetched and run here rather than through a <script> tag: on phones that tag's load event sometimes never
+    // fires, and the game then went silent for good
+    fetch('js/sound_events.js').then(r => r.ok ? r.text() : null).then(t => {
+      if (!t) return null;
+      try { (new Function(t))(); } catch (e) { return null; }
+      if (!window.SOUND_EVENTS) return null;
+      window.SOUNDS = { events: SOUND_EVENTS, files: null };
+      return this.loadIndex();
+    }).then(() => { this.packReady = !!window.SOUNDS; this.predecode(); })
+      .catch(() => { this.packReady = !!window.SOUNDS; });
+  },
+  loadIndex() {
+    return fetch('sounds/pack.json').then(r => r.ok ? r.json() : null).then(list => {
+      if (!list || !window.SOUNDS || !SOUNDS.events) return;
+      const have = new Set(list);
+      for (const ev in SOUNDS.events) {
+        const a = SOUNDS.events[ev];
+        if (a && a.length && !a.some(x => have.has(x.name))) delete SOUNDS.events[ev];
+      }
+      this.filtered = true;
+    }).catch(() => {});
   },
   cached(name) {
     const b = this.buffers.get(name);
