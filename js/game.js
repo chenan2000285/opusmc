@@ -2364,7 +2364,7 @@ class Game {
       if (this.perspective === 0 && p.deathTime === 0 && this.mode !== 'spectator' && !this.sleeping && !(this.iconAt && now >= this.iconAt)) {
         // with the shader pack the hand goes in front through the depth range instead of a cleared depth buffer,
         // so post still sees the world's depth around it (and finds the hand by its tiny depths)
-        if (r.fxOn) gl.depthRange(0, 0.01);
+        if (r.fxOn) gl.depthRange(0, 0.002);   // (0.002, not 0.01: near ground blocks must not read as the hand)
         this.drawHand(a, env);
         gl.depthRange(0, 1);
       }

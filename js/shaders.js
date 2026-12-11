@@ -655,7 +655,7 @@ vec3 aurora(vec3 dir){
 void main(){
   vec3 c = texture(u_color, v_uv).rgb;
   float d = texture(u_depth, v_uv).r;
-  bool hand = d < 0.01, sky = d >= 0.99999;
+  bool hand = d < 0.002, sky = d >= 0.99999;   // (the hand lives in 0..0.002, see game.js drawFrame)
   vec3 ray = worldPos(v_uv, sky ? 0.99999 : d) - u_cam; vec3 dir = normalize(ray);
   float dist = length(ray);
   float bf = 1.0;
@@ -675,7 +675,7 @@ void main(){
       if (cave > 0.0) c = mix(c, vec3(0.13, 0.13, 0.15) * (0.7 + 0.3 * u_fogK.w), cave * (0.9 - 0.9 * exp(-dist * 0.015)));
       // atmospheric haze, thickest low down
       float rdf = min(192.0 / u_renderD, 1.0);
-      float fog = 1.0 - exp(-pow(dist * (0.001 - 0.0007 * rain), 2.0 - rain * rain) * dist * rdf);
+      float fog = 1.0 - exp(-pow(dist * (0.00033 - 0.00023 * rain), 2.0 - rain * rain) * dist * rdf);   // (much thinner: the thick haze made the whole view milky)
       float wy = u_cam.y + ray.y + u_yOff;
       float afr = altF(wy), af = afr * 0.9 + 0.1;
       fog *= 0.95 - 0.1 - 0.15 * (1.0 - rain);
@@ -753,13 +753,11 @@ void main(){
   vec3 t = toSRGB(clamp(lottes(c), 0.0, 1.0));
   float dark = 1.0 - smoothstep(0.0, 0.1, L0);
   t = mix(t, pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)), dark * 0.75);
-  t = mix(t, vec3(1.0), smoothstep(0.0, 16.0, L0));
   t = mix(t, vec3(lum(t)), dark * 0.25);
   t = clamp(t, 0.0, 1.0);
   // a little more saturation
   float gv = (t.r + t.g + t.b) / 3.0;
   t = t * 1.07 - gv * 0.07;
-  vec2 q = v_uv - 0.5; t *= 1.0 - dot(q, q) * 0.3;
   t = clamp(t, 0.0, 1.0);
   o = vec4(t, dot(t, vec3(0.299, 0.587, 0.114)));
 }`;

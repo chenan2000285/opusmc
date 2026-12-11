@@ -98,7 +98,7 @@ class UI {
   }
   get img() { return this.game.renderer.images; }
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);   // (phones run at 3x: capping at 2x made every glyph soft)
     this.canvas.width = Math.floor(window.innerWidth * dpr); this.canvas.height = Math.floor(window.innerHeight * dpr);
     const auto = Math.max(1, Math.min(Math.floor(this.canvas.width / 320), Math.floor(this.canvas.height / 240)));
     const pref = this.game.settings.guiScale;
