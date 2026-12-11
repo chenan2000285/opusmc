@@ -394,6 +394,8 @@ const Capes = (() => {
     { id: 'penguin', name: '企鹅', anim: false, ev: true }, { id: 'penguinwalk', name: '摇摆企鹅', anim: true, ev: true },
     // (the first announcement's gift: news.js, community.js)
     { id: 'goldapple', name: '金苹果', anim: true, ev: true },
+    // 官方披风的真实贴图（capes_extra.js，从 aiweb 版移植）：纹理就是 Mojang 的 64 x 32 原图
+    ...((window.CAPES_EXTRA || []).map((c) => ({ id: c.id, name: c.name, anim: false, tex: c.png }))),
   ];
   // the colours an administrator's wings throw off as sparks (wingFx): the crowns' sparks, border light and jewels
   const fx = (id) => { const c = CROWNS[id]; if (c) { const P = c[1]; return [P.spark, P.rimL, P.j1, P.j2].map(hex); } const r = ADM_RIM[id]; return r ? [hex(r), [255, 255, 255]] : null; };
@@ -431,12 +433,30 @@ const Capes = (() => {
   }
   const artAt = (a) => (u, v) => { const r = a.rows[Math.min(15, Math.floor(v * 16))], ch = r[Math.min(9, Math.floor(u * 10))]; return hex(a.pal[ch] || '#FF00FF'); };
   const made = new Map(); // id -> { frames: [canvas], tex, shown }
+  // 官方披风：纹理就是那张 64 x 32 的原图（capes.js LIST 里的 tex 字段），图片异步读入
+  const TEXED = new Map();
+  for (const c of window.CAPES_EXTRA || []) TEXED.set(c.id, c.png);
   // (a design replaced by another: whoever wore it wears the new one)
   const ALIAS = { aurora: 'sunset' }, norm = (id) => ALIAS[id] || id;
   function get(id) {
     id = norm(id);
     let c = made.get(id);
     if (c) return c;
+    if (TEXED.has(id)) {
+      // 官方披风：先给一张空白纹理占位，图片读进来后整张贴上（纹理布局和原版一样）
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32;
+      c = { frames: [cv] };
+      made.set(id, c);
+      const im = new Image();
+      im.onload = () => {
+        const x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
+        x.clearRect(0, 0, 64, 32); x.drawImage(im, 0, 0);
+        c.shown = -1; // 下一帧重新上传到显卡纹理
+      };
+      im.onerror = () => { };
+      im.src = TEXED.get(id);
+      return c;
+    }
     if (ART[id]) c = { frames: [paint(artAt(ART[id]), false, WINGS[id], 0)] };
     else if (ANIM[id]) c = { frames: Array.from({ length: FRAMES }, (_, f) => paint((u, v) => ANIM[id](u, v, f / FRAMES), true, WINGS[id], f / FRAMES)) };
     else return null;

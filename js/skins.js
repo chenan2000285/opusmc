@@ -161,7 +161,7 @@ class WardrobeScreen extends FormScreen {
     const i = R.indexOf(id);
     return [i >= 0 ? '签到第 ' + (i + 1) + ' 天' : '签到活动奖励', ...(typeof Checkin !== 'undefined' && Checkin.shown() ? ['点一下去签到'] : [])];
   }
-  pv() { const u = this.game.ui; return { x: Math.max(8, Math.floor(u.w / 2 - 190)), y: 26, w: 110, h: 170 }; }
+  pv() { const u = this.game.ui; return { x: Math.max(8, Math.floor(u.w / 2 - 190)), y: 26, w: 110, h: Math.min(170, Math.max(90, Math.round(u.h * 0.40))) }; }
   layout() {
     const u = this.game.ui, g = this.game, P = this.pv(), x0 = P.x + P.w + 10, W = Math.min(270, u.w - x0 - 8);
     this.fields = {}; this.widgets = [];
@@ -170,18 +170,31 @@ class WardrobeScreen extends FormScreen {
       color: this.tab === k ? '#FFFF55' : undefined, onClick: () => { this.tab = k; this.page = 0; this.layout(); } }));
     const cell = 30, cols = Math.max(3, Math.floor(W / cell)), y0 = 48;
     if (this.tab === 'skin') {
-      const items = [{ id: null, name: '默认（史蒂夫）' }, ...this.list.filter((p) => p.own)];
+      const all = [{ id: null, name: '默认（史蒂夫）' }, ...this.list.filter((p) => p.own)];
+      // 68 款皮肤一屏放不下：按能放下的行数分页
+      const rowsFit = Math.max(2, Math.floor((u.h - y0 - 92) / (cell + 2)));
+      const per = cols * rowsFit, pages = Math.max(1, Math.ceil(all.length / per));
+      this.page = Math.min(this.page || 0, pages - 1);
+      const items = all.slice(this.page * per, this.page * per + per);
       items.forEach((p, i) => {
         const cx = x0 + (i % cols) * cell, cy = y0 + Math.floor(i / cols) * (cell + 2);
         this.widgets.push({ x: cx, y: cy, w: cell - 2, h: cell - 2, label: '', skinIcon: p.id, sel: (p.id ? 'p:' + p.id : null) === this.look.skin, tip: [p.name + (p.id ? (p.slim ? '（纤细）' : '（经典）') : '')],
           onClick: () => { this.look.skin = p.id ? 'p:' + p.id : null; this.look.slim = !!p.slim; this.layout(); } });
       });
-      const yy = y0 + Math.ceil(items.length / cols) * (cell + 2) + 6;
-      this.widgets.push({ x: x0, y: yy, w: W, h: 18, label: () => '手臂：' + (this.look.slim ? '纤细（3 像素，Alex）' : '经典（4 像素，Steve）'), onClick: () => { this.look.slim = !this.look.slim; } });
+      let yy = y0 + Math.ceil(items.length / cols) * (cell + 2) + 2;
+      if (pages > 1) {
+        this.widgets.push({ x: x0, y: yy, w: 26, h: 16, label: '\u25c0', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } });
+        this.widgets.push({ x: x0 + W - 26, y: yy, w: 26, h: 16, label: '\u25b6', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } });
+        this.widgets.push({ x: x0 + 28, y: yy, w: W - 56, h: 16, label: () => '\u7b2c ' + (this.page + 1) + ' / ' + pages + ' \u9875' });
+        yy += 18;
+      }
+      this.widgets.push({ x: x0, y: yy, w: W, h: 16, label: () => '\u624b\u81c2\uff1a' + (this.look.slim ? '\u7ea4\u7ec6\uff083 \u50cf\u7d20\uff0cAlex\uff09' : '\u7ecf\u5178\uff084 \u50cf\u7d20\uff0cSteve\uff09'), onClick: () => { this.look.slim = !this.look.slim; this.layout(); } });
+      // \u6b63\u7248\u73a9\u5bb6\u7684\u76ae\u80a4\uff1a\u653e\u5728\u5de6\u4fa7\u9884\u89c8\u4e0b\u65b9\uff08\u53f3\u4fa7\u7f51\u683c\u8981\u591a\u653e\u76ae\u80a4\uff09
+      const fy = P.y + P.h + 16;
       if (Account.has('skin')) {
-        this.addField('mojang', x0, yy + 36, W - 54, '正版玩家的皮肤（输入玩家名）', 16, nameOnly);
-        this.widgets.push({ x: x0 + W - 50, y: yy + 36, w: 50, h: 20, label: () => (this.busy ? '…' : '使用'), enabled: !this.busy, onClick: () => this.useMojang() });
-      } else this.widgets.push({ x: x0, y: yy + 26, w: W, h: 20, gold: true, label: '三连解锁：用正版玩家的皮肤', onClick: () => g.ui.open(new UnlockScreen(g, this)) });
+        this.addField('mojang', P.x, fy + 14, P.w, '\u6b63\u7248\u76ae\u80a4\uff08\u73a9\u5bb6\u540d\uff09', 16, nameOnly);
+        this.widgets.push({ x: P.x, y: fy + 40, w: P.w, h: 18, label: () => (this.busy ? '\u2026' : '\u4f7f\u7528\u8fd9\u4e2a\u76ae\u80a4'), enabled: !this.busy, onClick: () => this.useMojang() });
+      } else this.widgets.push({ x: P.x, y: fy, w: P.w, h: 18, gold: true, label: '\u4e09\u8fde\u89e3\u9501\uff1a\u6b63\u7248\u76ae\u80a4', onClick: () => g.ui.open(new UnlockScreen(g, this)) });
     } else if (this.tab === 'cape') {
       const items = [{ id: null, name: '不穿披风' }, ...Capes.list.filter((c) => !c.admin || Capes.unlocked(c.id))];
       items.forEach((c, i) => {
