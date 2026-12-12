@@ -99,9 +99,9 @@ begin
 end $$;
 
 -- 我是谁（前端判断是不是作者用）
-create or replace function public.mc_whoami() returns jsonb language sql stable security definer as $
+create or replace function public.mc_whoami() returns jsonb language sql stable security definer as $$
   select jsonb_build_object('admin', public.mc_is_admin(), 'username', lower(coalesce(auth.jwt() -> 'user_metadata' ->> 'username', '')))
-$;
+$$;
 
 -- ---------- 3. 股东名单 ----------
 create table if not exists public.mc_shareholders (
