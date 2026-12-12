@@ -12,7 +12,16 @@ const NewsBoard = {
   load() {
     try { const s = JSON.parse(localStorage.getItem('mcjs-news') || 'null'); if (s && Array.isArray(s.list)) this.list = s.list; } catch (e) { }
   },
-  isSuper() { return typeof Account !== 'undefined' && Account.loggedIn && !!(Account.data && Account.data.super); },
+  isSuper() {
+    if (typeof Account === 'undefined' || !Account.loggedIn) return false;
+    if (Account.data && Account.data.admin !== undefined) return !!Account.data.admin;
+    // 作者身份在服务器上判断（mc_admins 白名单），第一次问一下，之后记在账号里
+    if (!this._adminAsk && typeof SUPA !== 'undefined' && SUPA.whoami) {
+      this._adminAsk = true;
+      SUPA.whoami().then((r) => { if (r) { Account.data = Account.data || {}; Account.data.admin = !!r.admin; Account.save(); this.ver++; } }).catch(() => { this._adminAsk = false; });
+    }
+    return false;
+  },
   // the newest publication time the player has seen (kept in memory too: read every frame for the sign)
   seen() {
     if (this.seenV === null) { try { this.seenV = +localStorage.getItem('mcjs-news-seen') || 0; } catch (e) { this.seenV = 0; } }
@@ -31,16 +40,10 @@ const NewsBoard = {
   // (as checkin.js quiet())
   fetch(force, quiet) {
     if (this.pending) return force ? this.pending.then(() => this.fetch()) : this.pending;
-    if (typeof RoomService === 'undefined' || !RoomService.base() || typeof Account === 'undefined') return Promise.resolve();
+    if (typeof SUPA === 'undefined' || !SUPA.url) return Promise.resolve();
     this.loading = true; this.lastFetch = performance.now();
-    const get = async () => {
-      if (!quiet) return Account.api('/api/news');
-      let f;
-      try { f = await fetch(RoomService.base() + '/api/news'); } catch (e) { throw new Error('游戏正在更新中…请稍后'); }
-      let j; try { j = await f.json(); } catch (e) { j = { error: '游戏正在更新中…请稍后' }; }
-      if (!f.ok || j.error) throw new Error(j.error || 'HTTP ' + f.status);
-      return j;
-    };
+    // 公告存在 Supabase 的 mc_news 表里（见 supabase-news-share.sql）
+    const get = async () => ({ list: await SUPA.raw('/rest/v1/rpc/mc_news_list', { method: 'POST', body: {} }) });
     return (this.pending = (async () => {
       try {
         const r = await get();
@@ -52,8 +55,8 @@ const NewsBoard = {
   },
   // drafts included (super administrators)
   async fetchAdmin() {
-    if (!this.isSuper()) return;
-    try { const r = await Account.api('/api/account/news/list'); this.adminList = r.list || []; this.ver++; } catch (e) { this.err = e.message; }
+    if (typeof SUPA === 'undefined' || !SUPA.loggedIn) return;
+    try { const r = await SUPA.authed('/rest/v1/rpc/mc_news_admin_list', { method: 'POST', body: {} }); this.adminList = r || []; this.ver++; } catch (e) { this.err = e.message; }
   },
   // a paragraph with **bold** in it, wrapped to w: lines of runs [{ t, b }] (an unpaired ** stays as it is)
   rich(para, w) {
@@ -483,7 +486,8 @@ class NewsScreen extends MenuScreen {
     if (this.busy) return;
     this.busy = it.id;
     try {
-      const r = await Account.api('/api/account/gift', { id: it.id });
+      const r = await SUPA.authed('/rest/v1/rpc/mc_gift_claim', { method: 'POST', body: { p_id: it.id } });
+      if (r && r.error) throw new Error(r.error);
       if (r.account) Account.took({ account: r.account });
       Sound.ev && Sound.ev('entity.player.levelup', null, 0.8, 1);
       if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_gift');
@@ -495,8 +499,8 @@ class NewsScreen extends MenuScreen {
     if (this.busy) return;
     this.busy = true; this.say('正在发布…');
     try {
-      const r = await Account.api('/api/account/news/save', { id: it.id, title: it.title, body: it.body, pin: !!it.pin, imp: !!it.imp, publish: true });
-      if (r.list) NewsBoard.adminList = r.list;
+      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: it.id, p_title: it.title, p_body: it.body, p_pin: !!it.pin, p_imp: !!it.imp, p_draft: false, p_gift: it.gift || null } });
+      NewsBoard.fetchAdmin();
       NewsBoard.ver++;
       if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_publish');
       this.say('已发布');
@@ -511,8 +515,8 @@ class NewsScreen extends MenuScreen {
     if (this.busy) return;
     this.busy = true; this.say('正在删除…');
     try {
-      const r = await Account.api('/api/account/news/delete', { id: it.id });
-      NewsBoard.adminList = r.list || []; NewsBoard.ver++;
+      await SUPA.authed('/rest/v1/rpc/mc_news_delete', { method: 'POST', body: { p_id: it.id } });
+      NewsBoard.fetchAdmin(); NewsBoard.ver++;
       this.say('已删除');
       NewsBoard.fetch(true);
     } catch (e) { this.say(e.message, true); }
@@ -628,8 +632,8 @@ class NewsEditScreen extends FormScreen {
     if (!body.trim()) { this.say('正文是空的', true); return; }
     this.busy = true; this.say(opt.publish ? '正在发布…' : '正在保存…'); this.layout();
     try {
-      const r = await Account.api('/api/account/news/save', { id: this.item ? this.item.id : undefined, title, body, pin: this.pin, imp: this.imp, gift: this.gift, ...opt });
-      if (r.list) NewsBoard.adminList = r.list;
+      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: this.item ? this.item.id : null, p_title: title, p_body: body, p_pin: !!this.pin, p_imp: !!this.imp, p_draft: !opt.publish, p_gift: this.gift || null } });
+      NewsBoard.fetchAdmin();
       NewsBoard.ver++;
       if (opt.publish && typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_publish');
       NewsBoard.fetch(true);

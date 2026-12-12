@@ -138,6 +138,9 @@ const SUPA = {
 
   logout() { this.clear(); this.lastError = ''; },
 
+  // 我是谁：作者身份（mc_admins 白名单）由数据库判断
+  async whoami() { if (!this.loggedIn) return null; try { return await this.authed('/rest/v1/rpc/mc_whoami', { method: 'POST', body: {} }); } catch (e) { return null; } },
+
   // 把外观（皮肤/披风的选择）写进账号的 user_metadata，换设备登录也能带回来
   async setMeta(patch) {
     if (!this.loggedIn) return false;

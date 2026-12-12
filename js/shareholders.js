@@ -12,8 +12,11 @@
 // ---------------------------------------------------------------------------
 const Share = {
   count: 0, seq: -1, pool: [], at: 0, me: null, err: '', news: [], ok: false,
-  url(q) { return RoomService.base() + '/api/shareholders' + (q || ''); },
-  async get(q) { const f = await fetch(this.url(q)); if (!f.ok) throw new Error('股东名单读取失败（' + f.status + '）'); return f.json(); },
+  // 股东名单存在 Supabase 的 mc_shareholders 表里（见 supabase-news-share.sql）
+  async get(q) {
+    const after = q && q.indexOf('?after=') === 0 ? Number(q.slice(7)) : null;
+    return (await SUPA.raw('/rest/v1/rpc/mc_shareholders_list', { method: 'POST', body: { p_after: isFinite(after) ? after : null, p_limit: 120 } })) || {};
+  },
   // the first look: the count, a sample of names (random ones and the newest), shuffled
   async load() {
     const r = await this.get('');
@@ -33,19 +36,17 @@ const Share = {
     }
     if (this.news.length > 20) this.news.splice(0, this.news.length - 20);
   },
-  async mine() { if (!Account.loggedIn) { this.me = null; return; } try { this.me = await Account.api('/api/account/shareholders/me', {}); } catch (e) { } },
+  async mine() { if (!Account.loggedIn) { this.me = null; return; } try { this.me = await SUPA.authed('/rest/v1/rpc/mc_shareholders_me', { method: 'POST', body: {} }); } catch (e) { } },
   async join() {
     // (the follow told to the account first - the service lets in only those it knows follow. Following is all it
     // asks, no 三连 (the user 11-13): only the follow is read and told, not the whole unlock check)
-    try {
-      if (typeof Toy !== 'undefined' && !Toy.phoneWeb && (await Toy.ready()) && (await Toy.following()) === true) await Account.api('/api/account/unlocks', { follow: true });
-    } catch (e) { }
-    const r = await Account.api('/api/account/shareholders/join', {});
+    const r = await SUPA.authed('/rest/v1/rpc/mc_shareholders_join', { method: 'POST', body: {} });
+    if (r && r.error) throw new Error(r.error);
     this.me = r; this.count = Math.max(this.count, r.count | 0);
     if (r.name && !this.pool.includes(r.name)) this.pool.push(r.name);
     return r;
   },
-  async leave() { const r = await Account.api('/api/account/shareholders/leave', {}); this.me = r; this.count = r.count | 0; return r; },
+  async leave() { const r = await SUPA.authed('/rest/v1/rpc/mc_shareholders_leave', { method: 'POST', body: {} }); if (r && r.error) throw new Error(r.error); this.me = r; this.count = r.count | 0; return r; },
   // the next name to show (round the pool; nothing yet: an empty seat)
   next() {
     if (!this.pool.length) return null;
