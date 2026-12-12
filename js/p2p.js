@@ -149,8 +149,10 @@ class LocalHost {
   constructor(g, code) { this.g = g; this.code = code; this.peers = new Map(); this.nextEnt = 1; this.blocks = []; this.beSent = new Map(); this.state = 'connecting'; this.chunkLists = new Map(); }
   open() {
     return new Promise((res, rej) => {
-      const ws = this.ws = new WebSocket(p2pUrl());
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'host', code: this.code, token: Account.token || undefined, name: (Account.loggedIn && Account.name) || this.g.settings.netName || 'Host' }));
+      const hostName = (Account.loggedIn && Account.name) || this.g.settings.netName || 'Host';
+      const ws = this.ws = RoomService.base() ? new WebSocket(p2pUrl()) : (typeof LanRooms !== 'undefined' ? LanRooms.hostSocket(this.code, hostName) : null);
+      if (!ws) { rej(new Error('这个浏览器不支持本地房间（需要 BroadcastChannel）')); return; }
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'host', code: this.code, token: Account.token || undefined, name: hostName }));
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.t === 'hosted') { this.ice = m.ice; this.sponsor = m.sponsorText ? { text: m.sponsorText, seconds: m.sponsorSeconds } : null; this.state = 'open'; res(); }
@@ -358,7 +360,8 @@ class LocalGuest {
   join() {
     return new Promise((res, rej) => {
       this.res = res; this.rej = rej;
-      const ws = this.ws = new WebSocket(p2pUrl());
+      const ws = this.ws = RoomService.base() ? new WebSocket(p2pUrl()) : (typeof LanRooms !== 'undefined' ? LanRooms.guestSocket(this.code, this.name) : null);
+      if (!ws) { rej(new Error('这个浏览器不支持本地房间（需要 BroadcastChannel）')); return; }
       ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, token: Account.token || undefined, name: this.name }));
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
@@ -678,7 +681,6 @@ class LocalRoomScreen extends FormScreen {
   async submit() {
     const g = this.game;
     if (!/^[A-Za-z0-9]{6,12}$/.test(this.code)) { this.say('邀请码要 6–12 位英文字母或数字', true); return; }
-    if (!RoomService.base()) { this.say('还没有配置游戏服务器', true); return; }
     this.busy = true; this.say('正在开房间…'); this.layout();
     const h = new LocalHost(g, this.code);
     try { await h.open(); g.p2pHost = h; g.ui.hideInput(); g.ui.close(); g.ui.message(`本地房间已经开好：邀请码 ${this.code}（暂停 → 本地房间 可以复制邀请、查看在场的人）`, '#55FF55'); Telemetry.count && Telemetry.count('p2p_host'); }
@@ -687,7 +689,7 @@ class LocalRoomScreen extends FormScreen {
   drawExtra(ui) {
     const c = ui.ctx, cx = ui.w / 2, w = Math.min(340, ui.w - 16), x = Math.floor(cx - w / 2);
     drawCard(c, x, 22, w, 92, true);
-    const lines = [['本地房间会用你的设备运行整个世界：', '#FFD24A'], ['手机 / 电脑会更耗电、发热，人多时可能卡顿；你的网络不好时，其他人也会卡；', '#FFFFFF'],
+    const lines = [['本地网络房间：只有这台设备（同一个浏览器）上的人能看到、能加入，不经过服务器。', '#FFD24A'], ['本地房间会用你的设备运行整个世界：', '#FFFFFF'], ['手机 / 电脑会更耗电、发热，人多时可能卡顿；你的网络不好时，其他人也会卡；', '#FFFFFF'],
       ['你关掉游戏、切到后台或者断网，房间里所有人都会被断开。', '#FF8080'], ['建议：用电脑 + 有线或稳定的 Wi-Fi。本地房间最多 4 人（含你）。', '#A0A0A0'],
       ['朋友在时你不能去下界 / 末地；朋友的背包会保存在你的存档里。', '#A0A0A0']];
     let y = 28;
@@ -706,7 +708,7 @@ class LocalRoomStatusScreen extends MenuScreen {
     if (H) {
       [...H.peers.values()].filter((p) => p.joined).forEach((p, i) => this.widgets.push({ x: cx + 80, y: 66 + i * 22, w: 60, h: 18, label: '请离开', onClick: () => { H.kick(p.id); setTimeout(() => this.layout(), 400); } }));
       this.widgets.push(
-        { x: cx - 152, y: 30, w: 98, h: 20, gold: true, label: '复制邀请', onClick: async () => { this.note = (await copyText(`来我的 OpusMC 本地房间玩：多人游戏 → 输入邀请码 ${H.code}`)) ? '已复制，发给朋友吧' : '复制失败：邀请码 ' + H.code; } },
+        { x: cx - 152, y: 30, w: 98, h: 20, gold: true, label: '复制邀请', onClick: async () => { this.note = (await copyText(`OpusMC 本地房间：在同一台设备打开游戏 → 多人游戏 → 输入邀请码 ${H.code}`)) ? '已复制，发给朋友吧' : '复制失败：邀请码 ' + H.code; } },
         { x: cx - 50, y: 30, w: 98, h: 20, label: '复制邀请码', onClick: async () => { this.note = (await copyText(H.code)) ? '邀请码已复制' : '复制失败'; } },
         { x: cx + 52, y: 30, w: 100, h: 20, label: '关闭房间', onClick: () => { H.close(); this.game.ui.message('本地房间已关闭', '#AAAAAA'); this.game.ui.open(this.parent); } },
       );
@@ -743,8 +745,11 @@ class LocalRoomStatusScreen extends MenuScreen {
   const sub = MultiplayerScreen.prototype.submit;
   MultiplayerScreen.prototype.submit = async function () {
     const code = String(this.code || '').replace(/[^A-Za-z0-9]/g, '');
-    if (code.length >= 6 && RoomService.base()) {
-      try { const r = await RoomService.api('/api/p2p/has?code=' + encodeURIComponent(code)); if (r.has) return joinLocalRoom(this.game, code, this); } catch (e) { }
+    if (code.length >= 6) {
+      if (typeof LanRooms !== 'undefined' && LanRooms.alive(code)) return joinLocalRoom(this.game, code, this);
+      if (RoomService.base()) {
+        try { const r = await RoomService.api('/api/p2p/has?code=' + encodeURIComponent(code)); if (r.has) return joinLocalRoom(this.game, code, this); } catch (e) { }
+      }
     }
     return sub.call(this);
   };

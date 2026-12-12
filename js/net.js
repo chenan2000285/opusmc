@@ -1199,12 +1199,25 @@ class MultiplayerScreen extends FormScreen {
     this.name = (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || s.netName || ('Steve' + Math.floor(Math.random() * 900 + 100));
     this.code = RoomService.fromUrl() || '';
     this.list = null; this.page = 0; this.cap = null;
-    if (!RoomService.base()) this.say(location.protocol === 'http:' ? '没有配置房间服务（js/netconfig.js）：可以用下面的“直接连接”' : '还没有配置联机服务器地址（js/netconfig.js）', true);
+    this.lan = !RoomService.base();
+    if (this.lan) this.say('本地网络模式：这里列出这台设备（同一个浏览器）上开的房间，不经过任何服务器', false);
     this.field = this.code ? 'name' : null;
     this.load();
   }
   async load() {
-    if (!RoomService.base()) return;
+    if (!RoomService.base()) {
+      // 本地网络：房间列表从 lan.js 的心跳里来，每 2 秒自己刷新
+      this.lan = true;
+      const tick = () => {
+        if (this.game.ui.screen !== this) { clearInterval(this._lanT); return; }
+        const l = (typeof LanRooms !== 'undefined' ? LanRooms.list() : []);
+        const key = JSON.stringify(l.map((r) => [r.code, r.players, r.name]));
+        if (key !== this._lanKey) { this._lanKey = key; this.list = l; this.layout(); }
+      };
+      tick();
+      clearInterval(this._lanT); this._lanT = setInterval(tick, 2000);
+      return;
+    }
     this.loading = true;
     try { const r = await RoomService.api('/api/public'); this.list = r.rooms || []; this.cap = r.capacity || null; this.maint = r.maintenance || null; }
     catch (e) { this.list = []; this.say(e.message, true); }
@@ -1238,8 +1251,10 @@ class MultiplayerScreen extends FormScreen {
         onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new AdminRoomScreen(this.game, this, r.code)); } });
     });
     this.widgets.push(
-      { x: cx - 152, y: u.h - 52, w: 98, h: 20, label: '创建房间', onClick: () => this.go(CreateRoomScreen) },
-      { x: cx - 50, y: u.h - 52, w: 98, h: 20, label: '我的房间', onClick: () => this.go(MyRoomsScreen) },
+      this.lan
+        ? { x: cx - 152, y: u.h - 52, w: 200, h: 20, label: '怎么开本地房间', onClick: () => this.game.ui.message('先打开一个单人世界，进入后按暂停 → 开房间；朋友在「多人游戏」里输入邀请码加入', '#FFD24A') }
+        : { x: cx - 152, y: u.h - 52, w: 98, h: 20, label: '创建房间', onClick: () => this.go(CreateRoomScreen) },
+      ...(this.lan ? [] : [{ x: cx - 50, y: u.h - 52, w: 98, h: 20, label: '我的房间', onClick: () => this.go(MyRoomsScreen) }]),
       { x: cx + 52, y: u.h - 52, w: 100, h: 20, label: this.loading ? '正在刷新…' : '刷新列表', onClick: () => { this.list = null; this.layout(); this.load(); } },
       { x: cx - 152, y: u.h - 28, w: 150, h: 20, label: '返回', onClick: () => this.back() },
     );
@@ -1253,7 +1268,11 @@ class MultiplayerScreen extends FormScreen {
     return n;
   }
   go(Cls) { const n = this.okName(); if (!n) return; this.game.ui.hideInput(); this.game.ui.open(new Cls(this.game, this, n)); }
-  join(code) { const n = this.okName(); if (!n || !RoomService.base()) return; this.game.ui.hideInput(); this.game.joinRoom(code, n); }
+  join(code) {
+    const n = this.okName(); if (!n) return;
+    if (!RoomService.base()) { this.game.ui.hideInput(); return joinLocalRoom(this.game, code, this); }
+    this.game.ui.hideInput(); this.game.joinRoom(code, n);
+  }
   submit() {
     const code = codeOnly(this.code);
     if (code.length < 4) { this.say('输入朋友给你的邀请码，或者从下面的公开房间里选一个', true); this.focus('code'); return; }
@@ -1263,10 +1282,11 @@ class MultiplayerScreen extends FormScreen {
     const c = ui.ctx, cx = ui.w / 2, n = this.rows(), list = this.list || [];
     const nt = this.note; this.note = ''; this.drawFields(ui); this.note = nt; // (the note goes above the buttons, below)
     if (typeof Account !== 'undefined' && Account.loggedIn) { Font.draw(c, '你的名字', cx - 152, 31, '#A0A0A0'); Font.draw(c, fitText(Account.name, 146), cx - 150, 48, '#FFFFFF'); }
-    Font.draw(c, '公开房间' + (list.length ? `（${list.length}）` : ''), cx - 152, 69, '#FFFFFF');
+    Font.draw(c, (this.lan ? '本地房间' : '公开房间') + (list.length ? `（${list.length}）` : ''), cx - 152, 69, '#FFFFFF');
+    if (this.lan) Font.draw(c, '只有这台设备（同一个浏览器）上开的房间会出现在这里', cx - 152, 79, '#808080');
     if (this.maint) Font.draw(c, this.maint, cx - 80, 69, '#FF5555');
-    if (!this.list) Font.center(c, '正在读取公开房间…', cx, 100, '#A0A0A0');
-    else if (!list.length) Font.center(c, '现在还没有公开房间，创建一个吧', cx, 100, '#A0A0A0');
+    if (!this.list) Font.center(c, this.lan ? '正在读取本地房间…' : '正在读取公开房间…', cx, 100, '#A0A0A0');
+    else if (!list.length) Font.center(c, this.lan ? '这台设备上还没有本地房间：开一个单人世界，暂停 → 开房间' : '现在还没有公开房间，创建一个吧', cx, this.lan ? 104 : 100, '#A0A0A0');
     list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
       const y = 84 + i * 24, run = r.state !== 'stopped';
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 152, y, 254, 20);
