@@ -271,8 +271,7 @@ class NewsScreen extends MenuScreen {
     for (const it of this.items()) {
       const lines = [];
       for (const para of String(it.body || '').split('\n')) { if (!para.trim()) lines.push(null); else lines.push(...NewsBoard.rich(para, W)); }
-      const gh = it.gift && typeof Cosmetics !== 'undefined' && Cosmetics.info(it.gift) ? 32 : 0; // (the gift's row)
-      const r = { it, y, lines, gh, h: 23 + gh + lines.length * 10 + 2 };
+      const r = { it, y, lines, h: 23 + lines.length * 10 + 2 };
       this.rows.push(r); y += r.h + 8;
     }
     this.contentH = y;
@@ -397,8 +396,7 @@ class NewsScreen extends MenuScreen {
         add('编辑', () => this.game.ui.open(new NewsEditScreen(this.game, this, it)));
         if (it.draft) add('发布', () => this.publish(it));
       }
-      if (r.gh) this.drawGift(ui, it, x0, y + 22, W, live);
-      let ly = y + 23 + r.gh;
+      let ly = y + 23;
       // (bold: gold, drawn twice half a pixel apart)
       for (const l of r.lines) {
         let lx = x0;
@@ -419,29 +417,6 @@ class NewsScreen extends MenuScreen {
       c.fillStyle = 'rgba(0,0,0,0.75)'; c.fillRect(a.x, a.y + a.h - 12, a.w, 12);
       Font.center(c, fitText(this.msg, a.w - 8), a.x + a.w / 2, a.y + a.h - 10, this.msgBad ? '#FF6060' : '#FFFFFF');
     }
-  }
-  // an announcement's gift, a row of its own under the date: the decoration large in a slot, its name, a button. Not
-  // taken yet: the slot glows and has a red ! (the user, 2026-11-02) and the button takes it with one tap; taken: to
-  // the wardrobe
-  drawGift(ui, it, x, y, W, live) {
-    const c = ui.ctx, own = Cosmetics.has(it.gift), can = !own && !it.draft, S = 28;
-    const pulse = can ? 0.55 + 0.45 * Math.sin(performance.now() / 1000 * Math.PI * 2 / 1.4) : 0;
-    if (can) { c.lineWidth = 1; for (let i = 3; i >= 1; i--) { c.strokeStyle = `rgba(255,196,64,${(pulse * 0.6 * (4 - i) / 3).toFixed(3)})`; c.strokeRect(x - i + 0.5, y - i + 0.5, S + 2 * i - 1, S + 2 * i - 1); } }
-    c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(x, y, S, S);
-    if (can) { c.fillStyle = `rgba(255,210,100,${(0.12 + pulse * 0.16).toFixed(3)})`; c.fillRect(x, y, S, S); }
-    c.strokeStyle = can ? '#E8B830' : '#555555'; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, S - 1, S - 1);
-    Cosmetics.drawIcon(c, it.gift, x + 2, y + 2, S - 4, false);
-    if (can) {
-      const bx = x + S - 6, by = y - 4;
-      c.fillStyle = '#6E0000'; c.fillRect(bx, by + 1, 10, 9); c.fillRect(bx + 1, by, 8, 11);
-      c.fillStyle = '#E8262B'; c.fillRect(bx + 1, by + 1, 8, 9);
-      Font.draw(c, '!', bx + Math.round((10 - Font.width('!')) / 2), by + 2, '#FFFFFF', false);
-    }
-    const label = this.busy === it.id ? '领取中…' : own ? '去穿戴' : '领取', w = Math.max(48, Font.width(label) + 16), tw = W - S - 8 - w - 6;
-    Font.draw(c, fitText('礼物：' + Cosmetics.name(it.gift), tw), x + S + 8, y + 4, '#FFD24A');
-    Font.draw(c, fitText(it.draft ? '发布以后玩家才能领取' : own ? '已领取，在「皮肤和装饰」里穿上' : '点「领取」马上到账，永久保留', tw), x + S + 8, y + 16, '#A0A0A0');
-    const b = { x: x + W - w, y: y + 5, w, h: 18, label, gold: !own, enabled: live && !this.busy, act: () => this.takeGift(it) };
-    if (live) { ui.button(b); this.btns.push(b); }
   }
   mouseDown(ui, mx, my, b) {
     if (b !== 0) return;
@@ -474,32 +449,11 @@ class NewsScreen extends MenuScreen {
     const g = this.game;
     if (this.parent) g.ui.open(this.parent); else if (g.state === 'play') g.ui.close(); else g.ui.open(new TitleScreen(g));
   }
-  // an announcement's gift: logged out - log in first, then back here; taken - to the wardrobe on its tab
-  async takeGift(it) {
-    const g = this.game;
-    if (it.draft) { this.say('发布以后玩家才能领取'); return; }
-    if (Cosmetics.has(it.gift)) { Cosmetics.openWardrobe(g, this, it.gift); return; }
-    if (!Account.loggedIn) {
-      if (typeof LoginScreen !== 'undefined') g.ui.open(new LoginScreen(g, () => { g.ui.open(this); this.takeGift(it); }, () => g.ui.open(this)));
-      return;
-    }
-    if (this.busy) return;
-    this.busy = it.id;
-    try {
-      const r = await SUPA.authed('/rest/v1/rpc/mc_gift_claim', { method: 'POST', body: { p_id: it.id } });
-      if (r && r.error) throw new Error(r.error);
-      if (r.account) Account.took({ account: r.account });
-      Sound.ev && Sound.ev('entity.player.levelup', null, 0.8, 1);
-      if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_gift');
-      this.say(`领到了${Cosmetics.name(r.gift) || '礼物'}！点「去穿戴」穿上`);
-    } catch (e) { this.say(e.message, true); }
-    this.busy = false;
-  }
   async publish(it) {
     if (this.busy) return;
     this.busy = true; this.say('正在发布…');
     try {
-      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: it.id, p_title: it.title, p_body: it.body, p_pin: !!it.pin, p_imp: !!it.imp, p_draft: false, p_gift: it.gift || null } });
+      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: it.id, p_title: it.title, p_body: it.body, p_pin: !!it.pin, p_imp: !!it.imp, p_draft: false } });
       NewsBoard.fetchAdmin();
       NewsBoard.ver++;
       if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_publish');
@@ -536,7 +490,7 @@ class NewsEditScreen extends FormScreen {
     super(game, item ? '编辑公告' : '新建公告', parent);
     this.titleY = 8; this.item = item || null;
     this.ttl = item ? item.title || '' : ''; this.body = item ? item.body || '' : '';
-    this.pin = !!(item && item.pin); this.imp = !!(item && item.imp); this.gift = (item && item.gift) || null;
+    this.pin = !!(item && item.pin); this.imp = !!(item && item.imp);
     this.busy = false; this.msg = ''; this.msgBad = false; this.ta = null; this.checks = []; this.first = true;
   }
   live() { return !!(this.item && !this.item.draft); }
@@ -548,12 +502,7 @@ class NewsEditScreen extends FormScreen {
     this.checks = [{ x: fx, y: ay + ah + 5, w: 50, h: 12, k: 'pin', label: '置顶' }, { x: fx + 58, y: ay + ah + 5, w: 50, h: 12, k: 'imp', label: '重要' }];
     // a published one: saved as it is (no one is told again), or published again as new
     const by = u.h - 24, bw = Math.floor((fw - 8) / 3), live = this.live();
-    // the gift (cosmetics.js): none, or one of the decorations - each tap the next
-    const gifts = [null, ...(typeof Cosmetics !== 'undefined' ? Cosmetics.LIST.map((d) => d.id) : [])];
-    this.giftBtn = { x: fx + fw - 120, y: ay + ah + 4, w: 120, h: 14, label: () => '礼物：' + (this.gift ? Cosmetics.name(this.gift) : '无'),
-      tip: ['玩家在这条公告右上角点「领取」就拿到', '再点一下换下一件'], onClick: () => { this.gift = gifts[(gifts.indexOf(this.gift) + 1) % gifts.length]; } };
     this.widgets = [
-      this.giftBtn,
       { x: fx, y: by, w: bw, h: 20, label: live ? '保存修改' : '保存草稿', enabled: !this.busy, tip: live ? ['改了以后照样显示，不算新公告'] : ['只有超级管理员看得到'], onClick: () => this.save(live ? {} : { draft: true }) },
       { x: fx + bw + 4, y: by, w: bw, h: 20, gold: true, label: live ? '重新发布' : '发布', enabled: !this.busy, tip: ['所有玩家都看得到，时间算现在，没看过的玩家牌子上会有提醒'], onClick: () => this.save({ publish: true }) },
       { x: fx + 2 * (bw + 4), y: by, w: fw - 2 * (bw + 4), h: 20, label: '取消', onClick: () => this.back() },
@@ -609,7 +558,7 @@ class NewsEditScreen extends FormScreen {
       Font.draw(c, k.label, k.x + 16, k.y + 2, '#FFFFFF');
     }
     const k1 = this.checks[1], hx = k1.x + k1.w + 6;
-    if (this.giftBtn.x - 4 - hx > 40) Font.draw(c, fitText('重要：玩家第一次看到时自动掉下来', this.giftBtn.x - 4 - hx), hx, k1.y + 2, '#808080');
+    if (b.x + b.w - 4 - hx > 40) Font.draw(c, fitText('重要：玩家第一次看到时自动掉下来', b.x + b.w - 4 - hx), hx, k1.y + 2, '#808080');
     // a line of how it will look in the list, or what the last save said
     const py = this.checks[0].y + 16;
     if (this.msg) { Font.draw(c, fitText(this.msg, b.w), b.x, py, this.msgBad ? '#FF6060' : '#A0A0A0'); return; }
@@ -632,7 +581,7 @@ class NewsEditScreen extends FormScreen {
     if (!body.trim()) { this.say('正文是空的', true); return; }
     this.busy = true; this.say(opt.publish ? '正在发布…' : '正在保存…'); this.layout();
     try {
-      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: this.item ? this.item.id : null, p_title: title, p_body: body, p_pin: !!this.pin, p_imp: !!this.imp, p_draft: !opt.publish, p_gift: this.gift || null } });
+      await SUPA.authed('/rest/v1/rpc/mc_news_save', { method: 'POST', body: { p_id: this.item ? this.item.id : null, p_title: title, p_body: body, p_pin: !!this.pin, p_imp: !!this.imp, p_draft: !opt.publish } });
       NewsBoard.fetchAdmin();
       NewsBoard.ver++;
       if (opt.publish && typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('news_publish');

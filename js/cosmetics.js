@@ -19,9 +19,10 @@ const Cosmetics = (() => {
     { id: 'cape:penguin', kind: 'cape', name: '企鹅披风' },
     { id: 'cape:penguinwalk', kind: 'cape', name: '企鹅披风（动态）' },
     { id: 'cape:goldapple', kind: 'cape', name: '金苹果披风' },
-    // the mods update (11-13, the user): the announcement's gift, the mods' screen's gift (the first time it is really
-    // opened - mods_ui.js), and the smeltery cape (how it is given: not decided yet)
-    { id: 'pet:lantern', kind: 'pet', name: '灯笼小精灵', how: ['更新公告的礼物'] },
+    // the mods update (11-13, the user): the mods' screen's gift (the first time it is really opened - mods_ui.js),
+    // and the smeltery cape (how it is given: not decided yet). The announcement's gift is gone (2026-12): these are
+    // all free with the rest
+    { id: 'pet:lantern', kind: 'pet', name: '灯笼小精灵' },
     { id: 'hat:chef', kind: 'hat', name: '厨师帽', how: ['第一次打开「模组」下载界面就送', '点一下去模组界面'], go: 'mods' },
     { id: 'cape:smeltery', kind: 'cape', name: '冶炼炉披风', how: ['即将推出'] },
   ];
