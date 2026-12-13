@@ -432,8 +432,8 @@ async function openShareholders(g, parent) {
     const s = NewsBoard.signRect(u), ck = this.widgets.find((w) => w.checkin);
     // (as wide as the room right of the menu buttons allows - it hangs under the sign, not over the menu)
     const right = s.x + s.w, minX = Math.floor(u.w / 2 + 100) + 8;
-    const w = Math.max(60, Math.min(110, right - minX)), x = Math.max(6, right - w);
+    const w = Math.max(52, Math.min(76, right - minX)), x = Math.max(6, right - w);
     const y = ck ? ck.y + ck.h + 6 : s.y + s.h + 8;
-    this.widgets.push({ x, y, w, h: 22, label: '股东名单', labelK: 1.5, gold: true, tip: ['点开看股东名单，也可以加入'], onClick: () => openShareholders(g, this) });
+    this.widgets.push({ x, y, w, h: 16, label: '股东名单', labelK: 1, gold: true, tip: ['点开看股东名单，也可以加入'], onClick: () => openShareholders(g, this) });
   };
 })();
