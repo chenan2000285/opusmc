@@ -420,14 +420,20 @@ async function openShareholders(g, parent) {
   g.ui.open(new ShareholdersScreen(g, parent));
 }
 
-// the title screen: a gold 股东名单 button under the news sign's (and the sign-in's) - only with a room service
+// the title screen: a big gold 股东名单 button right under the news sign (and under the sign-in button when there is
+// one) - the list itself lives in Supabase (js/supa.js), so it doesn't wait for a room service
 (() => {
   const tl = TitleScreen.prototype.layout;
   TitleScreen.prototype.layout = function () {
     tl.call(this);
     const g = this.game, u = g.ui;
-    if (typeof RoomService === 'undefined' || !RoomService.base() || typeof Checkin === 'undefined' || !(typeof Live === 'undefined' || Live.on('title.shareholders'))) return;
-    const r = Checkin.titleRect(u), ck = this.widgets.find((w) => w.checkin);
-    this.widgets.push({ x: r.x, y: ck ? ck.y + ck.h + 4 : r.y, w: r.w, h: 16, label: '股东名单', gold: true, tip: ['关注 UP 主后，把你的名字加进股东名单'], onClick: () => openShareholders(g, this) });
+    if (typeof NewsBoard === 'undefined' || typeof Checkin === 'undefined') return;
+    if (typeof Live !== 'undefined' && !Live.on('title.shareholders')) return;
+    const s = NewsBoard.signRect(u), ck = this.widgets.find((w) => w.checkin);
+    // (as wide as the room right of the menu buttons allows - it hangs under the sign, not over the menu)
+    const right = s.x + s.w, minX = Math.floor(u.w / 2 + 100) + 8;
+    const w = Math.max(64, Math.min(140, right - minX)), x = Math.max(6, right - w);
+    const y = ck ? ck.y + ck.h + 6 : s.y + s.h + 8;
+    this.widgets.push({ x, y, w, h: 30, label: '股东名单', labelK: 2, gold: true, tip: ['点开看股东名单，也可以加入'], onClick: () => openShareholders(g, this) });
   };
 })();

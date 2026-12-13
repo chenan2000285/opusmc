@@ -314,6 +314,11 @@ class UI {
     if (b.blue && b.enabled !== false) { c.fillStyle = hover ? 'rgba(80,140,255,0.6)' : 'rgba(40,90,220,0.55)'; c.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); }
     if (b.icon) { const im = this.img[b.icon]; if (im) c.drawImage(im, Math.floor(b.x + (b.w - im.width) / 2), Math.floor(b.y + (b.h - im.height) / 2)); return; }
     const col = b.enabled === false ? '#A0A0A0' : b.color || '#FFFFFF', ty = b.y + (b.h - 8) / 2;
+    // (a label at a scale: the big buttons - the 8 px font is small on a phone)
+    if (b.labelK && b.labelK !== 1) {
+      c.save(); c.translate(b.x + b.w / 2, b.y + b.h / 2); c.scale(b.labelK, b.labelK);
+      Font.center(c, typeof b.label === 'function' ? b.label() : b.label, 0, -4, col); c.restore(); return;
+    }
     if (k < 1 && b.fromLabel) {
       c.save(); c.globalAlpha = k < 0.5 ? 1 - 2 * k : 2 * k - 1;
       Font.center(c, k < 0.5 ? b.fromLabel : typeof b.label === 'function' ? b.label() : b.label, b.x + b.w / 2, ty, col);
