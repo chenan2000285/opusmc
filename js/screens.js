@@ -158,8 +158,9 @@ class WorldListScreen extends MenuScreen {
     this.widgets = [
       { x: cx - 154, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（文件夹）', onClick: () => this.pick(true), tip: ['选择原版 Java 版存档的世界文件夹', '（里面有 level.dat），支持 1.18 及以上'] },
       { x: cx + 4, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（.zip）', onClick: () => this.pick(false), tip: ['选择打包成 .zip 的原版世界存档', '手机上请用这个'] },
-      { x: cx - 154, y: u.h - 52, w: 150, h: 20, label: '进入选中的世界', enabled: has, onClick: () => this.play() },
-      { x: cx + 4, y: u.h - 52, w: 150, h: 20, label: '创建新的世界', onClick: () => g.ui.open(new CreateWorldScreen(g, this)) },
+      { x: cx - 154, y: u.h - 52, w: 100, h: 20, label: '进入世界', enabled: has, onClick: () => this.play() },
+      { x: cx - 50, y: u.h - 52, w: 100, h: 20, label: '强制同步到云端', enabled: has, onClick: () => this.forceSync(), tip: ['无视同步状态，把这台设备上的整份存档直接上传到服务器', '想按就按，不管之前有没有同步过'] },
+      { x: cx + 58, y: u.h - 52, w: 96, h: 20, label: '创建新的世界', onClick: () => g.ui.open(new CreateWorldScreen(g, this)) },
       { x: cx - 154, y: u.h - 28, w: 72, h: 20, label: '编辑', enabled: has, onClick: () => g.ui.open(new EditWorldScreen(g, this, list[this.sel])) },
       { x: cx - 76, y: u.h - 28, w: 72, h: 20, label: '删除', enabled: has, onClick: () => this.del() },
       { x: cx + 4, y: u.h - 28, w: 72, h: 20, label: '重建', enabled: has, onClick: () => g.ui.open(new CreateWorldScreen(g, this, list[this.sel])) },
@@ -171,6 +172,19 @@ class WorldListScreen extends MenuScreen {
       { onInput: (v) => { this.filter = v; this.sel = -1; this.scroll = 0; this.layout(); }, onEsc: () => this.onEsc(), max: 32 });
   }
   play() { const w = this.shown()[this.sel]; if (w) { this.game.ui.hideInput(); this.game.loadWorld(w.id); } }
+  // 一键强制同步：无视 syncedAt / dirty，把选中存档整份推到服务器
+  forceSync() {
+    const w = this.shown()[this.sel];
+    if (!w) { this.game.ui.message('请先选中一个世界', '#FF5555'); return; }
+    const g = this.game;
+    g.ui.message('正在强制同步「' + w.name + '」到云端…', '#FFD24A');
+    Promise.resolve().then(() => CloudSave.forceSync(w.id))
+      .then((r) => {
+        if (!r || r.skipped) { g.ui.message('同步未完成：' + (r && r.reason ? r.reason : '未知原因'), '#FF5555'); return; }
+        g.ui.message('已强制同步到云端：' + w.name, '#55FF55');
+        this.layout && this.layout();
+      }, (e) => g.ui.message('同步失败：' + (e && e.message ? e.message : e), '#FF5555'));
+  }
   // the browser's file picker: a world folder, or a .zip of one
   pick(folder) {
     const inp = document.createElement('input');

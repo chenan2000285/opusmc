@@ -141,6 +141,17 @@ const CloudSave = (() => {
       if (m && m.cloud) { delete m.cloud; await DB.putWorld(m); }
     },
     touch() { /* Supabase 版不需要额外保活 */ },
+    // 一键强制同步：无视 syncedAt / dirty 状态，把这台设备上的整份世界无条件推到云端。
+    async forceSync(wid) {
+      if (!CLOUD_SAVES_ENABLED) return { skipped: true, disabled: true };
+      if (!SUPA.loggedIn) throw new Error('请先登录再同步');
+      if (busy) return { busy: true };
+      const meta = await DB.getWorld(wid);
+      if (!meta) throw new Error('找不到这个存档');
+      // sync 内部用 SUPA.upload 整份读取并上传这台设备上的所有区块，
+      // 不依赖 dirty / syncedAt，因此直接调用即为“无条件完全同步”。
+      return api.sync(meta);
+    },
   };
   return api;
 })();
