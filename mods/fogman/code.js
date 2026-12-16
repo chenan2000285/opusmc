@@ -151,8 +151,6 @@
           this.moveTo(g, p, dh, dx, dz);
           if (--this.chaseSfxT <= 0) { this.chaseSfxT = 100; snd('chasedv2', 0.55); }
         }
-        // 玩家死了：由 playerDeath 事件放跳脸
-        if (p.deathTime > 0 && this.phase === 'chasing') this.chaseLeft = Math.max(1, this.chaseLeft);
       }
 
       activate(g, p) {
@@ -329,6 +327,7 @@
       if (!g || g.state !== 'play' || !g.world || g.net) return;
       tickCount++;
       if (!started) return;
+      if (active && (active.gone || active.dead)) active = null; // 实体被引擎移除时兜底
       if (jumpT > 0) jumpT--;
       if (!active) tickSpawn(g);
       else if (g.sleeping) blockBed(g);
