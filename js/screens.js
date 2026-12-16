@@ -172,18 +172,22 @@ class WorldListScreen extends MenuScreen {
       { onInput: (v) => { this.filter = v; this.sel = -1; this.scroll = 0; this.layout(); }, onEsc: () => this.onEsc(), max: 32 });
   }
   play() { const w = this.shown()[this.sel]; if (w) { this.game.ui.hideInput(); this.game.loadWorld(w.id); } }
+  // 标题界面不画聊天栏（drawHUD 只在游戏内跑），所以这里自己留一行可见的状态文字
+  say(text, color) { this.syncMsg = { text, color, t: performance.now() }; this.game.ui.message(text, color); }
   // 一键强制同步：无视 syncedAt / dirty，把选中存档整份推到服务器
   forceSync() {
     const w = this.shown()[this.sel];
-    if (!w) { this.game.ui.message('请先选中一个世界', '#FF5555'); return; }
-    const g = this.game;
-    g.ui.message('正在强制同步「' + w.name + '」到云端…', '#FFD24A');
+    if (!w) { this.say('请先选中一个世界', '#FF5555'); return; }
+    if (this.upBusy) return;
+    this.upBusy = true; this.say('正在强制同步「' + w.name + '」到云端…', '#FFD24A');
     Promise.resolve().then(() => CloudSave.forceSync(w.id))
       .then((r) => {
-        if (!r || r.skipped) { g.ui.message('同步未完成：' + (r && r.reason ? r.reason : '未知原因'), '#FF5555'); return; }
-        g.ui.message('已强制同步到云端：' + w.name, '#55FF55');
+        if (r && r.busy) { this.say('正在同步中，请稍候…', '#FFD24A'); return; }
+        if (!r || r.skipped) { this.say('同步未完成：' + (r && r.reason ? r.reason : '未知原因'), '#FF5555'); return; }
+        this.say('已强制同步到云端：' + w.name, '#55FF55');
         this.layout && this.layout();
-      }, (e) => g.ui.message('同步失败：' + (e && e.message ? e.message : e), '#FF5555'));
+      }, (e) => this.say('同步失败：' + (e && e.message ? e.message : e), '#FF5555'))
+      .then(() => { this.upBusy = false; });
   }
   // the browser's file picker: a world folder, or a .zip of one
   pick(folder) {
@@ -245,6 +249,16 @@ class WorldListScreen extends MenuScreen {
       const sx = Math.floor(cx + this.rowW / 2 + 4), h = bottom - top, bh = clamp(Math.floor(h * h / (list.length * rowH + 4)), 32, h - 8);
       const by = top + Math.floor((h - bh) * this.scroll / Math.max(1, list.length - vis));
       ui.nine('wscroller_bg', sx, top, 6, h, 1); ui.nine('wscroller', sx, by, 6, bh, 1);
+    }
+    // 同步状态：标题界面不画聊天栏，所以这里自己画一行（16 秒后淡出）
+    if (this.syncMsg) {
+      const age = performance.now() - this.syncMsg.t;
+      if (age < 16000) {
+        const a = age < 14000 ? 1 : (16000 - age) / 2000;
+        c.globalAlpha = a;
+        Font.center(c, fitText(this.syncMsg.text, ui.w - 12), cx, bottom + 4, this.syncMsg.color);
+        c.globalAlpha = 1;
+      } else this.syncMsg = null;
     }
   }
   mouseDown(ui, mx, my, b) {
