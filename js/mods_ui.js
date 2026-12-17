@@ -140,7 +140,11 @@ function drawModIcon(ui, m, x, y, s) {
   if (m.icon && !im) { im = new Image(); im.src = m.icon; modIconImgs.set(m.id, im); }
   if (im && im.complete && im.naturalWidth) {
     c.imageSmoothingEnabled = im.naturalWidth > 16; c.imageSmoothingQuality = 'high';
-    c.drawImage(im, x + 1, y + 1, s, s);
+    const iw = im.naturalWidth, ih = im.naturalHeight;
+    if (iw > ih * 1.5) { // 宽幅封面（如泰坦的原版横幅 logo）：保持比例缩进方槽，不拉伸
+      const fh = s * ih / iw;
+      c.drawImage(im, x + 1, y + 1 + (s - fh) / 2, s, fh);
+    } else c.drawImage(im, x + 1, y + 1, s, s);
     c.imageSmoothingEnabled = false;
   } else Font.center(c, String(m.name || m.id).slice(0, 1), x + 1 + s / 2, y + 1 + Math.floor((s - 8) / 2), '#FFFFFF');
 }
