@@ -8,6 +8,12 @@
   S.OpusMC.code('z100', function (api) {
     if (typeof Mob === 'undefined' || typeof MOB_TYPES === 'undefined') return;
 
+    // 惊变100天整合包（Minecraft Apocalypse）里的 Tissou's Zombie Pack 僵尸外观：抽了 36 张随机皮肤
+    const Z100_ZSKINS = [1, 47, 92, 138, 183, 229, 274, 320, 366, 411, 457, 502, 548, 593, 639, 685, 730, 776, 821, 867, 912, 958, 1004, 1049, 1095, 1140, 1186, 1231, 1277, 1323, 1368, 1414, 1459, 1505, 1550, 1596];
+    if (typeof window !== 'undefined' && window.ETEX) {
+      for (const n of Z100_ZSKINS) window.ETEX['entity/z100/z' + n] = 'mods/z100/entity/zombie/zombie' + n + '.png';
+    }
+
     // ================= 小工具 =================
     const fmt = (n) => String(Math.round(n));
     function liveGame() {
@@ -97,6 +103,13 @@
         super(g, type, x, y, z);
         this.boom = -1;
         this.zVer = 1;
+        // 僵尸模型的丧尸随机穿一张惊变100天的外观
+        this.zTex = Z[type] && Z[type].model === 'zombie' ? 'entity/z100/z' + pick(Z100_ZSKINS) : null;
+      }
+      // 给 drawMob 用的皮肤：僵尸类换成惊变100天外观，其余（骷髅/苦力怕/蜘蛛/猪人）保持原版
+      skin(r) {
+        if (!this.zTex) return (this.T && this.T.tex) || this.T.model;
+        return r.etex(this.zTex) || 'zombie';
       }
       hurt(a, src) { return super.hurt(a, src); }
       tick() {
