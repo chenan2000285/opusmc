@@ -419,7 +419,7 @@
       "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAzUlEQVR42u3bIQ7CMBiA0empZSEkM+gKBAfYATgGgjPtJDsEGs1dhhuCkcBoWEef+ERNkz3RVvwrQrsfcq4AAOCxqLZVFgEAAAAAAAAAAAAAMAOgPR+S7icAp+6YZAAAAAAAAAAAAIsB3MLuZXM+6NP9AKQCsCnLsRgA7+4HAIAzAIB3AAAAAAAAALA8wPXSD6Gux75dAwAAAACAf7oG+6Z5Kqt3AAAAANYLEKMpgFWMyMRqCiCrKTEAAAAAyBrArDAAAACSA/DvMID8ugNCy5suUXAUNAAAAABJRU5ErkJggg==",
       "author": "UP主",
       "license": "自制",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "desc": "惊变100天的 30% 玩法移植：100 天倒计时、每晚递增尸潮、21 种丧尸（6 类行为）、10 把枪 + 5 种弹药、补给箱与空投。新增潜行者、攀爬者、爆破工兵、术士、重装巨兽、泰坦丧尸 6 种丧尸，左轮手枪、AK 步枪、轻机枪、双管霰弹枪、榴弹发射器 5 把枪和 40mm 榴弹。贴图音效爆炸粒子全部使用引擎自带原版资源。",
       "files": [
         "data.js",
@@ -462,9 +462,20 @@
         "gun/textures/gun/m95.png",
         "gun/textures/gun/rpk.png",
         "gun/textures/gun/scar_h.png",
-        "gun/textures/gun/ump45.png"
+        "gun/textures/gun/ump45.png",
+        "textures/z100_icon_pistol.png",
+        "textures/z100_icon_smg.png",
+        "textures/z100_icon_shotgun.png",
+        "textures/z100_icon_rifle.png",
+        "textures/z100_icon_sniper.png",
+        "textures/z100_icon_revolver.png",
+        "textures/z100_icon_ak.png",
+        "textures/z100_icon_lmg.png",
+        "textures/z100_icon_doublebarrel.png",
+        "textures/z100_icon_grenade.png",
+        "textures/z100_crate.png"
       ],
-      "size": 4325108
+      "size": 4333360
     },
     {
       "id": "pe",

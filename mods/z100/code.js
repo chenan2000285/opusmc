@@ -243,14 +243,24 @@
         if (blocked(g, eye, [cx, cy, cz])) continue;
         best = e; bestT = t;
       }
-      if (!best) return false;
+      if (!best) return null;
       best.hurt(gun.dmg, { type: 'gun', attacker: g.player });
       if (gun.explosive) splashDamage(g, best.pos[0], best.pos[1] + best.h * 0.5, best.pos[2], gun.dmg * 0.6, gun.splash || 3);
+      // 命中处：火星 + 灰烟 + 命中声，打中没有反馈的话像在对空气开枪
+      const hx = best.pos[0], hy = best.pos[1] + best.h * 0.55, hz = best.pos[2];
       try {
-        for (let k = 0; k < 3; k++) g.particles.spawn('crit', best.pos[0] + (Math.random() - 0.5) * best.w, best.pos[1] + best.h * 0.6, best.pos[2] + (Math.random() - 0.5) * best.w, 0, 0.05, 0);
+        for (let k = 0; k < 4; k++) g.particles.spawn('crit', hx + (Math.random() - 0.5) * best.w, hy + (Math.random() - 0.5) * 0.4, hz + (Math.random() - 0.5) * best.w, 0, 0.05, 0);
+        for (let k = 0; k < 2; k++) g.particles.spawn('flame', hx + (Math.random() - 0.5) * 0.3, hy + (Math.random() - 0.5) * 0.3, hz + (Math.random() - 0.5) * 0.3, 0, 0.03, 0);
+        g.particles.spawn('poof', hx, hy, hz, 0, 0.04, 0);
       } catch (e) { }
-      return true;
+      sfx('entity.arrow.hit', best.pos, 0.7, 1.15);
+      return [hx, hy, hz];
     }
+    // 开火后坐力（把视角往上顶一点，数值是每发的弧度）
+    const KICK = {
+      z100_pistol: 0.022, z100_smg: 0.007, z100_shotgun: 0.040, z100_rifle: 0.015, z100_sniper: 0.048,
+      z100_revolver: 0.032, z100_ak: 0.018, z100_lmg: 0.011, z100_doublebarrel: 0.045, z100_grenade: 0.055
+    };
     function fireGun(key) {
       const g = liveGame();
       if (!g) return;
@@ -264,18 +274,38 @@
       mags[key] = loadedGun(key) - 1;
       nextFire[key] = now + gun.cd;
       const eye = [p.pos[0], p.pos[1] + 1.62, p.pos[2]];
-      for (let i = 0; i < (gun.pellets || 1); i++) {
+      const fwd = [-Math.sin(p.yaw || 0), 0, Math.cos(p.yaw || 0)];
+      const nRay = gun.pellets || 1;
+      for (let i = 0; i < nRay; i++) {
         const yaw = (p.yaw || 0) + (Math.random() - 0.5) * gun.spread * 2;
         const pitch = (p.pitch || 0) + (Math.random() - 0.5) * gun.spread * 2;
         const cp = Math.cos(pitch);
         const dir = [-Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp];
-        fireRay(g, eye, dir, gun);
+        const hit = fireRay(g, eye, dir, gun);
+        // 曳光：在弹道上点 3 个亮点（没打中就是 36 格远），看得出子弹往哪飞
+        if (!gun.explosive) {
+          const dist = hit ? Math.min(40, Math.hypot(hit[0] - eye[0], hit[1] - eye[1], hit[2] - eye[2])) : 36;
+          try {
+            for (let k = 1; k <= 3; k++) {
+              const f = dist * k / 4;
+              g.particles.spawn('crit', eye[0] + dir[0] * f, eye[1] + dir[1] * f, eye[2] + dir[2] * f, 0, 0, 0);
+            }
+          } catch (e) { }
+        }
       }
-      sfx('entity.arrow.shoot', eye, 1, gun.pitch || 1);
+      // 枪口焰 + 烟
+      const mzx = eye[0] + fwd[0] * 1.05, mzy = eye[1] - 0.16, mzz = eye[2] + fwd[2] * 1.05;
       try {
-        const dp = [-Math.sin(p.yaw || 0) * 0.6, 0, Math.cos(p.yaw || 0) * 0.6];
-        for (let k = 0; k < 2; k++) g.particles.spawn('poof', eye[0] + dp[0], eye[1] - 0.25, eye[2] + dp[2], 0, 0.02, 0);
+        const nf = nRay >= 5 ? 8 : 4;
+        for (let k = 0; k < nf; k++) g.particles.spawn('flame', mzx + (Math.random() - 0.5) * 0.25, mzy + (Math.random() - 0.5) * 0.25, mzz + (Math.random() - 0.5) * 0.25, fwd[0] * 0.05, (Math.random() - 0.5) * 0.03, fwd[2] * 0.05);
+        if (nRay >= 5) g.particles.spawn('smoke', mzx, mzy, mzz, 0, 0.03, 0);
       } catch (e) { }
+      // 后坐：视角上抬
+      p.pitch = Math.max(-1.45, (p.pitch || 0) - (KICK[key] || 0.012));
+      // 音效：大枪用爆炸声，小枪用火箭发射声，再叠一点箭矢声
+      if (gun.explosive || nRay >= 5 || gun.dmg >= 25) sfx('entity.generic.explode', eye, gun.explosive ? 0.9 : 0.65, gun.explosive ? 1 : (gun.dmg >= 25 ? 1.7 : 1.35));
+      else sfx('entity.firework_rocket.launch', eye, 0.9, (gun.pitch || 1) * 1.15);
+      sfx('entity.arrow.shoot', eye, 0.35, gun.pitch || 1);
     }
     function reloadGun(key) {
       const g = liveGame();
@@ -358,6 +388,8 @@
     // ================= 波次 / 每天 =================
     function pickType(g, n) {
       const w = [
+        // 原版僵尸混在尸潮里（之前尸潮只有模组丧尸，原版僵尸完全不刷）
+        ['zombie', 30],
         ['z100_walker', 30], ['z100_roamer', 20], ['z100_horde', 20],
         ['z100_runner', 12 + Math.min(10, n)], ['z100_sprinter', n >= 3 ? 8 : 0],
         ['z100_spitter', n >= 4 ? 7 : 0], ['z100_bomber', n >= 6 ? 5 : 0],
@@ -386,18 +418,32 @@
       const blood = info.n % 7 === 0;
       msg((blood ? '血月！' : '') + '第 ' + info.n + ' 夜尸潮来袭：' + count + ' 只', blood ? '#FF5555' : '#FFAA00');
     }
+    function dropside(dx, dz) {
+      const v = dz < 0 ? '北' : '南', h = dx > 0 ? '东' : '西';
+      if (Math.abs(dx) < Math.abs(dz) * 0.5) return v;
+      if (Math.abs(dz) < Math.abs(dx) * 0.5) return h;
+      return h + v;
+    }
     function dropSupply(g, st, info) {
       let placed = 0;
       for (let i = 0; i < 2; i++) {
-        const s = spotAround(g, g.player.pos[0], g.player.pos[2], 14, 30, 3);
+        const s = spotAround(g, g.player.pos[0], g.player.pos[2], 16, 36, 5);
         if (!s) continue;
         try {
-          api.world.setBlock(s.x, s.y + (g.world.minY || 0), s.z, 'z100_crate', 0);
+          const oy = g.world.minY || 0;
+          // 三只箱子叠成一座箱子塔，顶上再放一块萤石，白天夜里都一眼看得到
+          for (let k = 0; k < 3; k++) api.world.setBlock(s.x, s.y + oy + k, s.z, 'z100_crate', 0);
+          api.world.setBlock(s.x, s.y + oy + 3, s.z, 'glowstone', 0);
+          st.dropPos = { x: Math.floor(s.x), y: Math.floor(s.y + oy), z: Math.floor(s.z), n: info.n };
           placed++;
         } catch (e) { }
         if (placed) break;
       }
-      if (placed) { st.lastDropDay = info.day; msg('空投补给已投放（第 ' + info.n + ' 天）', '#55FF55'); }
+      if (placed) {
+        st.lastDropDay = info.day;
+        const dx = st.dropPos.x + 0.5 - g.player.pos[0], dz = st.dropPos.z + 0.5 - g.player.pos[2];
+        msg('空投补给已投放：' + dropside(dx, dz) + '方向 ' + Math.round(Math.hypot(dx, dz)) + ' 格（找发光的三层箱子塔）', '#55FF55');
+      }
     }
     function kit() {
       api.player.give('z100_pistol', 1);
@@ -437,6 +483,13 @@
       }
       if (info.t >= 13000 && info.t < 23000 && st.waveDay !== info.day) startWave(g, st, info, waveCount(st, info));
       if (info.t >= 1000 && info.t < 16000 && st.lastDropDay !== info.day && g.tickCount % 200 === 0) dropSupply(g, st, info);
+      // 空投顶部往上冒火光，远远能看到一条闪动的光柱
+      if (st.dropPos && g.tickCount % 8 === 0) {
+        const dp = st.dropPos;
+        try {
+          for (let k = 0; k < 2; k++) g.particles.spawn('flame', dp.x + 0.5 + (Math.random() - 0.5) * 0.5, dp.y + 4 + Math.random() * 1.6, dp.z + 0.5 + (Math.random() - 0.5) * 0.5, 0, 0.06, 0);
+        } catch (e) { }
+      }
       // 每 6 tick 出一只，直到本夜配额用完
       if (st.waveLeft > 0 && g.tickCount % 6 === 0 && countZombies(g) < 90) {
         const s = spotAround(g, g.player.pos[0], g.player.pos[2], 18, 42, 4);
@@ -551,6 +604,10 @@
           const gun = GUNS[held.item];
           const reserve = g.mode === 'creative' ? '∞' : api.player.count(gun.ammo);
           h.text(gun.name + ' ' + loadedGun(held.item) + '/' + gun.mag + ' · 备弹 ' + reserve, 6, 30, '#55FFFF');
+        }
+        if (st.dropPos) {
+          const ax = st.dropPos.x + 0.5 - g.player.pos[0], az = st.dropPos.z + 0.5 - g.player.pos[2];
+          h.text('空投：' + dropside(ax, az) + '方向 ' + Math.round(Math.hypot(ax, az)) + ' 格', 6, 42, '#55FF55');
         }
       }
     });

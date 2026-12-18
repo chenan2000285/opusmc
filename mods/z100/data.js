@@ -4,7 +4,7 @@
   const S = self;
   if (!S.OpusMC || !S.OpusMC._prelude || !S.OpusMC.data) return;
   S.OpusMC._prelude("z100", {
-    name: "惊变100天", version: "0.4.0", textures: [],
+    name: "惊变100天", version: "0.4.1", textures: ["z100_icon_pistol", "z100_icon_smg", "z100_icon_shotgun", "z100_icon_rifle", "z100_icon_sniper", "z100_icon_revolver", "z100_icon_ak", "z100_icon_lmg", "z100_icon_doublebarrel", "z100_icon_grenade", "z100_crate"],
     ids: {
       blocks: { z100_crate: 6100 },
       items: {
@@ -19,19 +19,19 @@
   S.OpusMC.data("z100", {
     tab: { name: "惊变100天", icon: "z100_pistol" },
     blocks: {
-      z100_crate: { name: "空投补给箱", texture: "minecraft:iron_block", hardness: 3, tool: "pickaxe", drops: "none" }
+      z100_crate: { name: "空投补给箱", texture: "z100_crate", hardness: 3, tool: "pickaxe", drops: "none", light: 7 }
     },
     items: {
-      z100_pistol: { name: "手枪", texture: "minecraft:i_flint_and_steel", stack: 1 },
-      z100_smg: { name: "冲锋枪", texture: "minecraft:i_fishing_rod", stack: 1 },
-      z100_shotgun: { name: "霰弹枪", texture: "minecraft:i_trident", stack: 1 },
-      z100_rifle: { name: "步枪", texture: "minecraft:i_iron_sword", stack: 1 },
-      z100_sniper: { name: "狙击枪", texture: "minecraft:i_spyglass", stack: 1 },
-      z100_revolver: { name: "左轮手枪", texture: "minecraft:i_crossbow", stack: 1 },
-      z100_ak: { name: "AK 步枪", texture: "minecraft:i_iron_axe", stack: 1 },
-      z100_lmg: { name: "轻机枪", texture: "minecraft:i_bow", stack: 1 },
-      z100_doublebarrel: { name: "双管霰弹枪", texture: "minecraft:i_iron_shovel", stack: 1 },
-      z100_grenade: { name: "榴弹发射器", texture: "minecraft:i_shears", stack: 1 },
+      z100_pistol: { name: "手枪", texture: "z100_icon_pistol", stack: 1 },
+      z100_smg: { name: "冲锋枪", texture: "z100_icon_smg", stack: 1 },
+      z100_shotgun: { name: "霰弹枪", texture: "z100_icon_shotgun", stack: 1 },
+      z100_rifle: { name: "步枪", texture: "z100_icon_rifle", stack: 1 },
+      z100_sniper: { name: "狙击枪", texture: "z100_icon_sniper", stack: 1 },
+      z100_revolver: { name: "左轮手枪", texture: "z100_icon_revolver", stack: 1 },
+      z100_ak: { name: "AK 步枪", texture: "z100_icon_ak", stack: 1 },
+      z100_lmg: { name: "轻机枪", texture: "z100_icon_lmg", stack: 1 },
+      z100_doublebarrel: { name: "双管霰弹枪", texture: "z100_icon_doublebarrel", stack: 1 },
+      z100_grenade: { name: "榴弹发射器", texture: "z100_icon_grenade", stack: 1 },
       z100_ammo_9mm: { name: "9mm 子弹", texture: "minecraft:i_arrow", stack: 64 },
       z100_shell: { name: "霰弹", texture: "minecraft:i_iron_nugget", stack: 64 },
       z100_ammo_556: { name: "5.56 子弹", texture: "minecraft:i_spectral_arrow", stack: 64 },
