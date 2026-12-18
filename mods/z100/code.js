@@ -268,7 +268,8 @@
         best = e; bestT = t;
       }
       if (!best) return null;
-      best.hurt(gun.dmg, { type: 'gun', attacker: g.player });
+      // 连发时 Mob.hurt 的无敌帧会吃掉第二发（invuln>10 && amount<=lastDamage 直接 return false）
+      { const prevInv = best.invuln; best.invuln = 0; try { best.hurt(gun.dmg, { type: 'gun', attacker: g.player }); } finally { if (best.invuln === 0) best.invuln = prevInv; } }
       if (gun.explosive) splashDamage(g, best.pos[0], best.pos[1] + best.h * 0.5, best.pos[2], gun.dmg * 0.6, gun.splash || 3);
       // 命中处：火星 + 灰烟 + 命中声，打中没有反馈的话像在对空气开枪
       const hx = best.pos[0], hy = best.pos[1] + best.h * 0.55, hz = best.pos[2];
@@ -298,13 +299,14 @@
       mags[key] = loadedGun(key) - 1;
       nextFire[key] = now + gun.cd;
       const eye = [p.pos[0], p.pos[1] + 1.62, p.pos[2]];
-      const fwd = [-Math.sin(p.yaw || 0), 0, Math.cos(p.yaw || 0)];
+      const fwd = [-Math.sin(p.yaw || 0), 0, -Math.cos(p.yaw || 0)]; // 与 game.lookDir() 一致：yaw=0 时正前方是 -Z
       const nRay = gun.pellets || 1;
       for (let i = 0; i < nRay; i++) {
         const yaw = (p.yaw || 0) + (Math.random() - 0.5) * gun.spread * 2;
         const pitch = (p.pitch || 0) + (Math.random() - 0.5) * gun.spread * 2;
         const cp = Math.cos(pitch);
-        const dir = [-Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp];
+        // 与 game.lookDir() / 相机方向一致（原来 yaw 和 pitch 符号都反了，子弹会飞到背后/头顶）
+        const dir = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
         const hit = fireRay(g, eye, dir, gun);
         // 曳光：在弹道上点 3 个亮点（没打中就是 36 格远），看得出子弹往哪飞
         if (!gun.explosive) {
@@ -325,7 +327,8 @@
         if (nRay >= 5) g.particles.spawn('smoke', mzx, mzy, mzz, 0, 0.03, 0);
       } catch (e) { }
       // 后坐：视角上抬
-      p.pitch = Math.max(-1.45, (p.pitch || 0) - (KICK[key] || 0.012));
+      // 后坐：视角上抬（pitch 正值为抬头），并夹在 ±1.45 内
+      p.pitch = Math.min(1.45, Math.max(-1.45, (p.pitch || 0) + (KICK[key] || 0.012)));
       // 音效：大枪用爆炸声，小枪用火箭发射声，再叠一点箭矢声
       if (gun.explosive || nRay >= 5 || gun.dmg >= 25) sfx('entity.generic.explode', eye, gun.explosive ? 0.9 : 0.65, gun.explosive ? 1 : (gun.dmg >= 25 ? 1.7 : 1.35));
       else sfx('entity.firework_rocket.launch', eye, 0.9, (gun.pitch || 1) * 1.15);
