@@ -143,11 +143,25 @@
     // ================= 泰坦护甲（原版 ItemTitanArmor / 各套装 onArmorTick） =================
     // 每件：护甲生命上限加成、Titan Armor（对泰坦防御）、Titan Resistance（对泰坦百分比减伤）
     const ARMOR = {
-      demontium: { max: [20, 20, 20, 20], ta: [0.75, 2.0, 1.5, 0.75], tr: [0, 0, 0, 0], chain: true, fx: { chest: { haste: 3, resistance: 3, strength: 9, fire_resistance: 0 }, boots: { jump_boost: 3, speed: 3 } }, full: { absorption: 99, saturation: 49 }, repair: true },
-      harcadium: { max: [50, 80, 70, 40], ta: [2.25, 6.0, 4.5, 2.25], tr: [0.1, 0.1, 0.1, 0.1], chain: true, fx: { chest: { haste: 3, resistance: 3, strength: 9, fire_resistance: 0 }, boots: { jump_boost: 3, speed: 3 } }, full: { absorption: 99, saturation: 49 }, repair: true },
-      withirenium: { max: [100, 160, 140, 80], ta: [5.25, 14.0, 10.5, 5.25], tr: [0.12, 0.12, 0.12, 0.12], fx: { chest: { haste: 4, resistance: 3, strength: 14, fire_resistance: 0 }, boots: { jump_boost: 4, speed: 4 } }, full: { absorption: 99, saturation: 49 } },
-      void: { max: [250, 400, 350, 200], ta: [15.0, 40.0, 30.0, 15.0], tr: [0.2, 0.2, 0.2, 0.2], fx: { chest: { haste: 99, resistance: 3, strength: 49, fire_resistance: 0 }, boots: { jump_boost: 5, speed: 19 } }, full: { absorption: 199, saturation: 99 } },
-      adminium: { max: [1250, 2000, 1750, 1000], ta: [38.4, 102.4, 76.8, 38.4], tr: [0.34, 0.34, 0.34, 0.34], fx: { chest: { haste: 99, resistance: 3, strength: 999, fire_resistance: 0 }, boots: { jump_boost: 19, speed: 39 } }, full: { absorption: 399, saturation: 199 } },
+      // —— 原版 ItemTitanArmor（有隐藏生命池、Titan Armor 攻防、Titan Resistance）——
+      demontium: { max: [20, 20, 20, 20], ta: [0.75, 2.0, 1.5, 0.75], tr: [0.1125, 0.1, 0.10625, 0.125], chain: true, fx: { chest: { haste: 3, resistance: 3, strength: 9, fire_resistance: 0 }, boots: { jump_boost: 3, speed: 3 } }, full: { absorption: 99, saturation: 49 }, repair: true },
+      harcadium: { max: [50, 80, 70, 40], ta: [2.25, 6.0, 4.5, 2.25], tr: [0.005125, 0.005, 0.0050625, 0.00525], chain: true, fx: { chest: { haste: 3, resistance: 3, strength: 9, fire_resistance: 0 }, boots: { jump_boost: 3, speed: 3 } }, full: { absorption: 99, saturation: 49 }, repair: true },
+      withirenium: { max: [100, 160, 140, 80], ta: [5.25, 14.0, 10.5, 5.25], tr: [2.5125e-4, 2.5e-4, 2.50625e-4, 2.525e-4], fx: { chest: { haste: 4, resistance: 3, strength: 14, fire_resistance: 0 }, boots: { jump_boost: 4, speed: 4 } }, full: { absorption: 99, saturation: 49 } },
+      void: { max: [250, 400, 350, 200], ta: [24.0, 60.0, 40.0, 18.0], tr: [1.25125e-6, 1.25e-6, 1.250625e-6, 1.2525e-6], fx: { chest: { haste: 99, resistance: 3, strength: 49, fire_resistance: 0 }, boots: { jump_boost: 5, speed: 19 } }, full: { absorption: 199, saturation: 99 }, extinguish: true },
+      adminium: { max: [1250, 2000, 1750, 1000], ta: [38.4, 102.4, 76.8, 38.4], tr: [2.5125e-8, 2.5e-8, 2.50625e-8, 2.525e-8], fx: { chest: { haste: 99, resistance: 3, strength: 999, fire_resistance: 0 }, boots: { jump_boost: 19, speed: 39 } }, full: { absorption: 399, saturation: 199 } },
+      // —— 原版 ItemNormalArmor（普通护甲：没有隐藏生命池/泰坦攻防，只有套装效果）——
+      copper: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      tin: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      bronze: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      silver: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      steel: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      platinum: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      titanium: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      ruby: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {} },
+      // 原版 ItemLeadArmor.onArmorTick：全套移除 ClientProxy.creeperTitanRadiation（爬行者泰坦的辐射）
+      lead: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {}, fullClear: ['creeper_radiation'] },
+      // 原版 ItemPigIronArmor.onArmorTick：每 80+rand(1000) tick 叫一声
+      pig_iron: { normal: true, max: [0, 0, 0, 0], ta: [0, 0, 0, 0], tr: [0, 0, 0, 0], fx: { chest: {}, boots: {} }, full: {}, pigSound: true },
     };
     const SLOT_KEYS = ['helmet', 'chestplate', 'leggings', 'boots'];
     function getArmorPieces(p) {
@@ -168,7 +182,7 @@
     function playerBaseMaxHealth() { return 20; }
     function titanArmorBonusHealth(p) {
       let sum = 0;
-      for (const pc of getArmorPieces(p)) sum += pc.def.max[pc.slot];
+      for (const pc of getArmorPieces(p)) { if (!pc.def.normal) sum += pc.def.max[pc.slot]; }
       return sum;
     }
     // 原版 ItemTitanArmor.attackEntity：
@@ -176,6 +190,8 @@
     // damage *= 1 - titanResistance（第一件泰坦护甲）；damage = min(1, damage/totalHealth)
     // 护甲隐藏生命（初值 20，随玩家生命同步） -= maxHealth * damage；= 该值，>0 时 player.deathTime = -1 阻止死亡
     function applyTitanArmorDamage(p, pieces, amount) {
+      pieces = pieces.filter((x) => !x.def.normal);
+      if (!pieces.length) return false;
       const armor = pieces.reduce((s, x) => s + x.def.ta[x.slot], 0);
       const totalHealth = p.maxHealth * 10 + 175000 * Math.pow(1.325, armor);
       let dmg = Math.min(amount, Number.MAX_VALUE);
@@ -203,6 +219,21 @@
       for (const s of hasSuits) {
         const def = ARMOR[s];
         const pieceList = [has(0), has(1), has(2), has(3)];
+        const fullSet = ['0', '1', '2', '3'].every((i) => pieceList[+i] && pieceList[+i].set === s);
+        if (def.normal) {
+          // 原版 ItemNormalArmor：没有头盔/胸甲/腿甲/靴子的主动效果
+          if (def.pigSound) {
+            if (p._titanPigT === undefined) p._titanPigT = 80 + rnd(0, 1000);
+            if (--p._titanPigT <= 0) {
+              p._titanPigT = 80 + rnd(0, 1000);
+              try { if (typeof Sound !== 'undefined' && Sound.mob) Sound.mob('pig', 'idle', p.pos); } catch (e) { }
+            }
+          }
+          if (fullSet && def.fullClear) {
+            for (const ef of def.fullClear) { try { p.removeEffect(ef); } catch (e) { } }
+          }
+          continue;
+        }
         if (def.chain) {
           for (let i = 0; i < 4; i++) {
             if (!pieceList[i]) continue;
@@ -261,7 +292,7 @@
       if (!p || !p.inv) return;
       const pieces = getArmorPieces(p);
       // 生命上限：基础 20 + 泰坦护甲加成（原版属性修饰符）
-      const want = playerBaseMaxHealth() + titanArmorBonusHealth(p);
+      const want = playerBaseMaxHealth() + titanArmorBonusHealth(p);  // 只算非 normal 件（titanArmorBonusHealth 内过滤）
       if (p.maxHealth !== want) { try { p.maxHealth = want; if (p.health > want) p.health = want; } catch (e) { } }
       if (!pieces.length) return;
       // 盔甲自修复（demontium / harcadium）
@@ -802,12 +833,49 @@
       });
     });
 
+    // ================= 护甲外观（原版 The Titans 护甲层贴图） =================
+    // armor/<mat>.png（外层，头盔/胸甲/靴子）与 armor/<mat>_legs.png（内层，护腿）
+    // js/game.js drawArmor 用 r.beTex('armor_' + mat)（+ '_legs'）取图：
+    //   beTex 若发现 r.entityTex[k] 已存在就直接用 → 这里用 r.tex2D 预先注册到 entityTex
+    const ARMOR_SETS = ['copper', 'tin', 'bronze', 'silver', 'lead', 'steel', 'platinum', 'titanium', 'pig_iron', 'ruby',
+      'harcadium', 'withirenium', 'void', 'demontium', 'adminium', 'titanus'];
+    const ARMOR_IMGS = {};
+    let armorLayerFor = null;
+    function makeArmorImgs() {
+      if (Object.keys(ARMOR_IMGS).length) return ARMOR_IMGS;
+      for (const m of ARMOR_SETS) {
+        ARMOR_IMGS['armor_' + m] = { img: new Image(), ok: false };
+        ARMOR_IMGS['armor_' + m + '_legs'] = { img: new Image(), ok: false };
+      }
+      for (const k in ARMOR_IMGS) {
+        const o = ARMOR_IMGS[k];
+        o.img.onload = function () { o.ok = true; };
+        o.img.onerror = function () { o.ok = false; };
+        o.img.src = api.assetUrl('armor/' + k + '.png');
+      }
+      return ARMOR_IMGS;
+    }
+    function ensureArmorLayers(r) {
+      const g = api.raw.game;
+      r = r || (g && g.renderer);
+      if (!r || !r.entityTex || !r.tex2D) return;
+      if (armorLayerFor !== r) { armorLayerFor = r; try { r.__titanArmorTex = {}; } catch (e) { } }
+      const imgs = makeArmorImgs();
+      if (!r.__titanArmorTex) r.__titanArmorTex = {};
+      for (const k in imgs) {
+        const o = imgs[k];
+        if (!o.ok || r.__titanArmorTex[k]) continue;
+        try { r.entityTex[k] = r.tex2D(o.img, false); r.__titanArmorTex[k] = 1; } catch (e) { }
+      }
+    }
+
     // ================= 每 tick：护甲/伤害接管 =================
     api.on('tick', function () {
       const g = api.raw.game;
       if (!g || g.state !== 'play' || !g.world || g.net) return;
       try { hookPlayer(g); } catch (e) { }
       try { armorTick(g); } catch (e) { }
+      try { ensureArmorLayers(g.renderer); } catch (e) { }
       // 让每个 Boss 的 tick 统计无敌时间、effect 等由类本身完成
     });
 
