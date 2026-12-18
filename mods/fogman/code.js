@@ -3,7 +3,7 @@
 // 长臂骨骼模型、骨骼动画、实体贴图、跳脸图直接使用 V3 附加包的原文件（assets/v3/，源文件未改）。
 // 理智值数值与效果按理智插件脚本逐项移植（400 上限分四档、光照/怪物/食物/受伤/击杀/回血/切换维度等）。
 // 已还原：夜间生成、注视→靠近/对准激活→追逐、攻击 15 点、破玻璃/门、跳脸、V3 长臂模型与 stare/crawl_2/hang 动画、理智值 HUD 与低理智效果。
-// 还差：倒挂生成、雾中人雕像、磁带与录音机、建筑结构、附魔/交易等（后续补）。
+// 还差：磁带录音机方块、建筑结构、附魔/交易等（后续补）。
 (function () {
   var S = self;
   if (!S.OpusMC || !S.OpusMC.code) return;
@@ -421,6 +421,7 @@
       activate(g, p) {
         if (this.phase === 'chasing') return;
         this.phase = 'chasing';
+        this.hang = false; // 倒挂的被发现后落下追击
         this.chaseLeft = randInt(400, 1000); // 原版 min_chase_duration 400 / max_chase_duration 1000 tick
         this.chaseSfxT = 1;
         snd('spotted', 1);
@@ -616,7 +617,37 @@
         spawnAt = tickCount + randInt(40, 400);
       }
       if (!nightWill || tickCount < spawnAt) return;
-      if (spawnMan(g)) nightWill = false; else spawnAt = tickCount + 100;
+      var ok = false;
+      if (Math.random() < 0.35) ok = spawnHang(g);
+      if (!ok) ok = spawnMan(g);
+      if (ok) nightWill = false; else spawnAt = tickCount + 100;
+    }
+
+    // V3 的倒挂形态：夜里在树上倒挂，玩家靠近/看它才会激活（激活后落下追击）
+    function spawnHang(g) {
+      var p = g.player;
+      if (!p || p.deathTime > 0) return false;
+      for (var i = 0; i < 24; i++) {
+        var ang = Math.random() * Math.PI * 2;
+        var rr = 12 + Math.random() * 12;
+        var fx = Math.floor(p.pos[0] + Math.cos(ang) * rr);
+        var fz = Math.floor(p.pos[2] + Math.sin(ang) * rr);
+        if (!api.world.isLoaded(fx, fz)) continue;
+        var sy = api.world.surfaceY(fx, fz);
+        if (sy === null || sy === undefined) continue;
+        for (var yy = sy + 2; yy <= sy + 8; yy++) {
+          var k = keyAt(g, fx + 0.5, yy, fz + 0.5);
+          if (/leaves/.test(k)) {
+            var e = new Man(g, fx + 0.5, yy - 2.1, fz + 0.5);
+            e.hang = true;
+            g.addEntity(e);
+            active = e;
+            snd(SPAWN_SFX[randInt(0, SPAWN_SFX.length - 1)], 0.8);
+            return true;
+          }
+        }
+      }
+      return false;
     }
 
     // 生成后不能睡觉：床被直接毁掉（原版行为）
