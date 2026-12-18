@@ -392,6 +392,10 @@ class Renderer {
       const ims = await Promise.all(e.files.map((f) => loadImage(f).catch(() => null)));
       ims.forEach((im, i) => { if (!im) return; const k = e.at + i; cx.drawImage(im, 0, 0, Math.min(16, im.width), Math.min(16, im.width), (k % sc) * 16, Math.floor(k / sc) * 16, 16, 16); });
     }
+    // 材质包 (packs.js)：启用的包把贴图叠到原版图集上（32× 的压到 16×16 一格）
+    if (typeof Packs !== 'undefined' && Packs.active && Packs.active.length) {
+      try { const applied = await Packs.apply(cx, sc); if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('packs_tiles:' + applied); } catch (e) { console.warn('材质包应用失败', e); }
+    }
     const grid = cx.getImageData(0, 0, cv.width, cv.height).data, data = new Uint8ClampedArray(n * 1024);
     for (let k = 0; k < n; k++) {
       const x0 = (k % sc) * 16, y0 = Math.floor(k / sc) * 16;

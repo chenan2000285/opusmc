@@ -1059,7 +1059,7 @@
         if (sy === null || sy === undefined) continue;
         var y = sy + 1 - oy(g);
         if (solidAt(g, x, y, z) || solidAt(g, x, y + 1, z)) continue;
-        var e = new Man(g, Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
+        let e = new Man(g, Math.floor(x) + 0.5, y, Math.floor(z) + 0.5); // 每次生成各是各的（var 会让延时的音效拿到最后一次的 e）
         g.addEntity(e);
         active = e;
         snd(SPAWN_SFX[randInt(0, SPAWN_SFX.length - 1)], 1);

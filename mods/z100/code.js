@@ -480,7 +480,7 @@
     function startChallenge(g, st, giveKit) {
       st.phase = 1;
       st.startAt = g.worldTime;
-      st.kills = 0; st.waveDay = -1; st.waveLeft = 0; st.lastDropDay = -1; st.lastDay = -1;
+      st.kills = 0; st.waveDay = -1; st.waveLeft = 0; st.lastDropDay = -1; st.lastDay = -1; st.dropPos = null;
       for (const k in mags) delete mags[k];
       if (giveKit) kit();
       msg('惊变100天开始：撑过 100 天。每晚尸潮来袭，白天搜刮补给。', '#FFD700');
