@@ -4,7 +4,7 @@
   const S = self;
   if (!S.OpusMC || !S.OpusMC._prelude || !S.OpusMC.data) return;
   S.OpusMC._prelude("z100", {
-    name: "惊变100天", version: "0.4.1", textures: ["z100_icon_pistol", "z100_icon_smg", "z100_icon_shotgun", "z100_icon_rifle", "z100_icon_sniper", "z100_icon_revolver", "z100_icon_ak", "z100_icon_lmg", "z100_icon_doublebarrel", "z100_icon_grenade", "z100_crate"],
+    name: "惊变100天", version: "0.4.2", textures: ["z100_icon_pistol", "z100_icon_smg", "z100_icon_shotgun", "z100_icon_rifle", "z100_icon_sniper", "z100_icon_revolver", "z100_icon_ak", "z100_icon_lmg", "z100_icon_doublebarrel", "z100_icon_grenade", "z100_crate"],
     ids: {
       blocks: { z100_crate: 6100 },
       items: {

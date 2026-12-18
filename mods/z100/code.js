@@ -387,18 +387,17 @@
 
     // ================= 波次 / 每天 =================
     function pickType(g, n) {
+      // 尸潮只出模组丧尸，不混原版僵尸；模组丧尸权重整体上调，种类随夜晚解锁
       const w = [
-        // 原版僵尸混在尸潮里（之前尸潮只有模组丧尸，原版僵尸完全不刷）
-        ['zombie', 30],
-        ['z100_walker', 30], ['z100_roamer', 20], ['z100_horde', 20],
-        ['z100_runner', 12 + Math.min(10, n)], ['z100_sprinter', n >= 3 ? 8 : 0],
-        ['z100_spitter', n >= 4 ? 7 : 0], ['z100_bomber', n >= 6 ? 5 : 0],
-        ['z100_armored', n >= 8 ? 6 : 0], ['z100_brute', n >= 8 ? 4 : 0],
-        ['z100_screamer', n >= 10 ? 3 : 0], ['z100_belcher', n >= 12 ? 4 : 0],
-        ['z100_corroder', n >= 12 ? 4 : 0], ['z100_incendiary', n >= 14 ? 3 : 0],
-        ['z100_summoner', n >= 16 ? 2 : 0], ['z100_giant', n >= 18 ? 2 : 0],
-        ['z100_stalker', n >= 5 ? 7 : 0], ['z100_climber', n >= 9 ? 5 : 0], ['z100_sapper', n >= 11 ? 5 : 0],
-        ['z100_warlock', n >= 15 ? 3 : 0], ['z100_juggernaut', n >= 20 ? 2 : 0], ['z100_behemoth', n >= 30 ? 1 : 0]
+        ['z100_walker', 26], ['z100_roamer', 22], ['z100_horde', 22],
+        ['z100_runner', 20 + Math.min(16, n)], ['z100_sprinter', n >= 3 ? 16 : 0],
+        ['z100_spitter', n >= 4 ? 14 : 0], ['z100_bomber', n >= 6 ? 12 : 0],
+        ['z100_armored', n >= 8 ? 12 : 0], ['z100_brute', n >= 8 ? 10 : 0],
+        ['z100_screamer', n >= 10 ? 8 : 0], ['z100_belcher', n >= 12 ? 9 : 0],
+        ['z100_corroder', n >= 12 ? 9 : 0], ['z100_incendiary', n >= 14 ? 8 : 0],
+        ['z100_summoner', n >= 16 ? 7 : 0], ['z100_giant', n >= 18 ? 5 : 0],
+        ['z100_stalker', n >= 5 ? 14 : 0], ['z100_climber', n >= 9 ? 12 : 0], ['z100_sapper', n >= 11 ? 12 : 0],
+        ['z100_warlock', n >= 15 ? 8 : 0], ['z100_juggernaut', n >= 20 ? 6 : 0], ['z100_behemoth', n >= 30 ? 3 : 0]
       ];
       let total = 0;
       for (const x of w) total += x[1];
