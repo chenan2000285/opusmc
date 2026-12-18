@@ -12,7 +12,7 @@
 
     // 原版：生命 300、攻击 15、可攀爬、免疫火/雷/摔落（这里打不到）
     if (!MOB_TYPES.fogman) MOB_TYPES.fogman = {
-      cn: '雾中人', hp: 300, w: 0.7, h: 3.0, speed: 0.19, model: 'steve', passive: true, drops: [],
+      cn: '雾中人', hp: 1000, w: 0.7, h: 3.0, speed: 0.19, model: 'steve', passive: true, drops: [['ghast_tear', 1, 1]],
     };
 
     // ================= 音效（原版 jar 文件名，不改不编） =================
@@ -288,6 +288,16 @@
         if (cnt >= 10) addSan(-Math.min(cnt, 20));
       }
 
+      // 原脚本 features/wearGarland.js：戴在头上的花环每 800 tick（40 秒）+10（理智 <=100 时）
+      // 这里用任意花代替原版的 sanity:garland（本引擎没有注册新物品）。
+      if (tickCount % 800 === 0) {
+        try {
+          var head = p.inv && p.inv.slots ? p.inv.slots[36] : null;
+          var hi = head && ITEMS[head.id], hk = hi && hi.key;
+          if (hk && SAN_FLOWERS[hk] && SAN.v <= 100) addSan(10);
+        } catch (e) { }
+      }
+
       // 原脚本 features/flowerInventory.js：每 240 tick（12 秒）背包有花时 40% 概率 +2
       if (tickCount % 240 === 0) {
         var has = false;
@@ -372,10 +382,9 @@
         this.prevBodyYaw = this.bodyYaw;
         this.drawSelf = drawMan;
       }
-      hurt() { return false; } // 原版免疫多数伤害，这里打不到
-
       tick() {
         this.savePrev();
+        if (this.deathTime > 0) { this.deathTick(); return; }
         this.age++;
         if (this.attackAnim > 0) this.attackAnim--;
         if (this.attackCd > 0) this.attackCd--;
@@ -491,6 +500,48 @@
       remove() { this.kill(); }
     }
 
+    // ================= 雾中人雕像：静止、免伤，用同一套原版长臂模型（击杀雾中人掉落的恶魂之泪可以摆放） =================
+    class Statue extends Mob {
+      constructor(gg, x, y, z, yaw) {
+        super(gg, 'fogman', x, y, z);
+        this.type = 'fogman';
+        this.persistent = true;
+        this.statue = true;
+        this.hang = false;
+        this.phase = 'statue';
+        this.gone = false;
+        this.age = 0;
+        this.attackCd = 0; this.attackAnim = 0;
+        this.bodyYaw = yaw || 0;
+        this.prevBodyYaw = this.bodyYaw;
+        this.yaw = this.bodyYaw;
+        this.drawSelf = drawMan;
+      }
+      hurt() { return false; }
+      tick() { this.savePrev(); this.age++; }
+      kill() { this.gone = true; this.dead = true; }
+      remove() { this.kill(); }
+    }
+    function spawnStatue(g, x, y, z, yaw) {
+      var e = new Statue(g, x, y, z, yaw);
+      g.addEntity(e);
+      return e;
+    }
+    function placeStatue(g) {
+      var p = g && g.player;
+      if (!p) return false;
+      var tx = null, ty = 0, tz = 0;
+      try { var t = api.player.target; if (t) { tx = t.x + 0.5; ty = t.y + 1; tz = t.z + 0.5; } } catch (e) { }
+      if (tx === null) {
+        tx = p.pos[0] - Math.sin(p.yaw || 0) * 2.5;
+        tz = p.pos[2] - Math.cos(p.yaw || 0) * 2.5;
+        ty = p.pos[1];
+      }
+      var yaw = Math.atan2(-(p.pos[0] - tx), -(p.pos[2] - tz));
+      spawnStatue(g, tx, ty, tz, yaw);
+      return true;
+    }
+
     // ================= 画：用 V3 原版长臂模型与动画；没加载好时回退到原版人形 =================
     function drawMan(g, ip, a, env, l) {
       var r = g.renderer;
@@ -502,9 +553,9 @@
         while (d < -Math.PI) d += Math.PI * 2;
         by = this.prevBodyYaw + d * a;
       }
-      // 原版 V3 动画：站立注视 stare，追击 crawl_2，倒挂 hang
-      var animName = this.phase === 'chasing' ? 'crawl_2' : (this.hang ? 'hang' : 'stare');
-      if (drawLong(g, ip, env, l, by, animName, this.age / 20)) return;
+      // 原版 V3 动画：站立注视 stare，追击 crawl_2，倒挂 hang；雕像固定 stare
+      var animName = this.statue ? 'stare' : (this.phase === 'chasing' ? 'crawl_2' : (this.hang ? 'hang' : 'stare'));
+      if (drawLong(g, ip, env, l, by, animName, this.statue ? 1.6 : this.age / 20)) return;
 
       // 回退：原版人形 + 原版贴图（原版模型还没加载好时）
       var key = skinKey(r);
@@ -648,12 +699,30 @@
     // 理智值事件（对应原脚本的 playerHurt / 玩家死亡 / 击杀 / 进食）
     api.on('playerDeath', function () { setSan(75); });
     api.on('playerDamage', function (ev) { addSan(-Math.round((+ev.amount || 0) * 2)); });
-    api.on('entityDeath', function (ev) { if (ev && ev.byPlayer) addSan(-2); });
+    api.on('entityDeath', function (ev) {
+      if (ev && ev.byPlayer) addSan(-2);
+      if (ev && ev.byPlayer && ev.entity && ev.entity._e && ev.entity._e.type === 'fogman' && !ev.entity._e.statue) {
+        api.toast('雾中人被击杀', '掉落雾中人之泪', null);
+      }
+    });
     api.on('use', function (ev) {
       var hd = ev && ev.held;
       if (!hd || !hd.item) return;
       var d = SAN_FOOD[hd.item];
       if (d !== undefined) addSan(d);
+      // 原版磁带/跳脸音效：用原版唱片代替磁带（本引擎不注册新物品）
+      if (hd.item === 'music_disc_11') {
+        try { api.playSound('sounds/safety_instructions_1.ogg', 1); api.toast('磁带', '安全须知', null); } catch (e) { }
+        return;
+      }
+      // 雾中人之泪（原版战利品）→ 摆放雾中人雕像
+      if (hd.item === 'ghast_tear') {
+        if (placeStatue(api.raw.game)) {
+          try { api.player.consumeHeld(1); } catch (e) { }
+          api.toast('雾中人雕像', '已摆放', null);
+        }
+        return;
+      }
     });
 
     api.on('worldLoad', function () {
@@ -669,12 +738,20 @@
 
     // ================= 命令 =================
     api.command('fogman', {
-      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]]',
+      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape]',
       description: 'The Man From The Fog（雾中人）控制',
     }, function (args) {
       args = args || [];
       var sub = String(args[0] || 'status').toLowerCase();
       var g = api.raw.game;
+      if (sub === 'statue') {
+        if (!g || !g.player) return '没有世界';
+        return placeStatue(g) ? '雾中人雕像已摆放。' : '摆放失败。';
+      }
+      if (sub === 'tape') {
+        try { api.playSound('sounds/safety_instructions_1.ogg', 1); } catch (e) { }
+        return '播放磁带：安全须知。';
+      }
       if (sub === 'sanity') {
         var sv = args[1];
         if (sv === 'max' || sv === 'up') {
@@ -716,7 +793,7 @@
           ' | 理智 ' + SAN.v + '/' + sanMax() +
           ' | 频率 ' + CFG.spawn_rate + ' | 破坏方块 ' + (CFG.break_blocks ? '开' : '关') + ' | 跳脸 ' + (CFG.jumpscare ? '开' : '关');
       }
-      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]]';
+      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape]';
     });
   });
 })();
