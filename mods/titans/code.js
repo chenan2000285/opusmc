@@ -69,6 +69,46 @@
         drops: [], scale: B.scale, fireproof: !!B.fireproof, flying: !!B.flying, xp: B.xp, boss: true, persistent: true };
     }
 
+    // ================= Java 原版专用模型（从 The Titans 1.7.10 源码转换） =================
+    // assets/models/models.json 由 tools 脚本从 Java ModelRenderer 提取：部件、旋转点、盒子、贴图 UV。
+    const JAVA = { data: null, loading: false, imgs: {}, done: {}, doneFor: null };
+    function loadJavaModels() {
+      if (JAVA.loading || JAVA.data) return;
+      JAVA.loading = true;
+      for (const id of BOSS_KEYS) {
+        const im = new Image();
+        JAVA.imgs[id] = { img: im, ok: false };
+        im.onload = function () { JAVA.imgs[id].ok = true; };
+        im.src = api.assetUrl('models/' + id + '.png');
+      }
+      fetch(api.assetUrl('models/models.json')).then(function (r) { return r.json(); }).then(function (d) {
+        JAVA.data = d;
+      }).catch(function () { JAVA.loading = false; });
+    }
+    loadJavaModels();
+    function registerJavaModels(g) {
+      const r = g && g.renderer;
+      if (!r || !JAVA.data || !r.packParts || !r.tex2D || !r.models) return;
+      if (JAVA.doneFor !== r) { JAVA.doneFor = r; JAVA.done = {}; }
+      for (const id of BOSS_KEYS) {
+        if (JAVA.done[id]) continue;
+        const im = JAVA.imgs[id], d = JAVA.data[id];
+        if (!im || !im.ok || !d) continue;
+        try {
+          const key = 'titans_java_' + id, tex = 'titans_java_tex_' + id;
+          if (!r.models[key]) r.models[key] = { parts: r.packParts(d.parts, d.tw, d.th) };
+          if (!r.entityTex[tex]) r.entityTex[tex] = r.tex2D(im.img, false);
+          const T = MOB_TYPES[BOSSES[id].typ];
+          if (T) { T.model = key; T.tex = tex; }
+          JAVA.done[id] = 1;
+        } catch (e) { JAVA.done[id] = 1; }
+      }
+    }
+    api.on('tick', function () {
+      const g = api.raw.game;
+      if (g && g.state === 'play' && g.renderer && JAVA.data) registerJavaModels(g);
+    });
+
     const atk = (B, base) => B.mult * 0.005 * base;
     const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
