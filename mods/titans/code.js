@@ -314,6 +314,8 @@
         this.rewarded = false;
         this.maxHealth = B.hp; this.health = B.hp;
         this.chatT = 0;
+        this.animT = 0; this.walkPhase = 0; this.walkSpeed = 0;
+        this.waveT = 0; this.waveDur = 18;
         this.powered = id === 'creeper' && Math.random() < 0.01;
       }
       // 原版泰坦的无敌/伤害免疫
@@ -340,6 +342,17 @@
       }
       tick() {
         super.tick();
+        // 基本动作：走路摆动、挥手计时
+        try {
+          const mdx = this.pos[0] - (this._px === undefined ? this.pos[0] : this._px);
+          const mdz = this.pos[2] - (this._pz === undefined ? this.pos[2] : this._pz);
+          const sp = Math.hypot(mdx, mdz);
+          this.walkSpeed = (this.walkSpeed || 0) * 0.85 + sp * 0.15;
+          this.walkPhase = (this.walkPhase || 0) + Math.min(1, sp * 8) * 0.45;
+          this._px = this.pos[0]; this._pz = this.pos[2];
+          this.animT = (this.animT || 0) + 1;
+          if (this.waveT > 0) this.waveT--;
+        } catch (e) { }
         if (this.dead || this.deathTime > 0) return;
         const g = this.game, p = g && g.player;
         if (!p || p.deathTime > 0) return;
@@ -364,7 +377,7 @@
         // 近战（原版每 30 tick 一次，除了明确禁用的）
         if (this.atkCd <= 0 && this.canMelee()) {
           const d = this.distTo(p);
-          if (d < (this.meleeRange || 6)) { this.atkCd = 30; this.melee(g, p, B); }
+          if (d < (this.meleeRange || 6)) { this.atkCd = 30; this.waveT = 12; this.waveDur = 12; this.melee(g, p, B); }
         }
         this.skills(g, p, B);
       }
@@ -429,6 +442,53 @@
       try { return Math.round(n).toLocaleString('en-US'); } catch (e) { return String(Math.round(n)); }
     }
 
+    // ================= 基本动作与挥手 =================
+    // 每个 Boss 模型里对应头/身体/左右手臂/左右腿的部件名（来自 Java ModelRenderer）
+    const ANIM = {
+      zombie: { head: 'Head', body: ['Torso', 'MiddleBody', 'TopBody'], armR: 'RightShoulder', armL: 'LeftShoulder', legR: 'RightThigh', legL: 'LeftThigh' },
+      skeleton: { head: 'Head', body: 'Hips', armR: 'RightShoulder', armL: 'LeftShoulder', legR: 'RightThigh', legL: 'LeftThigh' },
+      witherskeleton: { head: 'Head', body: 'Hips', armR: 'RightShoulder', armL: 'LeftShoulder', legR: 'RightThigh', legL: 'LeftThigh' },
+      creeper: { head: 'Head', body: 'BottomTop', armR: 'Rightfrontupperleg', armL: 'Leftfrontupperleg', legR: 'Rightbackupperleg', legL: 'Leftbackupperleg' },
+      spider: { head: 'Head', body: 'Thorax', armR: 'Frontrightupperarm', armL: 'Frontleftupperarm', legR: 'Frontrightupperleg', legL: 'Frontleftupperleg' },
+      blaze: { head: 'blazeHead', armR: 'stick0', armL: 'stick1', legR: 'stick2', legL: 'stick3' },
+      ghast: { head: 'body', body: 'body', armR: 'tentacle1', armL: 'tentacle5', legR: 'tentacle2', legL: 'tentacle6' },
+      pigzombie: { head: 'Head', body: ['Torso', 'MiddleBody', 'TopBody'], armR: 'RightShoulder', armL: 'LeftShoulder', legR: 'RightThigh', legL: 'LeftThigh' },
+      iron_golem: { head: 'Head', body: 'Torso', armR: 'RightArm1', armL: 'LeftArm1', legR: 'RightLeg1', legL: 'LeftLeg1' },
+      witherzilla: { head: 'heads[0]', body: 'spine[0]', armR: 'spine[1]', armL: 'spine[2]' },
+    };
+    TitanBoss.prototype.cast = function (text) {
+      this.waveT = 22; this.waveDur = 22;
+      // 聊天提示最多每 2 秒一条，避免刷屏；挥手动作每次都做
+      if (this.animT - (this._castAt || -999) < 40) return;
+      this._castAt = this.animT;
+      try { api.message(text, '#FFAA00'); } catch (e) { }
+    };
+    TitanBoss.prototype.pose = function (a) {
+      const A = ANIM[this.bossId]; if (!A) return null;
+      const t = this.animT || 0, walk = Math.min(1, (this.walkSpeed || 0) * 8), ph = this.walkPhase || 0;
+      const sw = Math.sin(ph) * 0.55 * walk, idle = Math.sin(t * 0.06) * 0.05;
+      const P = {};
+      const add = (name, rx, ry, rz) => {
+        if (!name) return;
+        const q = P[name] || (P[name] = {});
+        if (rx) q.rx = (q.rx || 0) + rx;
+        if (ry) q.ry = (q.ry || 0) + ry;
+        if (rz) q.rz = (q.rz || 0) + rz;
+      };
+      add(A.armR, sw * 0.8 + idle, 0, 0); add(A.armL, -sw * 0.8 - idle, 0, 0);
+      add(A.legR, -sw, 0, 0); add(A.legL, sw, 0, 0);
+      if (A.head) add(A.head, -idle * 0.5, Math.sin(t * 0.03) * 0.12, 0);
+      if (A.body) for (const b of (Array.isArray(A.body) ? A.body : [A.body])) add(b, idle * 0.4, 0, 0);
+      if (this.waveT > 0) {
+        const dur = this.waveDur || 18, k = Math.max(0, Math.min(1, 1 - this.waveT / dur));
+        const swing = Math.sin(k * Math.PI);
+        // 像玩家攻击一样抬手挥一下
+        add(A.armR, -1.7 * swing, Math.sin(k * Math.PI * 2) * 0.35, 0.15 * swing);
+        add(A.armL, -0.35 * swing, 0, 0);
+      }
+      return P;
+    };
+
     // ---- 每只 Boss 的技能 ----
     TitanBoss.prototype.melee = function (g, p, B) {
       const d = this.bossId;
@@ -467,6 +527,7 @@
             if (this.skillCd <= 0 && dist < 64) {
               this.skillCd = 40;
               const n = 1 + 4 + 2 * (g.difficulty || 2);
+              this.cast(B.cn + ' 发动远程射击，连射 ' + n + ' 次！');
               for (let i = 0; i < n; i++) if (dist < 20) this.strike(p, 10);
               try { if (typeof Sound !== 'undefined' && Sound.mob) Sound.mob('zombie', 'attack', this.pos); } catch (e) { }
             }
@@ -477,6 +538,7 @@
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = this.powered ? 30 : 70;
               const n = this.powered ? (5 + rnd(0, 4)) : (2 + rnd(0, 1));
+              this.cast(B.cn + ' 投出 ' + n + ' 颗火球/TNT！');
               for (let i = 0; i < n; i++) {
                 if (Math.random() < 0.5) { this.strike(p, atk(B, 4)); try { p.fire = Math.max(p.fire || 0, 80); } catch (e) { } }
                 else { this.strike(p, atk(B, 4)); try { api.world.explode(p.pos[0], p.pos[1], p.pos[2], 4); } catch (e) { } }
@@ -488,6 +550,7 @@
             }
             // 跳扑：1/600 概率
             if (dist < 30 && dist > 4 && Math.random() < 1 / 600) {
+              this.cast(B.cn + ' 跳扑过来！');
               try { p.vel[0] += (p.pos[0] - this.pos[0]) * 0.08; p.vel[2] += (p.pos[2] - this.pos[2]) * 0.08; p.vel[1] += 0.4; this.strike(p, atk(B, 2)); } catch (e) { }
             }
             break;
@@ -497,6 +560,7 @@
             // 原版远程：GiantArrow 8 连发（伤害 getAttackValue(4)）；近身有落石/砸地/火球
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = 80;
+              this.cast(B.cn + ' 连射 8 支巨箭！');
               for (let i = 0; i < 8; i++) this.strike(p, atk(B, 4));
               if (d === 'witherskeleton' && p.addEffect) p.addEffect('wither', 1, 400);
               if (dist < 24) { for (let i = 0; i < 3; i++) this.strike(p, atk(B, 10)); try { if (p.addEffect) p.addEffect('slowness', 9, 400); } catch (e) { } }
@@ -507,6 +571,7 @@
             // 网（原版 EntityWebShot）：减速；咬击 getAttackValue(5) + 爆炸 + 闪电 + 6 格范围
             if (this.skillCd <= 0 && dist < 40) {
               this.skillCd = 60;
+              this.cast(B.cn + ' 喷出蛛网并发动撕咬！');
               for (let i = 0; i < 4; i++) {
                 try { p.addEffect('slowness', 2, 200); } catch (e) { }
                 try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { }
@@ -523,6 +588,7 @@
             // AIFireballAttack：远距离 5 连发；近距离 30 tick 周期攻击 getAttackValue(4)；1/50 追加闪电 + 49 伤害
             if (this.skillCd <= 0 && dist > 6 && dist < 64) {
               this.skillCd = 40;
+              this.cast(B.cn + ' 连发 5 颗火球！');
               for (let i = 0; i < 5; i++) this.strike(p, atk(B, 4));
               if (Math.random() < 1 / 50) { try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { } this.strike(p, atk(B, 4)); }
               try { p.fire = Math.max(p.fire || 0, 100); } catch (e) { }
@@ -540,7 +606,7 @@
             // 火球（原版 attackCounter 满 50）
             if (!this.fireCd || this.fireCd <= 0) {
               this.fireCd = 80;
-              if (dist < 48) this.strike(p, atk(B, 3));
+              if (dist < 48) { this.cast(B.cn + ' 发射了一颗火球！'); this.strike(p, atk(B, 3)); }
             } else this.fireCd--;
             // 血量 1% 时 1/200 概率直接烧死
             if (this.health <= this.maxHealth / 100 && Math.random() < 1 / 200) {
@@ -553,6 +619,7 @@
             // 原版 anim 5 闪电三连击（每击 getAttackValue(5)）+ 范围 12 格
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = 64;
+              this.cast(B.cn + ' 发动闪电三连击！');
               try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { }
               this.strike(p, atk(B, 5)); this.strike(p, atk(B, 5)); this.strike(p, atk(B, 5));
               try { p.vel[1] += 1 + Math.random(); } catch (e) { }
@@ -566,6 +633,7 @@
             // 远距火焰球（原版 anim 5 tick34）；近战 4+rand6 次
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = 160;
+              this.cast(B.cn + ' 发射了一颗火焰球！');
               this.strike(p, atk(B, 5));
               try { p.fire = Math.max(p.fire || 0, 100); } catch (e) { }
             }
@@ -576,6 +644,7 @@
             this.affectT++;
             if (this.skillCd <= 0 && dist < 128) {
               this.skillCd = 100;
+              this.cast(B.cn + ' 降下雷击并施加凋零！');
               try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { }
               try { if (p.addEffect) p.addEffect('wither', 2, 300); } catch (e) { }
               if (this.affectT >= 600) { try { p.health = 0; p.die({ type: 'lightning', attacker: this }); } catch (e) { } }
@@ -594,7 +663,7 @@
               } catch (e) { }
             } else this.itemCd--;
             // 传送（原版每 400 tick 传送到玩家附近）
-            if (!this.tpCd || this.tpCd <= 0) { this.tpCd = 400; if (dist > 20) { try { this.teleportNear(p); } catch (e) { } } } else this.tpCd--;
+            if (!this.tpCd || this.tpCd <= 0) { this.tpCd = 400; if (dist > 20) { try { this.teleportNear(p); this.cast(B.cn + ' 传送到了你附近！'); } catch (e) { } } } else this.tpCd--;
             // 大量随机雷击（原版每个 tick 50% 概率 20 个位置）
             if (Math.random() < 0.5 && g.entities) { try { api.world.lightning(this.pos[0] + rnd(-32, 32), this.pos[1] + rnd(0, 16), this.pos[2] + rnd(-32, 32)); } catch (e) { } }
             break;
