@@ -1,0 +1,101 @@
+{
+  "guns": {
+    "z100_pistol": {
+      "model": "glock_17",
+      "geoName": "geometry.glock_17 - Converted",
+      "anim": "glock_17",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_smg": {
+      "model": "ump45",
+      "geoName": "geometry.ump45_fom - Converted",
+      "anim": "ump45",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_shotgun": {
+      "model": "db_long",
+      "geoName": "geometry.unknown",
+      "anim": "db_long",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_rifle": {
+      "model": "m4a1",
+      "geoName": "geometry.m4a1_fom - Converted",
+      "anim": "m4a1",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_sniper": {
+      "model": "m95",
+      "geoName": "geometry.m95_rebuild - black - Converted",
+      "anim": "m95",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_revolver": {
+      "model": "deagle",
+      "geoName": "geometry.deagle_50_cc",
+      "anim": "deagle",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_ak": {
+      "model": "scar_h",
+      "geoName": "geometry.scar_h - 副本",
+      "anim": "scar_h",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_lmg": {
+      "model": "rpk",
+      "geoName": "geometry.rpk - Converted",
+      "anim": "rpk",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_doublebarrel": {
+      "model": "db_short",
+      "geoName": "geometry.unknown",
+      "anim": "db_short",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_tactical",
+      "draw": "draw"
+    },
+    "z100_grenade": {
+      "model": "m320",
+      "geoName": "geometry.unknown",
+      "anim": "m320",
+      "idle": "static_idle",
+      "shoot": "shoot",
+      "reload": "reload_empty",
+      "draw": "draw"
+    }
+  },
+  "ammo": {
+    "z100_ammo_9mm": "9mm",
+    "z100_ammo_556": "308",
+    "z100_ammo_762": "762x39",
+    "z100_shell": "12g",
+    "z100_ammo_40mm": "40mm_grenade"
+  }
+}

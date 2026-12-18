@@ -1,0 +1,6 @@
+3D gun / ammo models + animations in this folder come from the TaCZ (Timeless and Classics Zero)
+default gun pack (tacz_default_gun, version 1.0.0, authors: TACZ Dev Team), used as-is.
+License: CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/) — attribution required,
+non-commercial, no derivatives. If this project is distributed publicly or used commercially, replace
+these assets with assets that allow it (e.g. MIT / CC0 / CC-BY models) or obtain permission from the authors.
+The rendering libraries js/gunview.js bundle three.js (MIT) and @bedrock-viewer/model-viewer (MIT).
