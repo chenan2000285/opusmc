@@ -3,7 +3,7 @@
 // 长臂骨骼模型、骨骼动画、实体贴图、跳脸图直接使用 V3 附加包的原文件（assets/v3/，源文件未改）。
 // 理智值数值与效果按理智插件脚本逐项移植（400 上限分四档、光照/怪物/食物/受伤/击杀/回血/切换维度等）。
 // 已还原：夜间生成、注视→靠近/对准激活→追逐、攻击 15 点、破玻璃/门、跳脸、V3 长臂模型与 stare/crawl_2/hang 动画、理智值 HUD 与低理智效果。
-// 还差：磁带录音机方块、建筑结构、附魔/交易等（后续补）。
+// 另含 V3 的录音机方块、磁带、雾中人之泪物品、房子结构（house.json）与邪教徒村民交易、皮肤（均为 V3 附加包原文件）。
 (function () {
   var S = self;
   if (!S.OpusMC || !S.OpusMC.code) return;
@@ -12,7 +12,7 @@
 
     // 原版：生命 300、攻击 15、可攀爬、免疫火/雷/摔落（这里打不到）
     if (!MOB_TYPES.fogman) MOB_TYPES.fogman = {
-      cn: '雾中人', hp: 1000, w: 0.7, h: 3.0, speed: 0.19, model: 'steve', passive: true, drops: [['ghast_tear', 1, 1]],
+      cn: '雾中人', hp: 1000, w: 0.7, h: 3.0, speed: 0.19, model: 'steve', passive: true, drops: [['fogman_tear_of_the_man', 1, 1]],
     };
 
     // ================= 音效（原版 jar 文件名，不改不编） =================
@@ -532,7 +532,7 @@
       var p = g && g.player;
       if (!p) return false;
       var tx = null, ty = 0, tz = 0;
-      try { var t = api.player.target; if (t) { tx = t.x + 0.5; ty = t.y + 1; tz = t.z + 0.5; } } catch (e) { }
+      try { var t = api.player.target; if (t) { tx = t.x + 0.5; ty = t.y + 1 - oy(g); tz = t.z + 0.5; } } catch (e) { }
       if (tx === null) {
         tx = p.pos[0] - Math.sin(p.yaw || 0) * 2.5;
         tz = p.pos[2] - Math.cos(p.yaw || 0) * 2.5;
@@ -582,6 +582,180 @@
       r.drawModel('steve', key, m, poses, l, env, {});
     }
 
+
+    // ================= V3 录音机、磁带（照基岩版：拿磁带点录音机放进去播放，再点取回） =================
+    var TAPE_KEY = 'fogman_cassette_1_safety_instructions';
+    var TEAR_KEY = 'fogman_tear_of_the_man';
+    var REC_KEY = 'fogman_cassette_recorder';
+    var recAudio = null, recPos = null;
+    function startTape(x, y, z) {
+      stopTape(false);
+      try {
+        var a = new Audio(api.assetUrl('sounds/safety_instructions_1.ogg'));
+        a.volume = Math.max(0, Math.min(1, (typeof Sound !== 'undefined' && Sound.volume != null) ? Sound.volume : 1));
+        a.play().catch(function () { });
+        recAudio = a;
+      } catch (e) { }
+      recPos = x + ',' + y + ',' + z;
+    }
+    function stopTape(giveBack) {
+      if (recAudio) { try { recAudio.pause(); } catch (e) { } recAudio = null; }
+      if (recPos) {
+        var ps = recPos.split(','), px = +ps[0], py = +ps[1], pz = +ps[2];
+        recPos = null;
+        if (giveBack) {
+          try { if (api.world.isLoaded(px, pz)) api.world.dropItem(px + 0.5, py + 1, pz + 0.5, TAPE_KEY, 1); } catch (e) { }
+        }
+      }
+    }
+    api.onUseBlock(REC_KEY, function (ev) {
+      var g = api.raw.game;
+      if (!g || !g.player) return;
+      var held = g.player.inv.held, hk = held && ITEMS[held.id] ? ITEMS[held.id].key : null;
+      var pos = Math.floor(ev.x) + ',' + Math.floor(ev.y) + ',' + Math.floor(ev.z);
+      if (hk === TAPE_KEY) {
+        if (recPos === pos) { stopTape(true); api.message('磁带已取出。', '#FFFFFF'); return; }
+        startTape(Math.floor(ev.x), Math.floor(ev.y), Math.floor(ev.z));
+        try { if (g.mode !== 'creative') api.player.consumeHeld(1); } catch (e) { }
+        api.message('录音机正在播放安全须知。再点一次取回磁带。', '#FFAA00');
+        return;
+      }
+      if (recPos === pos) { stopTape(true); api.message('磁带已取出。', '#FFFFFF'); return; }
+      api.message('把磁带拿在手里，点击录音机播放。', '#FFAA00');
+    });
+    api.on('blockBroken', function (ev) {
+      if (ev && ev.block === REC_KEY && recPos === Math.floor(ev.x) + ',' + Math.floor(ev.y) + ',' + Math.floor(ev.z)) stopTape(true);
+    });
+
+    // ================= V3 房子与邪教徒（房子方块来自 pntmc_house_tmftfv3.mcstructure，皮肤是 cultist_villager.png 原文件） =================
+    var HOUSE = null, houseLoading = false, houseScanT = 0, cultistT = 0;
+    var housesDone = {}, spawnerPos = [];
+    function loadHouseAssets() {
+      if (HOUSE || houseLoading) return;
+      houseLoading = true;
+      fetch(api.assetUrl('house.json')).then(function (r) { return r.json(); })
+        .then(function (d) { HOUSE = d; houseLoading = false; })
+        .catch(function () { houseLoading = false; });
+    }
+    function houseHash(seed, a, b) {
+      var h = (seed | 0) ^ Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    }
+    function worldSeed(g) {
+      try {
+        if (g.worldMeta && g.worldMeta.seed !== undefined) return +g.worldMeta.seed | 0;
+        if (g.seed !== undefined) return +g.seed | 0;
+      } catch (e) { }
+      return 20251217;
+    }
+    function cultistSkin(r) {
+      var key = 'fogman_cultist';
+      if (!r.entityTex[key]) {
+        var img = api.image('cultist_villager.png');
+        if (img) { try { r.entityTex[key] = r.tex2D(img, false); } catch (e) { } }
+      }
+      return r.entityTex[key] ? key : 'villager';
+    }
+    function makeCultist(g, x, yWorld, z) {
+      if (typeof Villager === 'undefined') return null;
+      try {
+        var iy = yWorld - oy(g);
+        var e = new Villager(g, x, iy, z);
+        e.profession = 'cultist';
+        e.trades = null; e.vlevel = 1; e.vxp = 0;
+        e.persistent = true;
+        e.home = [x, iy, z];
+        e.skin = cultistSkin;
+        g.addEntity(e);
+        return e;
+      } catch (er) { return null; }
+    }
+    // 原版交易表 trading/cultist_pntmc.json（引擎的 TRADES 级别经验 0/10/70/150/250 与原版一致）
+    function registerCultistTrades() {
+      if (typeof TRADES === 'undefined') return;
+      var T = function (a, an, r, rn, uses, xp, b, bn) { return { a: a, an: an, b: b || null, bn: bn || 0, r: r, rn: rn, uses: uses || 12, xp: xp || 1 }; };
+      TRADES.cultist = [
+        [T('emerald', 2, 'chiseled_polished_blackstone', 1, 16, 2), T('emerald', 8, REC_KEY, 1, 1, 4)],
+        [T('emerald', 5, 'golden_apple', 1, 16, 10, 'apple', 1)],
+        [T('emerald', 24, 'skeleton_skull', 1, 16, 20), T('emerald', 24, 'player_head', 1, 16, 20)],
+        [T('emerald', 40, 'dragon_breath', 1, 12, 30, 'glass_bottle', 1), T('emerald', 30, 'wither_rose', 1, 12, 20)],
+        [T('emerald', 64, 'lodestone', 1, 12, 30), T('emerald', 64, 'elytra', 1, 12, 35, 'phantom_membrane', 10)]
+      ];
+      try { if (typeof PROFESSION_CN !== 'undefined') PROFESSION_CN.cultist = '邪教徒'; } catch (e) { }
+    }
+    function placeHouseAt(g, bx, byWorld, bz) {
+      if (!HOUSE || !g.world) return false;
+      var W = g.world, o = oy(g), spawner = null, stand = null;
+      for (var i = 0; i < HOUSE.b.length; i++) {
+        var e = HOUSE.b[i], key = HOUSE.names[e[3]];
+        if (key === 'spawner') spawner = [bx + e[0], byWorld + e[1], bz + e[2]];
+        else if (key === 'red_bed' && !stand) stand = [bx + e[0], byWorld + e[1] + 1, bz + e[2]];
+        var id = BID[key];
+        if (id === undefined) continue;
+        try { W.setBlock(bx + e[0], byWorld + e[1] - o, bz + e[2], id, e[4] | 0); } catch (er) { }
+      }
+      try { g.flushMesh && g.flushMesh(); } catch (e2) { }
+      spawnerPos.push({ sp: spawner, bx: bx, by: byWorld, bz: bz });
+      if (stand) makeCultist(g, stand[0] + 0.5, stand[1], stand[2] + 0.5);
+      return true;
+    }
+    function tickCultistSpawner(g) {
+      if (!spawnerPos.length) return;
+      cultistT++;
+      if (cultistT % 20 !== 0) return;
+      var p = g.player; if (!p) return;
+      for (var s = 0; s < spawnerPos.length; s++) {
+        var h = spawnerPos[s];
+        if (!h.sp) continue;
+        var dx = h.sp[0] - p.pos[0], dz = h.sp[2] - p.pos[2], dy = h.sp[1] - (p.pos[1] + oy(g));
+        if (dx * dx + dy * dy + dz * dz > 256) continue;
+        if (Math.random() > 0.04) continue; // 原版 200-800 tick 延迟
+        var n = 0;
+        for (var i = 0; i < g.entities.length; i++) { var ent = g.entities[i]; if (ent && !ent.dead && ent.profession === 'cultist') n++; }
+        var want = Math.min(4, 6 - n);
+        for (var k = 0; k < want; k++) {
+          var ax = Math.floor(h.bx + 4 + Math.random() * 10), az = Math.floor(h.bz + 4 + Math.random() * 14);
+          var sy = h.by + 9;
+          if (api.world.getBlock(ax, sy, az) !== 'air') continue;
+          makeCultist(g, ax + 0.5, sy, az + 0.5);
+        }
+      }
+    }
+    function tickHouseScan(g) {
+      if (!HOUSE || !g.player) return;
+      if (++houseScanT % 40 !== 0) return;
+      var p = g.player, seed = worldSeed(g);
+      var pgx = Math.floor(p.pos[0] / 64), pgz = Math.floor(p.pos[2] / 64);
+      for (var ix = -2; ix <= 2; ix++) for (var iz = -2; iz <= 2; iz++) {
+        var gx = pgx + ix, gz = pgz + iz, k = gx + ',' + gz;
+        if (housesDone[k]) continue;
+        if (houseHash(seed, gx, gz) > 0.8) { housesDone[k] = 1; continue; } // 每 64 格区域约 20% 一座（原版每区块 10%）
+        var ox = Math.floor((gx + 0.5 + (houseHash(seed + 11, gx, gz) - 0.5) * 0.7) * 64);
+        var oz = Math.floor((gz + 0.5 + (houseHash(seed + 29, gx, gz) - 0.5) * 0.7) * 64);
+        var dd = Math.sqrt(Math.pow(ox - p.pos[0], 2) + Math.pow(oz - p.pos[2], 2));
+        if (dd < 36 || dd > 128) continue;
+        var x0 = ox - 9, z0 = oz - 11, ok = true;
+        for (var cx = 0; cx < 18 && ok; cx += 8) for (var cz = 0; cz < 22 && ok; cz += 10) if (!api.world.isLoaded(x0 + cx, z0 + cz)) ok = false;
+        if (!ok) return;
+        var sy = api.world.surfaceY(ox, oz);
+        if (sy === null || sy === undefined) return;
+        var tk = api.world.getBlock(ox, sy - 1, oz);
+        if (!/^(grass_block|dirt|podzol|coarse_dirt|mycelium|moss_block|snow_block|sand|stone|gravel)$/.test(tk)) continue;
+        var lo = sy, hi = sy;
+        for (var qx = -9; qx <= 9; qx += 9) for (var qz = -11; qz <= 11; qz += 11) {
+          var qy = api.world.surfaceY(ox + qx, oz + qz);
+          if (qy !== null && qy !== undefined) { if (qy < lo) lo = qy; if (qy > hi) hi = qy; }
+        }
+        if (hi - lo > 5) { housesDone[k] = 1; continue; }
+        housesDone[k] = 1;
+        try { api.store.fogman_houses = housesDone; } catch (e) { }
+        placeHouseAt(g, x0, sy, z0);
+        api.message('附近生成了一座房子。', '#AAAAAA');
+        return;
+      }
+    }
+
     // ================= 生成 =================
     function spawnMan(g) {
       var p = g.player;
@@ -593,7 +767,7 @@
         if (!api.world.isLoaded(x, z)) continue;
         var sy = api.world.surfaceY(Math.floor(x), Math.floor(z));
         if (sy === null || sy === undefined) continue;
-        var y = sy + 1;
+        var y = sy + 1 - oy(g);
         if (solidAt(g, x, y, z) || solidAt(g, x, y + 1, z)) continue;
         var e = new Man(g, Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
         g.addEntity(e);
@@ -638,7 +812,7 @@
         for (var yy = sy + 2; yy <= sy + 8; yy++) {
           var k = keyAt(g, fx + 0.5, yy, fz + 0.5);
           if (/leaves/.test(k)) {
-            var e = new Man(g, fx + 0.5, yy - 2.1, fz + 0.5);
+            var e = new Man(g, fx + 0.5, yy - 2.1 - oy(g), fz + 0.5);
             e.hang = true;
             g.addEntity(e);
             active = e;
@@ -675,6 +849,8 @@
       if (jumpT > 0) jumpT--;
       if (!active) tickSpawn(g);
       else if (g.sleeping) blockBed(g);
+      tickHouseScan(g);
+      tickCultistSpawner(g);
     });
 
     api.on('playerDeath', function () {
@@ -747,7 +923,7 @@
         return;
       }
       // 雾中人之泪（原版战利品）→ 摆放雾中人雕像
-      if (hd.item === 'ghast_tear') {
+      if (hd.item === TEAR_KEY) {
         if (placeStatue(api.raw.game)) {
           try { api.player.consumeHeld(1); } catch (e) { }
           api.toast('雾中人雕像', '已摆放', null);
@@ -760,6 +936,12 @@
       initConfig();
       initSanity();
       loadLongAssets();
+      registerCultistTrades();
+      loadHouseAssets();
+      try { api.image('cultist_villager.png'); } catch (e) { }
+      try { housesDone = api.store.fogman_houses || {}; } catch (e) { housesDone = {}; }
+      spawnerPos = []; cultistT = 0; houseScanT = 0;
+      stopTape(false);
       started = true;
       tickCount = 0;
       active = null;
@@ -769,12 +951,28 @@
 
     // ================= 命令 =================
     api.command('fogman', {
-      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape]',
+      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist]',
       description: 'The Man From The Fog（雾中人）控制',
     }, function (args) {
       args = args || [];
       var sub = String(args[0] || 'status').toLowerCase();
       var g = api.raw.game;
+      if (sub === 'house') {
+        if (!g || !g.player) return '没有世界';
+        if (!HOUSE) return '建筑数据还在加载，稍后再试。';
+        var hp = g.player, hx0 = Math.floor(hp.pos[0]) - 9, hz0 = Math.floor(hp.pos[2]) - 22;
+        var hsy = api.world.surfaceY(Math.floor(hp.pos[0]), Math.floor(hp.pos[2]));
+        if (hsy === null || hsy === undefined) return '找不到地面。';
+        placeHouseAt(g, hx0, hsy, hz0);
+        return '房子已生成。';
+      }
+      if (sub === 'cultist') {
+        if (!g || !g.player) return '没有世界';
+        var cp = g.player, cx2 = cp.pos[0] - Math.sin(cp.yaw) * 2, cz2 = cp.pos[2] - Math.cos(cp.yaw) * 2;
+        var csy = api.world.surfaceY(Math.floor(cx2), Math.floor(cz2));
+        var ce = (csy === null || csy === undefined) ? null : makeCultist(g, cx2, csy, cz2);
+        return ce ? '邪教徒已出现（右键交易）。' : '召唤失败。';
+      }
       if (sub === 'statue') {
         if (!g || !g.player) return '没有世界';
         return placeStatue(g) ? '雾中人雕像已摆放。' : '摆放失败。';
@@ -824,7 +1022,7 @@
           ' | 理智 ' + SAN.v + '/' + sanMax() +
           ' | 频率 ' + CFG.spawn_rate + ' | 破坏方块 ' + (CFG.break_blocks ? '开' : '关') + ' | 跳脸 ' + (CFG.jumpscare ? '开' : '关');
       }
-      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape]';
+      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist]';
     });
   });
 })();
