@@ -3,7 +3,7 @@
 (function () {
   const S = self;
   if (!S.OpusMC || !S.OpusMC._prelude || !S.OpusMC.data) return;
-  S.OpusMC._prelude('fogman', {name:'雾中人',version:'0.3.0',textures:['cassette_recorder','cassette_1_safety_instructions','tear_of_the_man'],
+  S.OpusMC._prelude('fogman', {name:'雾中人',version:'0.3.1',textures:['cassette_recorder','cassette_1_safety_instructions','tear_of_the_man'],
     ids:{blocks:{fogman_cassette_recorder:6300},items:{fogman_cassette_1_safety_instructions:41200,fogman_tear_of_the_man:41201}}});
   S.OpusMC.data('fogman', {
     tab: {name:'雾中人', icon:'fogman_cassette_recorder'},

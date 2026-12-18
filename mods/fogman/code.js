@@ -331,9 +331,135 @@
       return 'block.grass.break';
     }
 
+    // ================= 模组说明（分页；最后一页才能点「完成」） =================
+    // 内容按本模组移植后的实际机制编写，方便玩家进世界就知道怎么玩。
+    var INTRO_PAGES = [
+      {
+        title: '雾中人 · 说明',
+        lines: [
+          '欢迎游玩「雾中人」。',
+          '他会在夜里出现在你周围 16～27 格，',
+          '有时站在林间，有时倒挂在树上。',
+          '默认每个夜晚约 65% 概率出现一次，',
+          '出现时会伴有低语、脚步和尖啸声。',
+          '本说明共 9 页，请翻到最后一页再点完成。'
+        ]
+      },
+      {
+        title: '雾中人 · 激活与追击',
+        lines: [
+          '准星对准他约 0.3 秒、走进 9 格内，',
+          '或者放着他不管 30 秒，他就会激活。',
+          '激活时会出现闪电、尖啸，然后开始追你。',
+          '追杀持续 20～50 秒；你离他超过 30 格，',
+          '他也会直接消失。',
+          '所以发现他时：别盯、别靠近、快跑远。'
+        ]
+      },
+      {
+        title: '雾中人 · 他的能力',
+        lines: [
+          '每次攻击 15 点伤害，并立刻触发跳脸。',
+          '攻击跳脸有 5 秒冷却；你死亡时还会再跳一次。',
+          '他会拆玻璃、门、活板门、火把和树叶，',
+          '遇到硬方块会绕路，石墙能拖住他一会儿。',
+          '激活与攻击时都会劈下闪电。',
+          '血量 1000，击杀后掉落「雾中人之泪」。',
+          '他就在附近时你无法睡觉，床会被毁掉。'
+        ]
+      },
+      {
+        title: '雾中人 · 理智值（下降）',
+        lines: [
+          '左上角大脑图标是理智值，默认上限 100。',
+          '光照越暗掉得越快；13 级以上才会回升。',
+          '10 格内怪物超过 10 只会持续掉理智。',
+          '受伤每点掉 2，击杀生物掉 2，死亡后变 75。',
+          '切换维度掉 20。',
+          '吃生肉掉 5；腐肉、蜘蛛眼、河豚等掉 10。'
+        ]
+      },
+      {
+        title: '雾中人 · 理智值（回复）',
+        lines: [
+          '吃熟食、面包、金苹果等回复 10。',
+          '吃苹果、胡萝卜、马铃薯等回复 5。',
+          '自然回血时也会 +2。',
+          '背包里有花：每 12 秒 40% 概率 +2。',
+          '头上戴花：每 40 秒 +10（理智不超过 100 时）。',
+          '/fogman sanity max 可把上限升到最高 400。',
+          '理智 40 以下会失明、心跳、低语；20 以下更糟。'
+        ]
+      },
+      {
+        title: '雾中人 · 录音机与磁带',
+        lines: [
+          '开局会获得一盘「磁带：安全须知」。',
+          '录音机配方：上排 铁-红石-铁，',
+          '中排 铁-唱片机-铁，下排 铁-红石-铁。',
+          '手拿磁带点录音机，会播放磁带并放进机器。',
+          '再点一次录音机可把磁带取回。',
+          '退出世界时，留在机器里的磁带会自动还你。',
+          '磁带内容就是躲开雾中人的方法。'
+        ]
+      },
+      {
+        title: '雾中人 · 泪滴与雕像',
+        lines: [
+          '击杀雾中人会掉落「雾中人之泪」。',
+          '手拿泪滴点地面或方块，即可摆放雕像。',
+          '雕像使用雾中人的长臂模型，摆好后不会动。',
+          '雕像不会受伤、不会攻击，也不会消失。',
+          '房子里的箱子里也可能开出泪滴。'
+        ]
+      },
+      {
+        title: '雾中人 · 房子与邪教徒',
+        lines: [
+          '探索时附近会自然生成邪教徒的房子，',
+          '每个 64×64 格区域约 20% 概率有一座。',
+          '屋里有床、书架、附魔台、箱子、刷怪笼和邪教徒。',
+          '箱子里有泪滴、药水、书、幻翼膜、蛛网等。',
+          '刷怪笼会补充邪教徒，附近最多 6 只。',
+          '邪教徒可交易：8 绿宝石换录音机，',
+          '高等级还能换金苹果、头颅、龙息、磁石、鞘翅。',
+          '邪教徒会被怪物攻击，死了就等刷怪笼补。'
+        ]
+      },
+      {
+        title: '雾中人 · 指令',
+        lines: [
+          '命令都在聊天框输入，以 / 开头：',
+          '/fogman spawn 立刻出现，remove 移除当前实体。',
+          'rate often|normal|rare 调出现频率，break 开关拆方块。',
+          'sanity 查看/设置理智，sanity max 提升上限。',
+          'statue 摆雕像，tape 播放磁带，',
+          'house 在附近生成房子，cultist 召唤邪教徒。',
+          'guide 重新打开这份说明。'
+        ]
+      }
+    ];
+    function showIntro(page) {
+      var n = INTRO_PAGES.length;
+      page = Math.max(0, Math.min(n - 1, page | 0));
+      var pg = INTRO_PAGES[page], last = page === n - 1;
+      var buttons = last
+        ? [{ label: '完成', onClick: function () {
+            try { api.store.fogman_intro_done = 1; } catch (e) { }
+            api.closeMenu();
+          } }]
+        : [{ label: '下一页', onClick: function () { showIntro(page + 1); } }];
+      api.menu({
+        title: pg.title + '（' + (page + 1) + '/' + n + '）',
+        lines: pg.lines,
+        buttons: buttons
+      });
+    }
+
     // ================= 世界状态 =================
     var active = null;
     var tickCount = 0;
+    var introPending = false;
     var started = false;
     var nightDay = -1, nightWill = false, spawnAt = 0;
     var jumpT = 0, jumpImg = 0, jumpCool = 0;
@@ -1008,6 +1134,7 @@
       if (!g || g.state !== 'play' || !g.world || g.net) return;
       tickCount++;
       if (!started) return;
+      if (introPending && tickCount > 40 && !g.ui.screen) { introPending = false; showIntro(0); }
       if (active && (active.gone || active.dead)) active = null; // 实体被引擎移除时兜底
       sanTick(g);
       if (jumpT > 0) jumpT--;
@@ -1123,6 +1250,12 @@
       try { housesDone = api.store.fogman_houses || {}; } catch (e) { housesDone = {}; }
       spawnerPos = []; cultistT = 0; houseScanT = 0;
       try { if (api.store.fogman_tape_out) { api.store.fogman_tape_out = 0; api.player.give(TAPE_KEY, 1); } } catch (e) { }
+      // 原版开局会送一盘安全须知磁带（functions/getting_started_tmftf_pntmc.mcfunction）
+      try {
+        if (!api.store.fogman_tape_given) { api.store.fogman_tape_given = 1; api.player.give(TAPE_KEY, 1); }
+      } catch (e) { }
+      // 第一次进入世界时弹出分页说明（最后一页才能点完成）
+      try { introPending = !api.store.fogman_intro_done; } catch (e) { introPending = true; }
       stopTape(false);
       started = true;
       tickCount = 0;
@@ -1133,12 +1266,13 @@
 
     // ================= 命令 =================
     api.command('fogman', {
-      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist]',
+      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist|guide]',
       description: 'The Man From The Fog（雾中人）控制',
     }, function (args) {
       args = args || [];
       var sub = String(args[0] || 'status').toLowerCase();
       var g = api.raw.game;
+      if (sub === 'guide' || sub === 'intro') { showIntro(0); return ''; }
       if (sub === 'house') {
         if (!g || !g.player) return '没有世界';
         if (!HOUSE) return '建筑数据还在加载，稍后再试。';
@@ -1204,7 +1338,7 @@
           ' | 理智 ' + SAN.v + '/' + sanMax() +
           ' | 频率 ' + CFG.spawn_rate + ' | 破坏方块 ' + (CFG.break_blocks ? '开' : '关') + ' | 跳脸 ' + (CFG.jumpscare ? '开' : '关');
       }
-      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist]';
+      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]|statue|tape|house|cultist|guide]';
     });
   });
 })();
