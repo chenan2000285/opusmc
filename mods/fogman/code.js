@@ -1,11 +1,9 @@
 'use strict';
-// The Man From The Fog 1.4（原版 Forge，MaDo15 / Kiran / BluSpring / MCreator）— OpusMC 移植（核心玩法版）
-// 原版资源：assets/man/sounds/*.ogg（19 个）、assets/man/textures/entities/stalker.png、screens/man_jumpscare_*.png
-// 已还原（数值来自 MC百科 The Man From The Fog 条目）：
-//   夜间生成（normal 每 1-2 夜）、远处注视、靠近/被对准→闪电并追杀、min 400 / max 1000 tick 的追击、
-//   超过 vanish_distance 30 格消失、破玻璃/门、攻击 15 点、攻击时闪电、击杀玩家跳脸、生成后不能睡觉（床被毁）
-// 未实现（原版有、本引擎做不到，未伪造）：
-//   长臂/GeckoLib 模型与骨骼动画、倒挂/攀爬/爬行、生成起雾、黑暗效果、仪式/磁带/眼球等物品、结构、自定义进度
+// 雾中人：以基岩版《雾中人 V3 by PnTMC 1.21.50》（机制超还原、有突脸）和《理智插件 2.1.6》（Alecs）为参考的 OpusMC 移植。
+// 长臂骨骼模型、骨骼动画、实体贴图、跳脸图直接使用 V3 附加包的原文件（assets/v3/，源文件未改）。
+// 理智值数值与效果按理智插件脚本逐项移植（400 上限分四档、光照/怪物/食物/受伤/击杀/回血/切换维度等）。
+// 已还原：夜间生成、注视→靠近/对准激活→追逐、攻击 15 点、破玻璃/门、跳脸、V3 长臂模型与 stare/crawl_2/hang 动画、理智值 HUD 与低理智效果。
+// 还差：倒挂生成、雾中人雕像、磁带与录音机、建筑结构、附魔/交易等（后续补）。
 (function () {
   var S = self;
   if (!S.OpusMC || !S.OpusMC.code) return;
@@ -14,7 +12,7 @@
 
     // 原版：生命 300、攻击 15、可攀爬、免疫火/雷/摔落（这里打不到）
     if (!MOB_TYPES.fogman) MOB_TYPES.fogman = {
-      cn: '雾中人', hp: 300, w: 0.7, h: 2.5, speed: 0.19, model: 'steve', passive: true, drops: [],
+      cn: '雾中人', hp: 300, w: 0.7, h: 3.0, speed: 0.19, model: 'steve', passive: true, drops: [],
     };
 
     // ================= 音效（原版 jar 文件名，不改不编） =================
@@ -35,8 +33,8 @@
     }
     // 跳脸图（原版 screens/man_jumpscare_1.png / manjumpscare_2.png，缩到 960 宽）
     var jumpImgs = [new Image(), new Image()];
-    jumpImgs[0].src = api.assetUrl('jumpscare_1.jpg');
-    jumpImgs[1].src = api.assetUrl('jumpscare_2.jpg');
+    jumpImgs[0].src = api.assetUrl('v3/jumpscare_1.png');
+    jumpImgs[1].src = api.assetUrl('v3/jumpscare_2.png');
 
     // ================= 配置 =================
     var CFG = { spawn_rate: 'normal', jumpscare: true, break_blocks: true, spawn_at_day: false };
@@ -47,6 +45,264 @@
       } catch (e) { }
     }
     function saveConfig() { try { api.store.fogman_cfg = CFG; } catch (e) { } }
+
+    // =====================================================================================
+    // 长臂骨骼模型：直接使用基岩版《雾中人 V3 by PnTMC 1.21.50》的模型、动画和贴图。
+    // 床岩版模型用逐面 UV，引擎用 vanilla 展开 UV，这里按原模型的数据逐面转顶点。
+    // =====================================================================================
+    var LONG = { geo: null, anim: null, parts: null, img: new Image(), imgReady: false, key: 'fogman_v3', loading: false };
+    LONG.img.onload = function () { LONG.imgReady = true; };
+    LONG.img.src = api.assetUrl('v3/man.png');
+    function loadLongAssets() {
+      if (typeof fetch !== 'function' || LONG.loading || LONG.geo) return;
+      LONG.loading = true;
+      Promise.all([
+        fetch(api.assetUrl('v3/model.geo.json')).then(function (r) { return r.json(); }),
+        fetch(api.assetUrl('v3/man.animation.json')).then(function (r) { return r.json(); })
+      ]).then(function (a) { LONG.geo = a[0]; LONG.anim = a[1]; LONG.loading = false; })
+        .catch(function () { LONG.loading = false; });
+    }
+    loadLongAssets();
+    // 床岩版面名 → 引擎 boxGeom 的四角顺序（左下、右下、右上、左上），法线与面一致
+    var GEO_FACE = [
+      ['north', function (x0, x1, y0, y1, z0, z1) { return [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0]]; }, [0,0,-1]],
+      ['south', function (x0, x1, y0, y1, z0, z1) { return [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]]; }, [0,0,1]],
+      ['east',  function (x0, x1, y0, y1, z0, z1) { return [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1]]; }, [1,0,0]],
+      ['west',  function (x0, x1, y0, y1, z0, z1) { return [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]]; }, [-1,0,0]],
+      ['up',    function (x0, x1, y0, y1, z0, z1) { return [[x1,y1,z0],[x0,y1,z0],[x0,y1,z1],[x1,y1,z1]]; }, [0,1,0]],
+      ['down',  function (x0, x1, y0, y1, z0, z1) { return [[x1,y0,z1],[x0,y0,z1],[x0,y0,z0],[x1,y0,z0]]; }, [0,-1,0]],
+    ];
+    function uvPoint(uv, size, k) {
+      var u = uv[0], v = uv[1], w = size[0], h = size[1];
+      if (k === 0) return [u, v + h];
+      if (k === 1) return [u + w, v + h];
+      if (k === 2) return [u + w, v];
+      return [u, v];
+    }
+    function buildLong(r) {
+      if (LONG.parts || !LONG.geo || !r || !r.modelVao) return;
+      var geo = LONG.geo['minecraft:geometry'] && LONG.geo['minecraft:geometry'][0];
+      if (!geo) return;
+      var tw = (geo.description && geo.description.texture_width) || 64;
+      var th = (geo.description && geo.description.texture_height) || 64;
+      var bones = geo.bones || [], by = {};
+      bones.forEach(function (b) { by[b.name] = b; });
+      var data = [], starts = [], parts = [];
+      bones.forEach(function (b) {
+        var piv = b.pivot || [0, 0, 0], par = b.parent && by[b.parent];
+        var pp = par ? (par.pivot || [0, 0, 0]) : [0, 0, 0];
+        var lp = par ? [piv[0] - pp[0], piv[1] - pp[1], piv[2] - pp[2]] : piv.slice();
+        starts.push(data.length / 8);
+        (b.cubes || []).forEach(function (c) {
+          var o = c.origin || [0, 0, 0], s = c.size || [0, 0, 0];
+          var x0 = o[0], y0 = o[1], z0 = o[2], x1 = o[0] + s[0], y1 = o[1] + s[1], z1 = o[2] + s[2];
+          var fuv = c.uv || {};
+          GEO_FACE.forEach(function (fd) {
+            var f = fuv[fd[0]];
+            if (!f || !f.uv || !f.uv_size) return;
+            var cs = fd[1](x0, x1, y0, y1, z0, z1);
+            for (var k = 0; k < 4; k++) {
+              var cc = cs[k], tx = uvPoint(f.uv, f.uv_size, k);
+              data.push(
+                (cc[0] - piv[0]) / 16, (cc[1] - piv[1]) / 16, (cc[2] - piv[2]) / 16,
+                tx[0] / tw, tx[1] / th, fd[2][0], fd[2][1], fd[2][2]
+              );
+            }
+          });
+        });
+        parts.push({
+          name: b.name, parent: b.parent || undefined,
+          pivot: [lp[0] / 16, lp[1] / 16, lp[2] / 16], mesh: null
+        });
+      });
+      var vao = r.modelVao(data), total = data.length / 8;
+      for (var i = 0; i < parts.length; i++) {
+        var v0 = starts[i], v1 = i + 1 < starts.length ? starts[i + 1] : total;
+        parts[i].mesh = { vao: vao, n: v1 - v0, off: (v0 / 4) * 24 };
+      }
+      r.models[LONG.key] = { parts: parts };
+      LONG.parts = parts;
+    }
+    function chanVec(v) {
+      if (!v) return null;
+      if (Array.isArray(v)) return (typeof v[0] === 'number') ? v : null;
+      if (typeof v === 'object') {
+        if (Array.isArray(v.post)) return v.post;
+        if (Array.isArray(v.pre)) return v.pre;
+        if (Array.isArray(v.vector)) return v.vector;
+      }
+      return null;
+    }
+    function sampleChan(ch, t) {
+      if (!ch) return null;
+      var direct = chanVec(ch);
+      if (direct) return direct;
+      if (typeof ch !== 'object') return null;
+      var keys = [];
+      for (var k in ch) if (!isNaN(+k)) keys.push(k);
+      if (!keys.length) return null;
+      keys.sort(function (a, b) { return +a - +b; });
+      var prev = null, next = null;
+      for (var i = 0; i < keys.length; i++) {
+        var kt = +keys[i];
+        if (kt <= t) prev = keys[i];
+        if (kt >= t) { next = keys[i]; break; }
+      }
+      if (!prev) return chanVec(ch[next]);
+      if (!next) return chanVec(ch[prev]);
+      var a = chanVec(ch[prev]), b = chanVec(ch[next]);
+      if (!a || !b) return a || b;
+      var f = (next === prev) ? 0 : (t - (+prev)) / ((+next) - (+prev));
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    }
+    // animName: stare / crawl_2 / hang / climb / swim / crawl
+    function drawLong(g, ip, env, l, by, animName, tSec) {
+      var r = g.renderer;
+      if (!r || !r.drawModel || !r.entityTex) return false;
+      if (!LONG.geo || !LONG.imgReady) return false;
+      if (!LONG.parts) { try { buildLong(r); } catch (e) { return false; } }
+      if (!LONG.parts) return false;
+      if (!r.entityTex[LONG.key]) r.entityTex[LONG.key] = r.tex2D(LONG.img, false);
+      var m = M4.create();
+      M4.translate(m, ip[0], ip[1], ip[2]);
+      M4.rotY(m, by);
+      var poses = {};
+      var all = LONG.anim && LONG.anim.animations;
+      var an = all && all['animation.themanfromthefogpntmc.' + animName];
+      if (an && an.bones) {
+        var len = +an.animation_length || 0, tt = len > 0 ? tSec % len : 0;
+        for (var bn in an.bones) {
+          var bd = an.bones[bn], p = poses[bn] || (poses[bn] = {});
+          var rv = sampleChan(bd.rotation, tt);
+          if (rv) { p.rx = rv[0] * Math.PI / 180; p.ry = rv[1] * Math.PI / 180; p.rz = rv[2] * Math.PI / 180; }
+          var pv = sampleChan(bd.position, tt);
+          if (pv) p.t = [pv[0] / 16, pv[1] / 16, pv[2] / 16];
+        }
+      }
+      r.drawModel(LONG.key, LONG.key, m, poses, l, env, {});
+      return true;
+    }
+
+    // =====================================================================================
+    // 理智值（精神值）：按基岩版《理智插件 2.1.6》的脚本逐项移植。
+    // 默认上限 100，铁/金/钻石升级每级 +100（最高 400）。数值来源见各处注释。
+    // =====================================================================================
+    var SAN = { v: 100, tier: 0, prevHealth: 0, prevDim: null, heartT: 0, murmurT: 0 };
+    var SAN_MAX_TIERS = [100, 200, 300, 400];
+    function sanMax() { return SAN_MAX_TIERS[Math.max(0, Math.min(3, SAN.tier))] || 100; }
+    function saveSan() { try { api.store.fogman_sanity = SAN.v; api.store.fogman_sanTier = SAN.tier; } catch (e) { } }
+    function setSan(v) {
+      var m = sanMax();
+      SAN.v = Math.max(0, Math.min(m, Math.round(+v || 0)));
+      saveSan();
+      return SAN.v;
+    }
+    function addSan(d) { return setSan(SAN.v + d); }
+    function initSanity() {
+      try { var v = +api.store.fogman_sanity; SAN.v = isFinite(v) ? v : 100; } catch (e) { SAN.v = 100; }
+      try { SAN.tier = Math.max(0, Math.min(3, +api.store.fogman_sanTier || 0)); } catch (e) { SAN.tier = 0; }
+      SAN.v = Math.max(0, Math.min(sanMax(), SAN.v));
+      var g = api.raw.game;
+      SAN.prevHealth = g && g.player ? g.player.health : 0;
+      SAN.prevDim = g ? g.dim : null;
+      SAN.heartT = 0; SAN.murmurT = 0;
+    }
+    // 食物对理智的影响（原脚本 lib/data.js，每类数值照抄）
+    var SAN_FOOD = {
+      golden_apple: 10, enchanted_golden_apple: 10, rabbit_stew: 10, beetroot_soup: 10,
+      cooked_beef: 10, cooked_porkchop: 10, cooked_chicken: 10, cooked_rabbit: 10,
+      bread: 10, cake: 10, cooked_salmon: 10, cooked_cod: 10, pumpkin_pie: 10,
+      baked_potato: 10, golden_carrot: 10, mushroom_stew: 10,
+      potato: 5, beetroot: 5, carrot: 5, apple: 5, melon_slice: 5, sweet_berries: 5, honey_bottle: 5,
+      beef: -5, porkchop: -5, chicken: -5, rabbit: -5, salmon: -5, cod: -5,
+      rotten_flesh: -10, spider_eye: -10, pufferfish: -10, poisonous_potato: -10, suspicious_stew: -10
+    };
+    // 花草（原脚本 lib/data.js 的 Flower 表；yellow_flower 在 Java 键名里是 dandelion）
+    var SAN_FLOWERS = {};
+    ['dandelion', 'yellow_flower', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip',
+      'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'wither_rose',
+      'sunflower', 'lilac', 'rose_bush', 'peony'].forEach(function (k) { SAN_FLOWERS[k] = 1; });
+    // 原脚本 lib/data.js 的 Effects 表；fatal_poison 不是 Java 效果，改用 poison
+    var SAN_EFFECTS = ['slowness', 'mining_fatigue', 'nausea', 'hunger', 'weakness', 'poison', 'wither', 'poison'];
+    function sanLightDelta(ll) { // 原脚本 lib/data.js 的 Light()
+      if (ll >= 13) return 3;
+      if (ll >= 10) return 2;
+      if (ll >= 8) return 1;
+      if (ll === 7) return -1;
+      if (ll === 6) return -2;
+      if (ll === 5) return -3;
+      return -4;
+    }
+    function sanTick(g) {
+      var p = g.player;
+      if (!p) return;
+      // 原脚本 features/lifeIncrease.js：回血时 +2
+      if (SAN.prevHealth > 0 && p.health > SAN.prevHealth + 0.01) addSan(2);
+      SAN.prevHealth = p.health;
+      // 原脚本 features/changeDimension.js：换维度 -20
+      if (SAN.prevDim !== null && g.dim !== SAN.prevDim) addSan(-20);
+      SAN.prevDim = g.dim;
+
+      // 原脚本 events.js：每 20 tick（1 秒）
+      if (tickCount % 20 === 0) {
+        // 原脚本 events/alucinations.js：<=40 失明 5 秒
+        if (SAN.v <= 40) { try { api.player.addEffect('blindness', 5, 1); } catch (e) { } }
+        // 原脚本 events/effects.js：<=20 时 20% 概率随机负面效果 1~10 秒
+        if (SAN.v <= 20 && Math.random() >= 0.8) {
+          var fx = SAN_EFFECTS[Math.floor(Math.random() * SAN_EFFECTS.length)];
+          var t = Math.floor(Math.random() * 10);
+          var sec = t === 0 ? 1 : t;
+          try { api.player.addEffect(fx, sec, 1); } catch (e) { }
+        }
+        // 原脚本 events/sounds.js：每 11 次（约 11 秒）心跳，每 8 次（约 8 秒）50% 低语，只在 <=40 时
+        SAN.heartT++;
+        if (SAN.heartT > 10) { if (SAN.v <= 40) { try { api.playSound('sanity/heart.ogg', 0.8); } catch (e) { } } SAN.heartT = 0; }
+        SAN.murmurT++;
+        if (SAN.murmurT > 7) {
+          if (SAN.v <= 40 && Math.random() > 0.5) { try { api.playSound('sanity/murmurs.ogg', 0.7); } catch (e) { } }
+          SAN.murmurT = 0;
+        }
+      }
+
+      // 原脚本 features/lightLevels.js：每 400 tick（20 秒）按光照改理智
+      if (tickCount % 400 === 0) {
+        var bx = Math.floor(p.pos[0]), by = Math.floor(p.pos[1]), bz = Math.floor(p.pos[2]);
+        var ll = 0;
+        try {
+          if (g.world.getLight) { var lv = g.world.getLight(bx, by, bz); ll = Math.max(lv >> 4, lv & 15); }
+        } catch (e) { }
+        addSan(sanLightDelta(ll));
+        // 原脚本 features/nearbyMobs.js：10 格内 monster 家族 >=10 只时，每 20 秒扣 数量（最多 20）
+        var cnt = 0;
+        try {
+          var list = g.entities || [];
+          for (var i = 0; i < list.length; i++) {
+            var e = list[i];
+            if (!e || e.dead || e === p || e === g.player) continue;
+            var dx = e.pos[0] - p.pos[0], dy = e.pos[1] - p.pos[1], dz = e.pos[2] - p.pos[2];
+            if (dx * dx + dy * dy + dz * dz > 100) continue;
+            var mt = MOB_TYPES[e.type];
+            if (mt && (mt.hostile || mt.passive === false)) cnt++;
+          }
+        } catch (e) { }
+        if (cnt >= 10) addSan(-Math.min(cnt, 20));
+      }
+
+      // 原脚本 features/flowerInventory.js：每 240 tick（12 秒）背包有花时 40% 概率 +2
+      if (tickCount % 240 === 0) {
+        var has = false;
+        try {
+          var slots = p.inv && p.inv.slots || [];
+          for (var j = 0; j < slots.length; j++) {
+            var s = slots[j];
+            if (!s) continue;
+            var it = ITEMS[s.id];
+            if (it && SAN_FLOWERS[it.key]) { has = true; break; }
+          }
+        } catch (e) { }
+        if (has && Math.random() >= 0.6) addSan(2);
+      }
+    }
 
     // ================= 方块/坐标工具 =================
     function oy(g) { return (g.world && g.world.minY) || 0; }
@@ -76,7 +332,7 @@
     function playerSees(g, e) {
       var p = g.player;
       var ex = p.pos[0], ey = p.pos[1] + 1.62, ez = p.pos[2];
-      var tx = e.pos[0], ty = e.pos[1] + 1.4, tz = e.pos[2];
+      var tx = e.pos[0], ty = e.pos[1] + 2.4, tz = e.pos[2];
       var dx = tx - ex, dy = ty - ey, dz = tz - ez;
       var d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > 64 || d < 0.01) return false;
@@ -235,14 +491,10 @@
       remove() { this.kill(); }
     }
 
-    // ================= 画（没有长臂模型，只能放大的人形 + 伸手姿势） =================
+    // ================= 画：用 V3 原版长臂模型与动画；没加载好时回退到原版人形 =================
     function drawMan(g, ip, a, env, l) {
       var r = g.renderer;
       if (!r) return;
-      var key = skinKey(r);
-      if (!key) return;
-      var m = M4.create();
-      M4.translate(m, ip[0], ip[1], ip[2]);
       var by = this.bodyYaw;
       if (this.prevBodyYaw !== undefined) {
         var d = this.bodyYaw - this.prevBodyYaw;
@@ -250,6 +502,15 @@
         while (d < -Math.PI) d += Math.PI * 2;
         by = this.prevBodyYaw + d * a;
       }
+      // 原版 V3 动画：站立注视 stare，追击 crawl_2，倒挂 hang
+      var animName = this.phase === 'chasing' ? 'crawl_2' : (this.hang ? 'hang' : 'stare');
+      if (drawLong(g, ip, env, l, by, animName, this.age / 20)) return;
+
+      // 回退：原版人形 + 原版贴图（原版模型还没加载好时）
+      var key = skinKey(r);
+      if (!key) return;
+      var m = M4.create();
+      M4.translate(m, ip[0], ip[1], ip[2]);
       M4.rotY(m, by);
       var sc = 1.4;
       M4.scale(m, sc, sc, sc);
@@ -328,6 +589,7 @@
       tickCount++;
       if (!started) return;
       if (active && (active.gone || active.dead)) active = null; // 实体被引擎移除时兜底
+      sanTick(g);
       if (jumpT > 0) jumpT--;
       if (!active) tickSpawn(g);
       else if (g.sleeping) blockBed(g);
@@ -344,21 +606,60 @@
       setTimeout(function () { if (e && !e.gone) e.vanish(false); }, 2300);
     });
 
-    // 跳脸全屏图（原版两张 jumpscare 图）
+    // 跳脸全屏图 + 理智条（理智条用原版大脑图标切片，不占用标题文字，所以不会和跳脸冲突）
     api.on('hud', function (h) {
-      if (jumpT <= 0) return;
-      var img = jumpImgs[jumpImg];
-      if (img && img.complete && img.naturalWidth) {
-        var c = h.ctx;
-        c.save();
-        c.globalAlpha = Math.min(1, 0.4 + jumpT / 30);
-        c.drawImage(img, 0, 0, h.width, h.height);
-        c.restore();
+      var g = api.raw.game;
+      if (!g || g.state !== 'play' || !g.world || !g.player || (g.ui && g.ui.screen)) return;
+      if (jumpT > 0) {
+        var img = jumpImgs[jumpImg];
+        if (img && img.complete && img.naturalWidth) {
+          var c0 = h.ctx;
+          c0.save();
+          c0.globalAlpha = Math.min(1, 0.4 + jumpT / 30);
+          c0.drawImage(img, 0, 0, h.width, h.height);
+          c0.restore();
+        }
+        return;
       }
+      if (!started) return;
+      var brain = api.image('sanity/brain.png');
+      if (!brain) return;
+      var v = SAN.v, mx = sanMax();
+      var tier = v <= 0 ? 0 : Math.min(3, Math.floor((v - 1) / 100));
+      var fill = v <= 0 ? 0 : (((v - 1) % 100) + 1) / 100;
+      var c = h.ctx, ix = 8, iy = 8, iw = 50, ih = 36;
+      c.save();
+      c.globalAlpha = 0.25;
+      c.drawImage(brain, tier * 33, 24, 33, 24, ix, iy, iw, ih);
+      c.globalAlpha = 1;
+      if (fill > 0) {
+        var sh = Math.max(1, Math.round(24 * fill));
+        c.drawImage(brain, tier * 33, 48 - sh, 33, sh, ix, iy + ih * (1 - fill), iw, ih * fill);
+      }
+      var col = v <= 20 ? '#FF5555' : v <= 40 ? '#FFCC44' : '#FFFFFF';
+      h.text('精神 ' + v + ' / ' + mx, ix + iw + 6, iy + 2, col);
+      c.fillStyle = 'rgba(0,0,0,0.5)';
+      c.fillRect(ix + iw + 6, iy + 18, 86, 6);
+      c.fillStyle = col;
+      c.fillRect(ix + iw + 6, iy + 18, 86 * (v / mx), 6);
+      c.restore();
+    });
+
+    // 理智值事件（对应原脚本的 playerHurt / 玩家死亡 / 击杀 / 进食）
+    api.on('playerDeath', function () { setSan(75); });
+    api.on('playerDamage', function (ev) { addSan(-Math.round((+ev.amount || 0) * 2)); });
+    api.on('entityDeath', function (ev) { if (ev && ev.byPlayer) addSan(-2); });
+    api.on('use', function (ev) {
+      var hd = ev && ev.held;
+      if (!hd || !hd.item) return;
+      var d = SAN_FOOD[hd.item];
+      if (d !== undefined) addSan(d);
     });
 
     api.on('worldLoad', function () {
       initConfig();
+      initSanity();
+      loadLongAssets();
       started = true;
       tickCount = 0;
       active = null;
@@ -368,12 +669,28 @@
 
     // ================= 命令 =================
     api.command('fogman', {
-      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break]',
+      usage: '/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]]',
       description: 'The Man From The Fog（雾中人）控制',
     }, function (args) {
       args = args || [];
       var sub = String(args[0] || 'status').toLowerCase();
       var g = api.raw.game;
+      if (sub === 'sanity') {
+        var sv = args[1];
+        if (sv === 'max' || sv === 'up') {
+          SAN.tier = Math.min(3, SAN.tier + 1);
+          SAN.v = sanMax();
+          saveSan();
+          return '理智上限提升到 ' + sanMax() + '。';
+        }
+        if (sv !== undefined) {
+          var n = +sv;
+          if (!isFinite(n)) return '用法：/fogman sanity [数值|max]';
+          setSan(n);
+          return '理智：' + SAN.v + ' / ' + sanMax();
+        }
+        return '理智：' + SAN.v + ' / ' + sanMax() + '（等级 ' + (SAN.tier + 1) + '）';
+      }
       if (sub === 'spawn' || sub === 'now') {
         if (!g || !g.player) return '没有世界';
         if (active && !active.gone) { active.vanish(false); active = null; }
@@ -394,11 +711,12 @@
         return '破坏方块：' + (CFG.break_blocks ? '开' : '关');
       }
       if (sub === 'status') {
-        return 'The Man From The Fog 1.4（核心移植）| ' +
+        return '雾中人（V3 长臂模型 + 理智值）| ' +
           (active && !active.gone ? (active.phase === 'chasing' ? '追杀中' : '注视中') : '未出现') +
+          ' | 理智 ' + SAN.v + '/' + sanMax() +
           ' | 频率 ' + CFG.spawn_rate + ' | 破坏方块 ' + (CFG.break_blocks ? '开' : '关') + ' | 跳脸 ' + (CFG.jumpscare ? '开' : '关');
       }
-      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break]';
+      return '用法：/fogman [spawn|status|remove|rate <often|normal|rare>|break|sanity [数值|max]]';
     });
   });
 })();
