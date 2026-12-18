@@ -336,7 +336,18 @@
     var tickCount = 0;
     var started = false;
     var nightDay = -1, nightWill = false, spawnAt = 0;
-    var jumpT = 0, jumpImg = 0;
+    var jumpT = 0, jumpImg = 0, jumpCool = 0;
+    // 跳脸：攻击命中和死亡都会触发；攻击有冷却，避免连续刷屏
+    function triggerJump(big) {
+      if (!CFG.jumpscare) return false;
+      if (jumpT > 0) return false;
+      if (!big && jumpCool > 0) return false;
+      jumpT = big ? 70 : 42;
+      jumpImg = Math.random() < 0.5 ? 0 : 1;
+      jumpCool = big ? 0 : 100;
+      snd('jumpscare', 1);
+      return true;
+    }
 
     // ================= 玩家是否正看着它（原版：准星对准即激活） =================
     function playerSees(g, e) {
@@ -440,6 +451,7 @@
         snd('screams-version-2', 1);
         try { api.world.lightning(this.pos[0], this.pos[1] + 1, this.pos[2]); } catch (e) { } // 原版：攻击时出现闪电
         try { p.hurt(15, { type: 'mob', attacker: this }); } catch (e) { } // 原版 15 点
+        triggerJump(false);
       }
 
       moveTo(g, p, dh, dx, dz) {
@@ -597,6 +609,7 @@
         recAudio = a;
       } catch (e) { }
       recPos = x + ',' + y + ',' + z;
+      try { api.store.fogman_tape_out = 1; } catch (e) { } // 退出世界时据此归还磁带，避免丢失
     }
     function stopTape(giveBack) {
       if (recAudio) { try { recAudio.pause(); } catch (e) { } recAudio = null; }
@@ -604,6 +617,7 @@
         var ps = recPos.split(','), px = +ps[0], py = +ps[1], pz = +ps[2];
         recPos = null;
         if (giveBack) {
+          try { api.store.fogman_tape_out = 0; } catch (e) { }
           try {
             var G = api.raw.game;
             if (G && G.player) api.player.give(TAPE_KEY, 1);
@@ -767,9 +781,28 @@
       M4.rotY(m, by);
       M4.scale(m, 0.9375, 0.9375, 0.9375);
       var moving = this.vel && (Math.abs(this.vel[0]) + Math.abs(this.vel[2]) > 0.02);
-      var swing = moving ? Math.cos((this.age || 0) * 0.4) * 40 * Math.PI / 180 : 0;
+      // 姿势数值直接从 V3 原动画文件读取：general 的手臂角度/位移、move 的摆腿频率与幅度（query.anim_time 按秒）
+      var anims = CULT.anim && CULT.anim.animations;
+      var gen = anims && anims['animation.cultist_villager.general'];
+      var arms = gen && gen.bones && gen.bones.arms;
+      var arot = -42.97, apos = [0, -1 / 16, -1 / 16];
+      if (arms) {
+        var ars = Array.isArray(arms.rotation) ? arms.rotation[0] : arms.rotation;
+        var anm = String(ars).match(/-?\d+(?:\.\d+)?/);
+        if (anm) arot = +anm[0];
+        if (Array.isArray(arms.position)) apos = [arms.position[0] / 16, arms.position[1] / 16, arms.position[2] / 16];
+      }
+      var swing = 0;
+      if (moving) {
+        var mvA = anims && anims['animation.cultist_villager.move'];
+        var le = mvA && mvA.bones && mvA.bones.leg0 && mvA.bones.leg0.rotation;
+        var ls = Array.isArray(le) ? le[0] : le;
+        var mm = String(ls).match(/cos\([^)]*\*\s*([\d.]+)\)\s*\*\s*([\d.]+)/);
+        var freq = mm ? +mm[1] : 38.17, amp = mm ? +mm[2] : 40;
+        swing = Math.cos(((this.age || 0) / 20) * freq) * amp * Math.PI / 180;
+      }
       r.drawModel(CULT.key, CULT.key, m, {
-        arms: { rx: -42.97 * Math.PI / 180, t: [0, -1 / 16, -1 / 16] },
+        arms: { rx: arot * Math.PI / 180, t: apos },
         leg0: { rx: swing }, leg1: { rx: -swing }
       }, l, env, {});
     }
@@ -978,6 +1011,7 @@
       if (active && (active.gone || active.dead)) active = null; // 实体被引擎移除时兜底
       sanTick(g);
       if (jumpT > 0) jumpT--;
+      if (jumpCool > 0) jumpCool--;
       if (!active) tickSpawn(g);
       else if (g.sleeping) blockBed(g);
       tickHouseScan(g);
@@ -986,8 +1020,8 @@
 
     api.on('playerDeath', function () {
       if (!active || active.gone) return;
-      if (CFG.jumpscare) {
-        jumpT = 50;
+      if (CFG.jumpscare && jumpT <= 0) {
+        jumpT = 70;
         jumpImg = Math.random() < 0.5 ? 0 : 1;
         snd('jumpscare', 1);
       }
@@ -998,18 +1032,33 @@
     // 跳脸全屏图 + 理智条（理智条用原版大脑图标切片，不占用标题文字，所以不会和跳脸冲突）
     api.on('hud', function (h) {
       var g = api.raw.game;
-      if (!g || g.state !== 'play' || !g.world || !g.player || (g.ui && g.ui.screen)) return;
+      if (!g || g.state !== 'play' || !g.world || !g.player) return;
       if (jumpT > 0) {
+        // 跳脸：抖动、推近、红色闪光与黑边，死亡界面打开时也照常盖住画面
         var img = jumpImgs[jumpImg];
+        var k = Math.max(0, Math.min(1, jumpT / 70));
         if (img && img.complete && img.naturalWidth) {
-          var c0 = h.ctx;
+          var c0 = h.ctx, w = h.width, hh = h.height;
           c0.save();
-          c0.globalAlpha = Math.min(1, 0.4 + jumpT / 30);
-          c0.drawImage(img, 0, 0, h.width, h.height);
+          var sh = 8 + k * 10;
+          var ox = (Math.random() - 0.5) * sh, oyy = (Math.random() - 0.5) * sh;
+          var z = 1.08 + k * 0.20;
+          c0.translate(w / 2 + ox, hh / 2 + oyy);
+          c0.scale(z, z);
+          c0.globalAlpha = Math.min(1, 0.45 + k * 0.75);
+          c0.drawImage(img, -w / 2, -hh / 2, w, hh);
+          c0.restore();
+          c0.save();
+          c0.fillStyle = 'rgba(120,0,0,' + (0.08 + Math.random() * 0.22) + ')';
+          c0.fillRect(0, 0, w, hh);
+          c0.strokeStyle = 'rgba(0,0,0,0.85)';
+          c0.lineWidth = Math.max(6, w * 0.045);
+          c0.strokeRect(0, 0, w, hh);
           c0.restore();
         }
         return;
       }
+      if (g.ui && g.ui.screen) return;
       if (!started) return;
       var brain = api.image('sanity/brain.png');
       if (!brain) return;
@@ -1039,7 +1088,7 @@
     api.on('playerDamage', function (ev) { addSan(-Math.round((+ev.amount || 0) * 2)); });
     api.on('entityDeath', function (ev) {
       if (ev && ev.byPlayer) addSan(-2);
-      if (ev && ev.byPlayer && ev.entity && ev.entity._e && ev.entity._e.type === 'fogman' && !ev.entity._e.statue) {
+      if (ev && ev.byPlayer && ev.entity && ev.entity.type === 'fogman') {
         api.toast('雾中人被击杀', '掉落雾中人之泪', null);
       }
     });
@@ -1073,6 +1122,7 @@
       try { api.image('cultist_villager.png'); } catch (e) { }
       try { housesDone = api.store.fogman_houses || {}; } catch (e) { housesDone = {}; }
       spawnerPos = []; cultistT = 0; houseScanT = 0;
+      try { if (api.store.fogman_tape_out) { api.store.fogman_tape_out = 0; api.player.give(TAPE_KEY, 1); } } catch (e) { }
       stopTape(false);
       started = true;
       tickCount = 0;
