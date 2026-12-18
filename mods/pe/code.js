@@ -211,6 +211,84 @@
       if (!key || CHARGE_TOOLS.indexOf(key) < 0) return 0;
       return wst(key).c;
     });
+
+    // ---- 红物质/黑物质 锤子 + 拳剑：挖掘速度按「效率 III 的金镐」算 ----
+    // 金镐 speed 12；效率 III 再加 3*3+1 = 10 → 22（game.breakSpeed 的公式）。
+    // modapi 会把 sword 的 speed 写死成 1.5，所以这里在运行期直接改 ITEMS 上的 tool.speed；
+    // 同时这几件要能像镐一样挖矿、像斧一样砍树（原来 type=sword 只对树叶/仙人掌/南瓜/西瓜有 1.5 的加成）。
+    const DIG_ANY = { pe_rm_katar: 22, pe_rm_morning_star: 22, pe_rm_hammer: 22, pe_dm_hammer: 22 };
+    function applyDigAny() {
+      for (const key in DIG_ANY) {
+        const id = typeof ITEM_KEY !== 'undefined' ? ITEM_KEY[key] : undefined;
+        const it = id !== undefined && ITEMS ? ITEMS[id] : null;
+        if (!it || !it.tool) continue;
+        if (it.tool.speed !== DIG_ANY[key]) it.tool.speed = DIG_ANY[key];
+        it.tool.digAny = true;
+      }
+    }
+    // game.breakSpeed 只在 tool.type === 方块 tool 时才吃 speed；
+    // 这里包一层：手持这四件挖「镐类方块」或「木头类方块」时，按 22 的速度算（与金镐+效率III 等效）。
+    function hookBreakSpeed(g) {
+      if (!g || g.__peDigHooked) return;
+      const proto = Object.getPrototypeOf(g);
+      if (!proto || typeof proto.breakSpeed !== 'function') return;
+      g.__peDigHooked = true;
+      const orig = proto.breakSpeed;
+      proto.breakSpeed = function (id) {
+        const r = orig.call(this, id);
+        try {
+          const p = this.player, held = p && p.inv && p.inv.held;
+          const def = held && ITEMS[held.id];
+          const key = def && def.key;
+          if (!key || !DIG_ANY[key]) return r;
+          const b = BLOCKS[id];
+          if (!b || b.hardness <= 0) return r;
+          const isDig = b.tool === 'pickaxe' || b.tool === 'axe' || /(_log|_wood|_stem|_hyphae)$/.test(b.key || '');
+          if (!isDig) return r;
+          const canHarvest = b.tool === 'axe' ? true : (!b.needsTool || (def.tool && def.tool.level >= b.level));
+          let s = DIG_ANY[key] / b.hardness / (canHarvest ? 30 : 100);
+          if (p.eyeInWater) s /= 5;
+          if (!p.onGround && !p.flying) s /= 5;
+          return Math.max(r, s);
+        } catch (e) { return r; }
+      };
+    }
+    api.on('tick', function () {
+      const g = liveGame(); if (!g) return;
+      applyDigAny();
+      hookBreakSpeed(g);
+    });
+
+    // ---- 红物质拳剑：每次攻击都横扫一大片范围 ----
+    // 原来只有充能后「右键使用」才触发；现在左键普通攻击也会扫到周围一圈。
+    // 开关沿用拳剑自己的模式：0 = 只打敌对生物，1 = 什么都打。
+    api.on('attack', function (ev) {
+      if (!ev || !ev.entity) return;
+      const g = liveGame(); if (!g) return;
+      const held = g.player.inv.held, def = held && ITEMS[held.id];
+      if (!def || def.key !== 'pe_rm_katar') return;
+      const st = wst('pe_rm_katar');
+      const all = st.m === 1;
+      const R = 5.5;                            // 横扫半径
+      const dmg = Math.max(1, (def.attack || 23) * 0.6);
+      const hit = new Set();
+      const e0 = ev.entity && ev.entity._e;
+      if (e0) hit.add(e0);
+      for (const e of api.world.entities(api.player.x, api.player.y + 1, api.player.z, R)) {
+        const ent = e && e._e; if (!ent || ent === g.player || ent.dead || ent.deathTime > 0 || !ent.hurt) continue;
+        if (hit.has(ent)) continue;
+        hit.add(ent);
+        const hostile = !!(ent.T && ent.T.hostile);
+        if (!all && !hostile) continue;
+        try {
+          const prev = ent.invuln; ent.invuln = 0;
+          api.world.damage(e, dmg);
+          ent.invuln = prev;
+        } catch (err) { }
+      }
+      try { snd(); } catch (err) { }
+    });
+
     // 物品格下方的条不是耐久，而是充能进度（物品本身无限耐久）
     api.stackBar(function (st, player) {
       const g = api.raw.game;
