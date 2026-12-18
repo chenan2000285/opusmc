@@ -90,10 +90,19 @@ const Mods = {
       if (!background && cur.background) { cur.background = false; cur.more(4); }
       return cur.promise;
     }
-    if (cur) return Promise.reject(new Error('正在下载另一个模组'));
+    if (cur) {
+      // 玩家亲手点的下载优先：后台预取别的模组时让位，直接停掉它再开始这个（以前会报「正在下载另一个模组」，
+      // 预取还没跑完的人就永远点不动）
+      if (!background && cur.background) {
+        cur.cancelled = true;
+        for (const a of (cur.acs || [])) { try { a.abort(); } catch (e) { } }
+        if (this.dl === cur) this.dl = null;
+        cur.promise.catch(() => { });
+      } else return Promise.reject(new Error('正在下载另一个模组'));
+    }
     const s0 = this.state(), part = (s0.partial && s0.partial[mod.id]) || {};
     const same = part.version === mod.version, have = same ? new Set(part.files || []) : new Set();
-    const dl = this.dl = { id: mod.id, total: mod.size || 0, done: same ? Math.min(part.bytes || 0, mod.size || 0) : 0, background, listeners: onProgress ? [onProgress] : [] };
+    const dl = this.dl = { id: mod.id, total: mod.size || 0, done: same ? Math.min(part.bytes || 0, mod.size || 0) : 0, background, listeners: onProgress ? [onProgress] : [], acs: [], cancelled: false };
     const tell = () => { for (const f of dl.listeners) f(dl.done, dl.total); };
     const remember = (f, bytes) => {
       const s = this.state(), p = (s.partial || (s.partial = {}))[mod.id] || { version: mod.version, files: [], bytes: 0 };
@@ -101,19 +110,41 @@ const Mods = {
       p.files.push(f); p.bytes += bytes; s.partial[mod.id] = p; this.save(s);
     };
     const todo = mod.files.filter((f) => !have.has(f));
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const one = async (f) => {
-      // (no-cache: the browser asks whether its copy is still good - nothing comes again when it is)
-      const r = await fetch(this.dir(mod.id) + f, { cache: 'no-cache' });
-      if (!r.ok) throw new Error(f + '：' + r.status);
-      let n = 0;
-      const rd = r.body && r.body.getReader ? r.body.getReader() : null;
-      if (rd) { for (;;) { const { done: end, value } = await rd.read(); if (end) break; n += value.length; dl.done += value.length; tell(); } }
-      else { n = (await r.arrayBuffer()).byteLength; dl.done += n; tell(); }
-      remember(f, n);
+      // 每个文件：单次最多 120 秒，失败（断网 / 超时 / 非 2xx）退回去再来，最多 3 次；成功才记进断点
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (dl.cancelled) throw new Error('已取消');
+        const ac = typeof AbortController === 'function' ? new AbortController() : null;
+        if (ac) dl.acs.push(ac);
+        const timer = ac ? setTimeout(() => { try { ac.abort(); } catch (e) { } }, 120000) : 0;
+        let got = 0;
+        try {
+          // (no-cache: the browser asks whether its copy is still good - nothing comes again when it is)
+          const r = await fetch(this.dir(mod.id) + f, ac ? { cache: 'no-cache', signal: ac.signal } : { cache: 'no-cache' });
+          if (!r.ok) throw new Error(f + '：' + r.status);
+          const rd = r.body && r.body.getReader ? r.body.getReader() : null;
+          if (rd) { for (;;) { const { done: end, value } = await rd.read(); if (end) break; got += value.length; dl.done += value.length; tell(); } }
+          else { got = (await r.arrayBuffer()).byteLength; dl.done += got; tell(); }
+          clearTimeout(timer);
+          remember(f, got);
+          return;
+        } catch (e) {
+          clearTimeout(timer);
+          dl.done -= got;
+          lastErr = e;
+          if (dl.cancelled) throw new Error('已取消');
+          if (attempt < 2) await sleep(600 * (attempt + 1));
+        } finally {
+          const i = dl.acs.indexOf(ac); if (i >= 0) dl.acs.splice(i, 1);
+        }
+      }
+      throw lastErr || new Error(f + '：下载失败');
     };
     let next = 0, failed = null;
     const running = [];
-    const worker = async () => { while (next < todo.length && !failed) { try { await one(todo[next++]); } catch (e) { failed = failed || e; } } };
+    const worker = async () => { while (next < todo.length && !failed && !dl.cancelled) { try { await one(todo[next++]); } catch (e) { failed = failed || e; } } };
     dl.more = (n) => { for (let i = 0; i < n; i++) running.push(worker()); };
     dl.more(Math.min(background ? 2 : 6, todo.length || 1));
     dl.promise = (async () => {

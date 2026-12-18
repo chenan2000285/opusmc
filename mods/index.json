@@ -225,8 +225,7 @@
         "sounds/block_skillet_attack_strong.ogg",
         "sounds/block_skillet_attack_strong.m4a",
         "sounds/block_skillet_attack_weak.ogg",
-        "sounds/block_skillet_attack_weak.m4a",
-        "LICENSE.txt"
+        "sounds/block_skillet_attack_weak.m4a"
       ],
       "size": 3428923,
       "tutorial": {
