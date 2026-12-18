@@ -260,7 +260,8 @@
           if (it.fuel) I.fuel = it.fuel | 0;
           if (it.armor) {
             const slot = ARMOR_SLOTS[it.armor.slot]; if (slot === undefined) throw new Error('物品 ' + k + '：armor.slot 只能是 head / chest / legs / feet');
-            I.armor = { slot, points: it.armor.points || 0, tough: it.armor.toughness || 0, mat: 'iron' };
+            // (mat: a texture name for the worn layers - vanilla's armour, or the mod's own when it gives one)
+            I.armor = { slot, points: it.armor.points || 0, tough: it.armor.toughness || 0, mat: it.armor.mat || 'iron' };
           }
           if (it.enchantability) I.enchantability = it.enchantability;
           if (it.repairWith) I.repair = it.repairWith;
@@ -294,6 +295,29 @@
   O._hook = function () {
     if (!inPage || O._hooked) return; O._hooked = true;
     const G = Game.prototype;
+    O._stackBar = function (st, player) {
+      for (const [id, fn] of (O._stackBars || [])) { const f = guard(id, '物品进度条', fn, st, player); if (f != null) return Math.max(0, Math.min(1, +f || 0)); }
+      return null;
+    };
+    O._attackBonus = function (g, e, held) {
+      let b = 0;
+      for (const [id, fn] of (O._attackBonusFns || [])) { const r = guard(id, '攻击加成', fn, g, e, held); if (typeof r === 'number' && isFinite(r)) b += r; }
+      return b;
+    };
+    // the player about to be hurt: mods may change the amount (special armour) or cancel it
+    if (typeof Player !== 'undefined') {
+      const rd = Player.prototype.reduceDamage;
+      Player.prototype.reduceDamage = function (a, src) {
+        if (H.playerDamage && this.game && this === this.game.player && live() === this.game) {
+          const ev = make({ amount: +a || 0, type: (src && src.type) || '', source: src || null, player: this });
+          emit('playerDamage', ev);
+          if (ev.cancelled) return 0;
+          a = Math.max(0, +ev.amount || 0);
+          if (a <= 0) return 0;
+        }
+        return rd.call(this, a, src);
+      };
+    }
     // tick (20 a second, playing a single-player world, not paused)
     const tk = G.tick;
     G.tick = function () {
@@ -399,7 +423,7 @@
       id,
       // ---- events ----
       on(name, fn) {
-        const ok = ['tick', 'blockBreak', 'blockBroken', 'blockPlace', 'use', 'attack', 'entityDeath', 'playerDeath', 'worldLoad', 'hud'];
+        const ok = ['tick', 'blockBreak', 'blockBroken', 'blockPlace', 'use', 'attack', 'playerDamage', 'entityDeath', 'playerDeath', 'worldLoad', 'hud'];
         if (!ok.includes(name)) throw new Error('没有这个事件：' + name + '（可以用：' + ok.join(', ') + '）');
         (H[name] || (H[name] = [])).push([id, fn]); return api;
       },
@@ -469,6 +493,10 @@
         if (!c[file]) { const im = new Image(); im.src = api.assetUrl(file); c[file] = im; }
         return c[file].complete && c[file].naturalWidth ? c[file] : null;
       },
+      // add to the player's melee damage (weapon charge)
+      attackBonus(fn) { (O._attackBonusFns || (O._attackBonusFns = [])).push([id, fn]); return api; },
+      // a progress bar under the item icon: fn(stack, player) -> 0..1 (null: none)
+      stackBar(fn) { (O._stackBars || (O._stackBars = [])).push([id, fn]); return api; },
       // ---- the world ----
       world: {
         getBlock(x, y, z) { const G = need(); return keyAt(G, Math.floor(x), Math.floor(y) - oy(G), Math.floor(z)); },

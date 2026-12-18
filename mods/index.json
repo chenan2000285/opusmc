@@ -492,14 +492,15 @@
       "name": "等价交换",
       "en": "ProjectE",
       "brief": "转化桌与 EMC：把物品换成 EMC，再用 EMC 兑换物品",
-      "hint": "先合成贤者之石，再做转化桌；把物品放进转化桌的火焰格就能换成 EMC。",
+      "hint": "先合成贤者之石，再做转化桌或便携式转化桌；卖过的物品才能买回来。",
       "usage": [
-        "合成贤者之石（4 红石 + 4 萤石粉 + 1 钻石），再用贤者之石、石头和黑曜石合成转化桌；其他配方以合成书为准。",
-        "右键转化桌打开界面：把物品放进中间的火焰格换成 EMC；点右上/左上物品按 EMC 价格购买（左键 1 个、右键 8 个），可翻页。",
-        "EMC 基础价取自 ProjectE；其余可合成物品按原版合成/熔炼/切石/锻造配方自动折算，取最便宜的配方。",
-        "刷怪蛋、药水、附魔书、音乐唱片、头颅、命令/结构方块等特殊物品不定价。",
+        "合成贤者之石（4 红石 + 4 萤石粉 + 1 钻石），再用贤者之石、石头和黑曜石合成转化桌；便携式转化桌用 4 个暗物质方块 + 4 个石头 + 1 个转化桌合成（ProjectE 原版配方）。其他配方以合成书为准。",
+        "右键转化桌方块，或手持便携式转化桌右键，都会打开同一个界面，共用同一份 EMC 和已解锁清单。把有 EMC 的物品放进火焰格卖掉 = 获得 EMC 并永久解锁该物品；只有卖过的物品才能用 EMC 买回来（左键 1 个、右键 8 个，可翻页）。",
+        "转化桌模型按 ProjectE 原版做成 16×16×4 的矮桌（顶面仍是完整正方形）；界面、物品贴图、音效和定价来自 ProjectE 1.12.2。",
+        "暗物质/红物质装备与武器都是无限耐久（物品格下方的条显示充能进度，不是耐久）；盔甲按原版：钻石级护甲 20 点、韧性 2；头盔免疫摔落伤害，任一件免疫爆炸伤害，头盔/靴子额外减伤 20%，胸甲/护腿减伤 30%；第三人称穿的是原版暗/红物质材质。",
+        "红物质武器/工具按原版：屏幕左上「充能」「模式」按钮（充能 0-4 级，提高伤害/范围；模式按武器切换），右键使用触发武器特殊效果。",
         "材料：暗物质、红物质、炼金煤炭、莫比乌斯燃料、永恒燃料、六级卡莱恩能量之星。",
-        "工具：暗物质 7 件、红物质 9 件（含拳剑、钉头锤）；防具：暗物质/红物质两套。",
+        "工具：暗物质 7 件、红物质 9 件（含拳剑、钉头锤）；防具：暗物质/红物质两套；便携式转化桌。",
         "方块：转化桌、能量收集器 MK1-3（右键领取累计 EMC：4/12/40 EMC 每秒）、能量凝聚器（右键把手上整组物品分解成 EMC）、暗/红物质方块、三种燃料块。",
         "能量之星可以右键充入 EMC（当作电池）；本移植没有饰品、宝石套装、熔炉、中继器、炼金箱和新星等。",
         "命令：/pe emc 查看 EMC；/pe emc set 10000 或 /pe emc add 1000。"
@@ -508,13 +509,17 @@
       "author": "sinkillerj (ProjectE)",
       "license": "MIT",
       "version": "0.2.0",
-      "desc": "ProjectE 等价交换的精简移植：转化桌、EMC 兑换、暗/红物质工具防具、能量收集器与凝聚器，使用原版材质、界面和定价。",
+      "desc": "ProjectE 等价交换的精简移植：转化桌/便携式转化桌、卖过解锁的 EMC 兑换、暗/红物质工具防具（原版效果与外观）、红物质武器充能与模式、能量收集器与凝聚器。",
       "files": [
         "data.js",
         "code.js",
         "icon.png",
         "assets/transmute.png",
         "assets/petransmute.ogg",
+        "assets/pe_armor_dm_1.png",
+        "assets/pe_armor_dm_2.png",
+        "assets/pe_armor_rm_1.png",
+        "assets/pe_armor_rm_2.png",
         "textures/pe_philosophers_stone.png",
         "textures/pe_dark_matter.png",
         "textures/pe_red_matter.png",
@@ -527,6 +532,7 @@
         "textures/pe_klein_vier.png",
         "textures/pe_klein_sphere.png",
         "textures/pe_klein_omega.png",
+        "textures/pe_transmutation_tablet.png",
         "textures/pe_transmutation_table.png",
         "textures/pe_transmutation_table_top.png",
         "textures/pe_transmutation_table_bottom.png",
@@ -567,7 +573,7 @@
         "textures/pe_rm_chestplate.png",
         "textures/pe_rm_helmet.png"
       ],
-      "size": 109878
+      "size": 160908
     }
   ]
 }

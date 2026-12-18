@@ -207,6 +207,13 @@ class UI {
       const f = 1 - stack.dmg / def.durability;
       c.fillStyle = '#000'; c.fillRect(x + 2, y + 13, 13, 2);
       c.fillStyle = `hsl(${Math.round(f * 120)},100%,50%)`; c.fillRect(x + 2, y + 13, Math.round(13 * f), 1);
+    } else if (def && self.OpusMC && self.OpusMC._stackBar) {
+      // a mod's item bar (ProjectE's tools: it shows the charge, the tools never wear out)
+      const f = self.OpusMC._stackBar(stack, this.game && this.game.player);
+      if (f != null) {
+        c.fillStyle = '#000'; c.fillRect(x + 2, y + 13, 13, 2);
+        c.fillStyle = `hsl(${Math.round(f * 120)},100%,50%)`; c.fillRect(x + 2, y + 13, Math.round(13 * f), 1);
+      }
     }
     if (stack.count > 1 || opts.showCount) {
       const t = String(stack.count);

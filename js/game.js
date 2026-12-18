@@ -2194,6 +2194,7 @@ class Game {
     if (p.sprinting && str > 0.9) snd('knockback');
     if (crit) { dmg *= 1.5; for (let i = 0; i < 12; i++) this.particles.spawn('crit', e.pos[0] + (Math.random() - 0.5) * e.w, e.pos[1] + Math.random() * e.h, e.pos[2] + (Math.random() - 0.5) * e.w, (Math.random() - 0.5) * 0.3, Math.random() * 0.3, (Math.random() - 0.5) * 0.3); }
     dmg += enchantAttackBonus(held, e) * str;
+    if (self.OpusMC && self.OpusMC._attackBonus) dmg += +self.OpusMC._attackBonus(this, e, held) || 0;
     const knock = (p.sprinting && str > 0.9 ? 0.8 : 0.4) + heldEnch(p, 'knockback') * 0.5;
     const src = { type: 'player', attacker: p, knockFrom: p.pos, knock, player: true, looting: heldEnch(p, 'looting') };
     p.attackT = 0;
