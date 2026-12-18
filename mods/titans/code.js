@@ -567,7 +567,7 @@
     function spawnNearPlayer(id) {
       const g = api.raw.game, p = g && g.player; if (!p) return null;
       const yaw = p.yaw || 0;
-      const x = p.pos[0] - Math.sin(yaw) * 12, z = p.pos[2] + Math.cos(yaw) * 12;
+      const x = p.pos[0] - Math.sin(yaw) * 12, z = p.pos[2] - Math.cos(yaw) * 12;
       let y = p.pos[1];
       try { const sy = api.world.surfaceY(x, z); if (sy !== null && sy !== undefined) y = sy + 1; } catch (e) { }
       const e = new TitanBoss(g, id, x + 0.5, y, z + 0.5);
@@ -606,8 +606,18 @@
     });
     api.on('hud', function (h) {
       const g = api.raw.game;
-      if (!g || g.state !== 'play' || !g.world || g.net) return;
+      if (!g || g.state !== 'play' || !g.world) return;
       const p = g.player; if (!p) return;
+      if (charge.active && charge.key) {
+        const def = CHARGE_WEAPONS[charge.key];
+        const max = def && def.type === 'titan' ? def.p.use : 60;
+        const f = Math.max(0, Math.min(1, (globalTick - charge.start) / max));
+        const bw = Math.min(180, h.width - 40), bx = (h.width - bw) / 2, by = h.height - 90;
+        h.ctx.fillStyle = 'rgba(0,0,0,0.65)'; h.ctx.fillRect(bx, by, bw, 10);
+        h.ctx.fillStyle = f >= 1 ? '#55FF55' : '#FFD700'; h.ctx.fillRect(bx + 1, by + 1, (bw - 2) * f, 8);
+        h.text('蓄力 ' + Math.round(f * 100) + '%' + (f >= 1 ? '（已满）' : '') + ' — 松开释放', bx, by - 12, '#FFFFFF');
+      }
+      if (g.net) return;
       const list = [];
       for (const e of g.entities) {
         if (!e || !e.bossId || e.dead || e.deathTime > 0) continue;
@@ -662,14 +672,15 @@
       'titans_adminium_sword': { dmg: 799999999999999999999999999999999996, use: 5, range: 9, dash: 6.0, maxUses: 6, hurt: 5 },
     };
     const CHARGE_WEAPONS = Object.assign({ 'titans_adamantium_sword': { type: 'adamantium' } }, {});
-    let charge = { active: false, start: 0, key: null };
+    let charge = { active: false, start: 0, key: null, itemId: null };
     let globalTick = 0;
     for (const k in TITAN_SWORDS) CHARGE_WEAPONS[k] = { type: 'titan', p: TITAN_SWORDS[k] };
 
     function lookDir(p) {
+      // 与引擎 camera.lookDir() 一致：yaw=0 朝 -Z，pitch>0 抬头
       const yaw = p.yaw || 0, pitch = p.pitch || 0;
       const cp = Math.cos(pitch);
-      return [-Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp];
+      return [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
     }
     function damageInFront(p, range, fn, vertical) {
       const dir = lookDir(p), v = vertical === undefined ? range * 0.5 : vertical;
@@ -683,17 +694,16 @@
         fn(e);
       }
     }
-    // 右键第一次开始蓄力，第二次释放（兼容触屏）
+    // 按住右键蓄力、松开释放（引擎会每 4 tick 再触发一次 useItem，这里忽略按住期间的重复触发）
     function chargeStart(key, label) {
       const g = api.raw.game, p = g && g.player; if (!p) return;
-      if (charge.active && charge.key === key) {
-        const held = globalTick - charge.start;
-        charge.active = false; charge.key = null;
-        releaseCharge(p, key, held);
-        return;
-      }
-      charge.active = true; charge.key = key; charge.start = globalTick;
-      try { api.message(label + '：蓄力中……再按一次右键释放', '#55FFFF'); } catch (e) { }
+      if (charge.active) return;
+      const held = p.inv && p.inv.held;
+      if (!held) return;
+      charge.active = true; charge.key = key; charge.start = globalTick; charge.itemId = held.id;
+      // 借引擎的「正在使用」标记跟踪按住与松开
+      p.usingItem = held.id; p.useHand = 'main'; p.useT = 0;
+      try { api.message(label + '：按住右键蓄力，松开释放', '#55FFFF'); } catch (e) { }
     }
     function releaseCharge(p, key, held) {
       const def = CHARGE_WEAPONS[key]; if (!def) return;
@@ -797,7 +807,19 @@
         if (e.health > 0) { e.health = 0; if (e.die) e.die({ type: 'mob', attacker: api.raw.game.player }); }
       } catch (err) { }
     });
-    // 每 tick 计数（蓄力用）
-    api.on('tick', function () { globalTick++; });
+    // 每 tick 计数；检测松手（引擎把 usingItem 清空）后释放蓄力
+    api.on('tick', function () {
+      globalTick++;
+      if (!charge.active) return;
+      const g = api.raw.game, p = g && g.player;
+      if (!g || !p || p.deathTime > 0 || !p.inv) { charge.active = false; charge.key = null; charge.itemId = null; return; }
+      const held = p.inv.held;
+      const still = held && held.id === charge.itemId && p.usingItem === charge.itemId;
+      if (!still) {
+        const heldTicks = globalTick - charge.start, key = charge.key;
+        charge.active = false; charge.key = null; charge.itemId = null;
+        if (heldTicks > 0) releaseCharge(p, key, heldTicks);
+      }
+    });
   });
 })();
