@@ -406,28 +406,28 @@
       "id": "z100",
       "name": "惊变100天",
       "en": "100 Days: Zombie Apocalypse (30%)",
-      "brief": "100 天倒计时、每晚尸潮、15 种丧尸、5 把枪和每日空投补给",
+      "brief": "100 天倒计时、每晚尸潮、21 种丧尸、10 把枪和每日空投补给",
       "hint": "进入世界自动开始：白天搜刮空投补给箱，夜里守家。支持 /z100 start|reset|wave|spawn|day|status",
       "usage": [
         "进入单人世界会自动开始 100 天挑战；撑到第 100 天结束即胜利。死亡即挑战失败，可 /z100 reset 重来。",
         "每晚天黑出现一波尸潮，随着天数越来越多、种类越来越强；每 7 天是血月，数量额外增加 50%。",
         "开局送手枪、24 发 9mm、2 个罐头和 2 条绷带；每天白天会在附近投放空投补给箱（铁块外观，右键打开，挖掉没有掉落）。",
-        "15 种丧尸分 6 类行为：普通、疾跑、重装/巨型、自爆、喷吐、嚎叫召唤；从第 4 天起逐步出现更强种类。",
-        "枪械（右键开火，R 键或潜行+右键换弹）：手枪、冲锋枪、霰弹枪、步枪、狙击枪；弹药和枪都能用废铁、火药、铁锭合成。",
-        "丧尸掉落废铁、腐肉；自爆者掉火药。罐头可吃回饥饿，绷带右击回 6 血，急救包右击回 20 血。",
-        "不能睡觉（床会被禁止）。管理命令：/z100 start、reset、stop、status、wave [数量]、spawn <walker|runner|spitter|bomber|screamer...> [数量]、day <天数>、kit、list。"
+        "21 种丧尸分 6 类行为：普通、疾跑、重装/巨型、自爆、喷吐、嚎叫召唤；从第 4 天起逐步出现更强种类。新增潜行者、攀爬者、爆破工兵、术士、重装巨兽、泰坦丧尸。",
+        "枪械（右键开火，R 键或潜行+右键换弹）：手枪、冲锋枪、霰弹枪、步枪、狙击枪，新增左轮手枪、AK 步枪、轻机枪、双管霰弹枪、榴弹发射器；弹药和枪都能用废铁、火药、铁锭合成。",
+        "丧尸掉落废铁、腐肉；自爆者掉火药。罐头可吃回饥饿，绷带右击回 6 血，急救包右击回 20 血。榴弹发射器的溅射会伤到周围丧尸。",
+        "不能睡觉（床会被禁止）。管理命令：/z100 start、reset、stop、status、wave [数量]、spawn <walker|runner|spitter|bomber|screamer|stalker|climber|sapper|warlock|juggernaut|behemoth...> [数量]、day <天数>、kit、list。"
       ],
       "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAzUlEQVR42u3bIQ7CMBiA0empZSEkM+gKBAfYATgGgjPtJDsEGs1dhhuCkcBoWEef+ERNkz3RVvwrQrsfcq4AAOCxqLZVFgEAAAAAAAAAAAAAMAOgPR+S7icAp+6YZAAAAAAAAAAAAIsB3MLuZXM+6NP9AKQCsCnLsRgA7+4HAIAzAIB3AAAAAAAAALA8wPXSD6Gux75dAwAAAACAf7oG+6Z5Kqt3AAAAANYLEKMpgFWMyMRqCiCrKTEAAAAAyBrArDAAAACSA/DvMID8ugNCy5suUXAUNAAAAABJRU5ErkJggg==",
       "author": "UP主",
       "license": "自制",
-      "version": "0.3.0",
-      "desc": "惊变100天的 30% 玩法移植：100 天倒计时、每晚递增尸潮、15 种丧尸（6 类行为）、5 把枪 + 4 种弹药、补给箱与空投。贴图音效爆炸粒子全部使用引擎自带原版资源。",
+      "version": "0.4.0",
+      "desc": "惊变100天的 30% 玩法移植：100 天倒计时、每晚递增尸潮、21 种丧尸（6 类行为）、10 把枪 + 5 种弹药、补给箱与空投。新增潜行者、攀爬者、爆破工兵、术士、重装巨兽、泰坦丧尸 6 种丧尸，左轮手枪、AK 步枪、轻机枪、双管霰弹枪、榴弹发射器 5 把枪和 40mm 榴弹。贴图音效爆炸粒子全部使用引擎自带原版资源。",
       "files": [
         "data.js",
         "code.js",
         "icon.png"
       ],
-      "size": 30305
+      "size": 35643
     },
     {
       "id": "pe",
