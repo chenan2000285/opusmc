@@ -352,6 +352,15 @@
           this._px = this.pos[0]; this._pz = this.pos[2];
           this.animT = (this.animT || 0) + 1;
           if (this.waveT > 0) this.waveT--;
+          // 蜘蛛网过一段时间自己消失
+          if (this.webBlocks && this.webBlocks.length) {
+            const keep = [];
+            for (const w of this.webBlocks) {
+              if (this.animT - w.t > 300) { try { if (api.world.getBlock(w.x, w.y, w.z) === 'cobweb') api.world.setBlock(w.x, w.y, w.z, 'air', 0); } catch (e) { } }
+              else keep.push(w);
+            }
+            this.webBlocks = keep;
+          }
         } catch (e) { }
         if (this.dead || this.deathTime > 0) return;
         const g = this.game, p = g && g.player;
@@ -420,6 +429,7 @@
       }
       die(src) {
         const g = this.game, id = this.bossId, B = BOSSES[id];
+        this.clearWebs();
         super.die(src);
         if (this.rewarded) return;
         this.rewarded = true;
@@ -462,6 +472,49 @@
       if (this.animT - (this._castAt || -999) < 40) return;
       this._castAt = this.animT;
       try { api.message(text, '#FFAA00'); } catch (e) { }
+    };
+    // 真正的投射物：火球用烈焰弹，弓用箭
+    TitanBoss.prototype.shoot = function (kind, count) {
+      const g = this.game, p = g && g.player; if (!p) return false;
+      const C = kind === 'arrow' ? (typeof Arrow !== 'undefined' ? Arrow : null) : (typeof Fireball !== 'undefined' ? Fireball : null);
+      if (!C) return false;
+      const sx = this.pos[0], sy = this.pos[1] + this.h * 0.72, sz = this.pos[2];
+      for (let i = 0; i < count; i++) {
+        const tx = p.pos[0], ty = p.pos[1] + (p.h || 1.8) * 0.5, tz = p.pos[2];
+        let dx = tx - sx, dy = ty - sy, dz = tz - sz;
+        const l = Math.hypot(dx, dy, dz) || 1, sp = kind === 'arrow' ? 1.8 : 0.9;
+        // 稍微散开一点
+        const v = [dx / l * sp + (Math.random() - 0.5) * 0.1, dy / l * sp + (Math.random() - 0.5) * 0.1, dz / l * sp + (Math.random() - 0.5) * 0.1];
+        try {
+          if (kind === 'arrow') {
+            const a = new C(g, sx, sy, sz, v, this);
+            a.w = 0.8; a.h = 0.8; g.addEntity(a);
+          } else {
+            const f = new C(g, sx, sy, sz, v, this, true);
+            f.w = 1.0; f.h = 1.0; g.addEntity(f);
+          }
+        } catch (e) { }
+      }
+      return true;
+    };
+    TitanBoss.prototype.clearWebs = function () {
+      const list = this.webBlocks || []; this.webBlocks = [];
+      for (const w of list) {
+        try { if (api.world.getBlock(w.x, w.y, w.z) === 'cobweb') api.world.setBlock(w.x, w.y, w.z, 'air', 0); } catch (e) { }
+      }
+    };
+    TitanBoss.prototype.placeWebs = function (p, n) {
+      const g = this.game, oy = (g.world && g.world.minY) || 0;
+      if (!this.webBlocks) this.webBlocks = [];
+      for (let i = 0; i < n; i++) {
+        const wx = Math.floor(p.pos[0]) + rnd(-1, 1), wy = Math.floor(p.pos[1]) + rnd(0, 1), wz = Math.floor(p.pos[2]) + rnd(-1, 1);
+        try {
+          if (api.world.getBlock(wx, wy + oy, wz) === 'air') {
+            api.world.setBlock(wx, wy + oy, wz, 'cobweb', 0);
+            this.webBlocks.push({ x: wx, y: wy + oy, z: wz, t: this.animT || 0 });
+          }
+        } catch (e) { }
+      }
     };
     TitanBoss.prototype.pose = function (a) {
       const A = ANIM[this.bossId]; if (!A) return null;
@@ -540,7 +593,7 @@
               const n = this.powered ? (5 + rnd(0, 4)) : (2 + rnd(0, 1));
               this.cast(B.cn + ' 投出 ' + n + ' 颗火球/TNT！');
               for (let i = 0; i < n; i++) {
-                if (Math.random() < 0.5) { this.strike(p, atk(B, 4)); try { p.fire = Math.max(p.fire || 0, 80); } catch (e) { } }
+                if (Math.random() < 0.5) { this.strike(p, atk(B, 4)); this.shoot('fireball', 1); try { p.fire = Math.max(p.fire || 0, 80); } catch (e) { } }
                 else { this.strike(p, atk(B, 4)); try { api.world.explode(p.pos[0], p.pos[1], p.pos[2], 4); } catch (e) { } }
               }
             }
@@ -561,6 +614,7 @@
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = 80;
               this.cast(B.cn + ' 连射 8 支巨箭！');
+              this.shoot('arrow', 8);
               for (let i = 0; i < 8; i++) this.strike(p, atk(B, 4));
               if (d === 'witherskeleton' && p.addEffect) p.addEffect('wither', 1, 400);
               if (dist < 24) { for (let i = 0; i < 3; i++) this.strike(p, atk(B, 10)); try { if (p.addEffect) p.addEffect('slowness', 9, 400); } catch (e) { } }
@@ -572,6 +626,7 @@
             if (this.skillCd <= 0 && dist < 40) {
               this.skillCd = 60;
               this.cast(B.cn + ' 喷出蛛网并发动撕咬！');
+              this.placeWebs(p, 4);
               for (let i = 0; i < 4; i++) {
                 try { p.addEffect('slowness', 2, 200); } catch (e) { }
                 try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { }
@@ -589,6 +644,7 @@
             if (this.skillCd <= 0 && dist > 6 && dist < 64) {
               this.skillCd = 40;
               this.cast(B.cn + ' 连发 5 颗火球！');
+              this.shoot('fireball', 5);
               for (let i = 0; i < 5; i++) this.strike(p, atk(B, 4));
               if (Math.random() < 1 / 50) { try { api.world.lightning(p.pos[0], p.pos[1], p.pos[2]); } catch (e) { } this.strike(p, atk(B, 4)); }
               try { p.fire = Math.max(p.fire || 0, 100); } catch (e) { }
@@ -606,7 +662,7 @@
             // 火球（原版 attackCounter 满 50）
             if (!this.fireCd || this.fireCd <= 0) {
               this.fireCd = 80;
-              if (dist < 48) { this.cast(B.cn + ' 发射了一颗火球！'); this.strike(p, atk(B, 3)); }
+              if (dist < 48) { this.cast(B.cn + ' 发射了一颗火球！'); this.shoot('fireball', 1); this.strike(p, atk(B, 3)); }
             } else this.fireCd--;
             // 血量 1% 时 1/200 概率直接烧死
             if (this.health <= this.maxHealth / 100 && Math.random() < 1 / 200) {
@@ -634,6 +690,7 @@
             if (this.skillCd <= 0 && dist < 48) {
               this.skillCd = 160;
               this.cast(B.cn + ' 发射了一颗火焰球！');
+              this.shoot('fireball', 1);
               this.strike(p, atk(B, 5));
               try { p.fire = Math.max(p.fire || 0, 100); } catch (e) { }
             }
