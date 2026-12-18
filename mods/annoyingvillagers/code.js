@@ -102,7 +102,7 @@
     function strokePts(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.stroke(); }
 
     function drawFx(c, ui, f, k) {
-      const W = ui.w, H = ui.h, cx = W / 2, cy = H / 2, S0 = Math.min(W, H), e = 1 - Math.pow(1 - k, 2);
+      const W = ui.width, H = ui.height, cx = W / 2, cy = H / 2, S0 = Math.min(W, H), e = 1 - Math.pow(1 - k, 2);
       const col = f.col || COL.cyan, al = 1 - k;
       c.save();
       if (f.blend !== 'over') c.globalCompositeOperation = 'lighter';
@@ -833,7 +833,7 @@
       c.restore(); noGlow(c);
     }
     function drawBanner(c, ui, f, k) {
-      const W = ui.w, H = ui.h, col = f.col || COL.cyan, e = Math.min(1, k * 5), al = k < 0.75 ? 1 : Math.max(0, (1 - k) * 4), cy = Math.round(H * (f.y === undefined ? 0.28 : f.y));
+      const W = ui.width, H = ui.height, col = f.col || COL.cyan, e = Math.min(1, k * 5), al = k < 0.75 ? 1 : Math.max(0, (1 - k) * 4), cy = Math.round(H * (f.y === undefined ? 0.28 : f.y));
       c.save(); c.globalCompositeOperation = 'source-over';
       const gr = c.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.2, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.8, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
       c.globalAlpha = al * 0.9; c.fillStyle = gr; c.fillRect(0, cy - 24, W, 48); c.globalAlpha = 1;
@@ -847,10 +847,10 @@
       if (f.sub) { c.save(); c.globalAlpha = al * 0.9; c.fillStyle = '#D8DCE8'; ui.centerText(f.sub, Math.round(W / 2), cy + 12, '#D8DCE8'); c.restore(); }
     }
     api.on('hud', function (ui) {
-      uiRef = ui;
+      uiRef = { w: ui.width, h: ui.height };
       const g = live();
       if (!g || !g.player || !g.world) { btnRect = null; return; }
-      const c = ui.ctx, W = ui.w, H = ui.h, t = now(), s = ST();
+      const c = ui.ctx, W = ui.width, H = ui.height, t = now(), s = ST();
       const screen = g.ui && g.ui.screen;
       const held = heldKey(g);
       btnRect = null;
