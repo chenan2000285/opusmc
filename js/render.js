@@ -405,23 +405,34 @@ class Renderer {
     _spriteAlpha = new Uint8Array(n * 256);
     for (let i = 0; i < n * 256; i++) _spriteAlpha[i] = data[i * 4 + 3];
     this.tileData = data;
-    // TEX_STACK tiles one after another are already one 16 x 16*TEX_STACK image (a tile is its rows in order), at
+    // ---- 32× 材质包：有原生 32px 材质包启用时，建一份 32px 一格的图集数据给 GPU 纹理用
+    // （16px 的 data / stripCanvas / _spriteAlpha 保留给 UI 图标、手持物品等原有逻辑）
+    let packHi = null;
+    if (typeof Packs !== 'undefined' && Packs.active && Packs.active.length && Packs.buildHiRes) {
+      try { packHi = await Packs.buildHiRes(sc, n); } catch (e) { console.warn('32× 材质图集构建失败', e); packHi = null; }
+    }
+    const TS = packHi ? packHi.size : 16, PP = TS * TS;
+    const hi = packHi ? packHi.data : data;
+    this.texTileSize = TS;
+    this.tileDataHi = packHi ? packHi.data : null; // 32px 原始贴图数据（图标绘制用；16px 的 tileData 继续给 _spriteAlpha 等用）
+    if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('packs_res:' + TS + ':' + (packHi ? packHi.packs.join('+') : 'none'));
+    // TEX_STACK tiles one after another are already one TS x TS*TEX_STACK image (a tile is its rows in order), at
     // every mip level, so a layer is just the next run of tiles; the last layer padded with empty tiles
-    const levels = 5, F = TEX_STACK, layers = Math.ceil(n / F);
+    const levels = Math.round(Math.log2(TS)) + 1, F = TEX_STACK, layers = Math.ceil(n / F);
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, 16, 16 * F, layers);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, TS, TS * F, layers);
     // one mip level of all tiles -> the array
     const upload = (level, size, px) => {
       const want = layers * F * size * size * 4;
       if (px.length < want) { const p = new Uint8Array(want); p.set(px); px = p; }
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, 0, size, size * F, layers, gl.RGBA, gl.UNSIGNED_BYTE, px);
     };
-    let cur = new Uint8Array(data.buffer.slice(0)), size = 16;
+    let cur = new Uint8Array(hi.buffer.slice(0)), size = TS;
     // pre-multiply-free mip generation that keeps color of transparent texels sane
-    for (let i = 0; i < n * 256; i++) if (cur[i * 4 + 3] === 0) { cur[i * 4] = cur[i * 4 + 1] = cur[i * 4 + 2] = 0; }
-    this.fillTransparent(cur, 16, n);
-    upload(0, 16, cur);
+    for (let i = 0; i < n * PP; i++) if (cur[i * 4 + 3] === 0) { cur[i * 4] = cur[i * 4 + 1] = cur[i * 4 + 2] = 0; }
+    this.fillTransparent(cur, TS, n);
+    upload(0, TS, cur);
     // like vanilla: leaves are "cutout_mipped" (alpha is averaged, so distant leaves thin out), while the
     // other cutout textures (plants, glass, ladders, rails, torches...) are not mipmapped and stay crisp,
     // so their smaller levels are point-sampled instead of averaged
@@ -430,7 +441,7 @@ class Renderer {
     for (let k = 0; k < n; k++) {
       if (leafLayers.has(k)) continue;
       let cut = true, some = false;
-      for (let i = k * 256; i < (k + 1) * 256; i++) { const al = cur[i * 4 + 3]; if (al !== 0 && al !== 255) { cut = false; break; } if (al === 0) some = true; }
+      for (let i = k * PP; i < (k + 1) * PP; i++) { const al = cur[i * 4 + 3]; if (al !== 0 && al !== 255) { cut = false; break; } if (al === 0) some = true; }
       pointMip[k] = cut && some ? 1 : 0;
     }
     for (let l = 1; l < levels; l++) {
@@ -466,7 +477,7 @@ class Renderer {
     this.texArray = tex;
     initAnimTable();
     this.portalLayer = T('end_portal_marker');
-    try { this.texSelfTest(n, data); } catch (e) { }
+    try { this.texSelfTest(n, hi, TS); } catch (e) { }
 
     // ---- 2D images
     this.images = {};
@@ -1030,9 +1041,9 @@ class Renderer {
   // tiles below and past 2048 (the ones that were in the second array, black there) drawn through the terrain
   // shaders' own lookup into a 1x1 target and read back; the result goes to the statistics (tex2_* still means the
   // tiles past 2048, so the numbers compare with the days before TEX_STACK)
-  texSelfTest(n, data) {
-    const gl = this.gl, S = n > 2048 ? 2048 : 0;
-    const opaque = (from, to) => { const out = []; for (let k = from; k < to && out.length < 3; k++) { let ok = true; for (let i = k * 256; i < (k + 1) * 256; i += 17) if (data[i * 4 + 3] < 255) { ok = false; break; } if (ok) out.push(k); } return out; };
+  texSelfTest(n, data, ts) {
+    const gl = this.gl, S = n > 2048 ? 2048 : 0, TS = ts || 16, PP = TS * TS, half = TS >> 1;
+    const opaque = (from, to) => { const out = []; for (let k = from; k < to && out.length < 3; k++) { let ok = true; for (let i = k * PP; i < (k + 1) * PP; i += 17) if (data[i * 4 + 3] < 255) { ok = false; break; } if (ok) out.push(k); } return out; };
     const tiles = [...opaque(1, S || n), ...(S ? opaque(S, n) : [])];
     if (!tiles.length) return;
     const p = compile(gl, `#version 300 es
@@ -1040,7 +1051,7 @@ void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 
 precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray u_tex;
 uniform uint u_l; out vec4 o;
-void main(){ vec2 v_uv = vec2(0.53, 0.53); o = texture(u_tex, vec3(v_uv, float(u_l))); }`);
+void main(){ vec2 v_uv = vec2(${((half + 0.5) / TS).toFixed(5)}, ${((half + 0.5) / TS).toFixed(5)}); o = texture(u_tex, vec3(v_uv, float(u_l))); }`);
     const fb = gl.createFramebuffer(), rt = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, rt); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rt, 0);
@@ -1051,7 +1062,7 @@ void main(){ vec2 v_uv = vec2(0.53, 0.53); o = texture(u_tex, vec3(v_uv, float(u
     for (const k of tiles) {
       gl.uniform1ui(p.u.u_l, k); gl.clearColor(1, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      const i = (k * 256 + 8 * 16 + 8) * 4, d = Math.abs(px[0] - data[i]) + Math.abs(px[1] - data[i + 1]) + Math.abs(px[2] - data[i + 2]);
+      const i = (k * PP + half * TS + half) * 4, d = Math.abs(px[0] - data[i]) + Math.abs(px[1] - data[i + 1]) + Math.abs(px[2] - data[i + 2]);
       res.push({ second: !!S && k >= S, ok: d < 24, black: px[0] + px[1] + px[2] < 12 });
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(rt); gl.deleteProgram(p.p);
@@ -1848,11 +1859,20 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
   // alpha and the strip canvas
   setLayer(k, px) {
     // (layer k / TEX_STACK, k % TEX_STACK tiles down in it - at every mip level)
-    const gl = this.gl, F = TEX_STACK, z = Math.floor(k / F), at = k % F;
+    const gl = this.gl, F = TEX_STACK, z = Math.floor(k / F), at = k % F, TS = this.texTileSize || 16;
     const unit = gl.getParameter(gl.ACTIVE_TEXTURE);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texArray);
     let cur = px, size = 16;
-    for (let l = 0; l < 5; l++) {
+    if (TS > 16) {
+      // 32× 模式：16×16 的像素图（模组运行时替换的贴图）最近邻放大到 TS×TS 再写入纹理数组，mip 链也一起生成
+      const up = new Uint8Array(TS * TS * 4), r = TS / 16;
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const si = (((y / r) | 0) * 16 + ((x / r) | 0)) * 4, di = (y * TS + x) * 4;
+        up[di] = px[si]; up[di + 1] = px[si + 1]; up[di + 2] = px[si + 2]; up[di + 3] = px[si + 3];
+      }
+      cur = up; size = TS;
+    }
+    for (let l = 0; size > 0; l++) {
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, l, 0, at * size, z, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, cur);
       const ns = size >> 1;
       if (!ns) break;
@@ -1872,15 +1892,16 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
   // the edge, nearest texel picked as the browser does, over what is there), but in the page's own pixels: no canvas drawn
   // from (buildIcons, 11-13)
   flatInto(buf, bw, layer, x, y, S, tint) {
-    const td = this.tileData;
-    if (!td || !(layer >= 0 && (layer + 1) * 1024 <= td.length)) return;
-    const D = S - 8, o = layer * 1024, bh = buf.length / 4 / bw;
+    // 32× 材质包启用时从 32px 贴图数据取像素（图标保持 32× 细节），否则照旧用 16px 的 tileData
+    const td = this.tileDataHi || this.tileData, TSn = td === this.tileDataHi ? 32 : 16, PPn = TSn * TSn;
+    if (!td || !(layer >= 0 && (layer + 1) * PPn <= td.length)) return;
+    const D = S - 8, o = layer * PPn, bh = buf.length / 4 / bw;
     for (let dy = 0; dy < D; dy++) {
       const ty = y + 4 + dy; if (ty < 0 || ty >= bh) continue;
-      const sy = Math.min(15, Math.floor(dy * 16 / D));
+      const sy = Math.min(TSn - 1, Math.floor(dy * TSn / D));
       let p = (ty * bw + x + 4) * 4;
       for (let dx = 0; dx < D; dx++, p += 4) {
-        const q = o + (sy * 16 + Math.min(15, Math.floor(dx * 16 / D))) * 4, sa = td[q + 3];
+        const q = o + (sy * TSn + Math.min(TSn - 1, Math.floor(dx * TSn / D))) * 4, sa = td[q + 3];
         if (!sa) continue;
         let r = td[q], g = td[q + 1], b = td[q + 2];
         if (tint) { r = r * tint[0] / 255; g = g * tint[1] / 255; b = b * tint[2] / 255; }
@@ -1895,8 +1916,8 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
   // read back of it for a tint, 11-10; drawn straight from the strip the scaled pixels fell a column off here and there)
   drawFlatIcon(ctx, layer, x, y, S, tint) {
     ctx.imageSmoothingEnabled = false;
-    const td = this.tileData;
-    if (!td || !(layer >= 0 && (layer + 1) * 1024 <= td.length)) {
+    const hiN = this.tileDataHi, td = hiN || this.tileData, TSn = hiN ? 32 : 16, PPh = TSn * TSn;
+    if (!td || !(layer >= 0 && (layer + 1) * PPh <= td.length)) {
       const c = document.createElement('canvas'); c.width = 16; c.height = 16;
       const cx = c.getContext('2d');
       cx.drawImage(this.stripCanvas, ...this.tileXY(layer), 16, 16, 0, 0, 16, 16);
@@ -1908,15 +1929,15 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
       ctx.drawImage(c, 0, 0, 16, 16, x + 4, y + 4, S - 8, S - 8);
       return;
     }
-    const k = this._flatTile || (this._flatTile = { c: document.createElement('canvas'), d: new ImageData(16, 16) });
-    if (k.c.width !== 16) { k.c.width = 16; k.c.height = 16; }
-    const o = layer * 1024, s = td, dd = k.d.data;
-    if (tint) for (let i = 0; i < 1024; i += 4) {
+    const k = this._flatTile || (this._flatTile = { c: document.createElement('canvas'), d: new ImageData(TSn, TSn) });
+    if (k.c.width !== TSn || k.d.width !== TSn) { k.c.width = k.c.height = TSn; k.d = new ImageData(TSn, TSn); }
+    const o = layer * PPh, s = td, dd = k.d.data;
+    if (tint) for (let i = 0; i < PPh; i += 4) {
       dd[i] = s[o + i] * tint[0] / 255; dd[i + 1] = s[o + i + 1] * tint[1] / 255; dd[i + 2] = s[o + i + 2] * tint[2] / 255; dd[i + 3] = s[o + i + 3];
     }
-    else dd.set(s.subarray(o, o + 1024));
+    else dd.set(s.subarray(o, o + PPh));
     k.c.getContext('2d').putImageData(k.d, 0, 0);
-    ctx.drawImage(k.c, 0, 0, 16, 16, x + 4, y + 4, S - 8, S - 8);
+    ctx.drawImage(k.c, 0, 0, TSn, TSn, x + 4, y + 4, S - 8, S - 8);
   }
 }
 

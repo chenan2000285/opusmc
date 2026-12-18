@@ -4,8 +4,9 @@
 //   - packs/index.json: 可用的材质包 (name, en, author, license, source, version, res, count, files, size, icon...)
 //   - 和模组一样是下到浏览器里：模组界面的「材质包」入口下载 / 删除；下载后在「创建新的世界」/「编辑世界」里勾选，
 //     每个世界记下自己用的材质包 (world.packs)；打开世界时本页加载的材质包不同就带着它们重新载入一次
-//   - 贴图在 Renderer.init() 建纹理图集之前叠到原版图集上（Packs.apply）：后选的包盖住先选的；
-//     游戏里图集是 16px 一格，32× 的 Java 材质用面积平均压到 16×16（不丢风格），动画贴图保持原样
+//   - Renderer.init() 建纹理时，只要启用里有原生 32× 材质包，就用 Packs.buildHiRes() 构建 32px 一格的 GPU 图集
+//     （原版 16px 与模组贴图最近邻放大 2× 作底，材质包用原生 32× 贴图覆盖；后选的包盖住先选的；动画贴图保持原样）
+//     只有 16× 包或没开包时 GPU 图集还是原来的 16px；Packs.apply() 另外叠一份 16px 图集给 UI 图标 / 手持物品用
 //   - 找不到对应 tile 的贴图（新版新加的物品等）直接跳过，不影响加载
 // ---------------------------------------------------------------------------
 const Packs = {
@@ -115,6 +116,63 @@ const Packs = {
       out[o] = r / w; out[o + 1] = g / w; out[o + 2] = b / w; out[o + 3] = a / ((y1 - y0) * (x1 - x0));
     }
   },
+  // 每个包只读一次 pack.json + atlas.png，16px 图集（UI 图标）和 32px 高清图集共用
+  _loaded: {},
+  async loadPack(id) {
+    if (this._loaded[id]) return this._loaded[id];
+    const r = await fetch(this.dir(id) + 'pack.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('pack.json ' + r.status);
+    const meta = await r.json();
+    const img = await loadImage(this.dir(id) + (meta.atlas || 'atlas.png'));
+    return (this._loaded[id] = { meta, img });
+  },
+  // 启用中的材质包里有原生 32× 的话，建一份 32px 一格的图集数据（原版 16px 用最近邻放大 2× 作底，模组贴图同样放大，
+  // 材质包按启用顺序用原生 32× 贴图覆盖；只有 16× 包时返回 null，沿用原来的 16px 图集）
+  async buildHiRes(sc, n) {
+    if (!this.active.length || typeof ASSETS === 'undefined' || typeof loadImage !== 'function') return null;
+    const packs = [];
+    for (const id of this.active) { try { packs.push(Object.assign({ id }, await this.loadPack(id))); } catch (e) { console.warn('材质包读取失败：' + id, e); } }
+    if (!packs.some((p) => (p.meta.tile || 16) >= 32)) return null;
+    const TS = 32, base = await loadImage(ASSETS.strip);
+    const rows = Math.max(Math.ceil(n / sc), Math.ceil(base.height / 16));
+    const cv = document.createElement('canvas'); cv.width = sc * TS; cv.height = rows * TS;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.imageSmoothingEnabled = false;
+    // 原版底图（含所有动画帧）：最近邻放大 2×
+    cx.drawImage(base, 0, 0, base.width * 2, base.height * 2);
+    // 模组贴图（16×16 的 PNG）：也放大到 32px 一格，最近邻保持原样
+    for (const e of (ASSETS.extra || [])) {
+      if (e.src) {
+        const im = await loadImage(e.src).catch(() => null);
+        if (im) cx.drawImage(im, 0, Math.floor(e.at / sc) * TS, im.width * 2, im.height * 2);
+        continue;
+      }
+      const ims = await Promise.all(e.files.map((f) => loadImage(f).catch(() => null)));
+      ims.forEach((im, i) => { if (!im) return; const k = e.at + i; cx.drawImage(im, 0, 0, Math.min(16, im.width), Math.min(16, im.width), (k % sc) * TS, Math.floor(k / sc) * TS, TS, TS); });
+    }
+    // 材质包按启用顺序覆盖（后面的盖住前面的；16× 的包在 32px 图集里放大 2×）
+    for (const p of packs) {
+      try {
+        const { meta, img } = p, ts = meta.tile || 32, cols = meta.cols || Math.floor(img.width / ts);
+        for (let i = 0; i < (meta.names || []).length; i++) {
+          const name = meta.names[i], k = ASSETS.tiles[name];
+          if (k === undefined || k >= n || (ASSETS.anims && name in ASSETS.anims)) continue;
+          const sx0 = (i % cols) * ts, sy0 = Math.floor(i / cols) * ts;
+          if (sx0 + ts > img.width || sy0 + ts > img.height) continue;
+          const dx = (k % sc) * TS, dy = Math.floor(k / sc) * TS;
+          cx.clearRect(dx, dy, TS, TS);
+          cx.drawImage(img, sx0, sy0, ts, ts, dx, dy, TS, TS);
+        }
+      } catch (e) { console.warn('材质包覆盖失败：' + p.id, e); }
+    }
+    const grid = cx.getImageData(0, 0, cv.width, cv.height).data;
+    const out = new Uint8ClampedArray(n * TS * TS * 4);
+    for (let k = 0; k < n; k++) {
+      const x0 = (k % sc) * TS, y0 = Math.floor(k / sc) * TS;
+      for (let y = 0; y < TS; y++) { const src = ((y0 + y) * cv.width + x0) * 4; out.set(grid.subarray(src, src + TS * 4), (k * TS + y) * TS * 4); }
+    }
+    return { size: TS, data: out, packs: packs.filter((p) => (p.meta.tile || 16) >= 32).map((p) => p.id) };
+  },
   async apply(cx, sc) {
     if (!this.active.length || typeof ASSETS === 'undefined' || typeof loadImage !== 'function') return 0;
     const tileC = document.createElement('canvas'); tileC.width = 16; tileC.height = 16;
@@ -122,10 +180,7 @@ const Packs = {
     let total = 0;
     for (const id of this.active) {
       try {
-        const r = await fetch(this.dir(id) + 'pack.json', { cache: 'no-cache' });
-        if (!r.ok) continue;
-        const meta = await r.json();
-        const img = await loadImage(this.dir(id) + (meta.atlas || 'atlas.png'));
+        const { meta, img } = await this.loadPack(id);
         const ts = meta.tile || 32, cols = meta.cols || Math.floor(img.width / ts);
         let data;
         if (ts === 16) {
