@@ -8,10 +8,21 @@
   S.OpusMC.code('z100', function (api) {
     if (typeof Mob === 'undefined' || typeof MOB_TYPES === 'undefined') return;
 
-    // 惊变100天整合包（Minecraft Apocalypse）里的 Tissou's Zombie Pack 僵尸外观：抽了 36 张随机皮肤
-    const Z100_ZSKINS = [1, 47, 92, 138, 183, 229, 274, 320, 366, 411, 457, 502, 548, 593, 639, 685, 730, 776, 821, 867, 912, 958, 1004, 1049, 1095, 1140, 1186, 1231, 1277, 1323, 1368, 1414, 1459, 1505, 1550, 1596];
+    // 惊变100天整合包（Minecraft Apocalypse）的 Tissou's Zombie Pack 僵尸外观：每种丧尸固定对应一张
+    const Z100_ZSKIN_BY_TYPE = {
+      z100_walker: 'zombie1',
+      z100_roamer: 'zombie47',
+      z100_horde: 'zombie92',
+      z100_runner: 'zombie320',
+      z100_brute: 'zombie411',
+      z100_giant: 'zombie457',
+      z100_corroder: 'zombie867',
+      z100_screamer: 'zombie1004',
+      z100_sapper: 'zombie1049',
+      z100_behemoth: 'zombie639'
+    };
     if (typeof window !== 'undefined' && window.ETEX) {
-      for (const n of Z100_ZSKINS) window.ETEX['entity/z100/z' + n] = 'mods/z100/entity/zombie/zombie' + n + '.png';
+      for (const t in Z100_ZSKIN_BY_TYPE) window.ETEX['entity/z100/' + Z100_ZSKIN_BY_TYPE[t]] = 'mods/z100/entity/zombie/' + Z100_ZSKIN_BY_TYPE[t] + '.png';
     }
 
     // ================= 小工具 =================
@@ -103,8 +114,8 @@
         super(g, type, x, y, z);
         this.boom = -1;
         this.zVer = 1;
-        // 僵尸模型的丧尸随机穿一张惊变100天的外观
-        this.zTex = Z[type] && Z[type].model === 'zombie' ? 'entity/z100/z' + pick(Z100_ZSKINS) : null;
+        // 僵尸模型的丧尸穿自己对应的那张惊变100天外观
+        this.zTex = Z100_ZSKIN_BY_TYPE[type] ? 'entity/z100/' + Z100_ZSKIN_BY_TYPE[type] : null;
       }
       // 给 drawMob 用的皮肤：僵尸类换成惊变100天外观，其余（骷髅/苦力怕/蜘蛛/猪人）保持原版
       skin(r) {
