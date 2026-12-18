@@ -1,0 +1,966 @@
+'use strict';
+// 烦人的村民（Annoying Villagers）× OpusMC —— 代码部分
+// 参考/搬运自 PlaIsMe/AnnoyingLib 与 PlaIsMe/HerobrineVessels（1.21.1，GPL-3.0）的武器数值、冷却与技能设定，
+// 并用 OpusMC 的 JS 模组 API 重写了技能逻辑与屏幕/世界特效。
+(function () {
+  const S = self;
+  if (!S.OpusMC || !S.OpusMC.code) return;
+  S.OpusMC.code('annoyingvillagers', function (api) {
+    if (typeof ITEMS === 'undefined' || typeof BLOCKS === 'undefined') return;
+
+    // ================= 基础工具 =================
+    const PI = Math.PI, TAU = Math.PI * 2;
+    const rnd = Math.random;
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    function live() {
+      const g = api.raw.game;
+      if (!g || g.state !== 'play' || !g.world || g.net || g.p2pGuest) return null;
+      return g;
+    }
+    function heldKey(g) { const h = g && g.player && g.player.inv && g.player.inv.held; return h && ITEMS[h.id] ? ITEMS[h.id].key : null; }
+    function look(g) { const y = g.player.yaw, pt = g.player.pitch, cp = Math.cos(pt); return [-Math.sin(y) * cp, -Math.sin(pt), -Math.cos(y) * cp]; }
+    function nearby(g, cx, cy, cz, r, filter) {
+      const r2 = r * r, out = [];
+      for (const e of g.entities) {
+        if (!e || e === g.player || e.dead || (e.deathTime || 0) > 0 || !e.pos || !e.hurt) continue;
+        const dx = e.pos[0] - cx, dy = e.pos[1] - cy, dz = e.pos[2] - cz;
+        if (dx * dx + dy * dy + dz * dz <= r2) { if (!filter || filter(e, dx, dy, dz)) out.push({ e: e, d: Math.sqrt(dx * dx + dy * dy + dz * dz), dx: dx, dy: dy, dz: dz }); }
+      }
+      out.sort((a, b) => a.d - b.d);
+      return out;
+    }
+    function hurt(g, e, amount, opts) {
+      if (!e || e.dead || !e.hurt) return false;
+      try {
+        const prev = e.invuln; e.invuln = 0;
+        e.hurt(amount, { type: 'mod', attacker: g.player, byPlayer: true, bypass: opts && opts.bypass });
+        e.invuln = prev; return true;
+      } catch (err) { return false; }
+    }
+    function launch(g, e, vx, vy, vz) {
+      if (!e || !e.vel) return;
+      try { e.vel[0] += vx; e.vel[1] += vy; e.vel[2] += vz; if (e.onGround !== undefined) e.onGround = false; if (e.hurtMarked !== undefined) e.hurtMarked = true; } catch (err) { }
+    }
+    function dropLoot(g, x, y, z, itemKey, count) {
+      try { api.world.dropItem(x, y + ((g.world && g.world.minY) || 0), z, itemKey, count || 1); } catch (e) { }
+    }
+    // 声音：自己的 ogg 素材
+    function snd(file, vol, pitch) { try { api.playSound('sounds/' + file, vol === undefined ? 0.9 : vol, pitch || 1); } catch (e) { } }
+    function sndAv(file, vol, pitch) { snd('avlib/' + file, vol, pitch); }
+    function sndHv(file, vol, pitch) { snd('hbv/' + file, vol, pitch); }
+    let lastSwingSnd = 0, lastHitSnd = 0;
+    function swingSnd(heavy) {
+      const t = now(); if (t - lastSwingSnd < 120) return; lastSwingSnd = t;
+      try { sndAv('entity/weapon/sword_swing' + (1 + Math.floor(rnd() * 18)) + '.ogg', 0.5, 0.95 + rnd() * 0.2); } catch (e) { }
+      if (heavy) sndAv('entity/weapon/whoosh_sharp.ogg', 0.45, 0.9);
+    }
+    function hitSnd(heavy) {
+      const t = now(); if (t - lastHitSnd < 70) return; lastHitSnd = t;
+      try {
+        if (heavy) sndAv(pick(['entity/hit/blunt_hit_hard.ogg', 'heavy_hit.ogg']), 0.65, 0.9 + rnd() * 0.15);
+        else sndAv('entity/hit/blade_hit' + (1 + Math.floor(rnd() * 11)) + '.ogg', 0.55, 0.92 + rnd() * 0.2);
+      } catch (e) { }
+    }
+    // 世界粒子
+    function pc(g, type, x, y, z, vx, vy, vz, col) {
+      try { g.particles.spawn(type, x, y, z, vx || 0, vy || 0, vz || 0, col ? { col: col } : undefined); } catch (e) { }
+    }
+    function burst(g, x, y, z, col, n, speed, type, up) {
+      for (let i = 0; i < (n || 16); i++) {
+        const a = rnd() * TAU, ph = (rnd() - 0.5) * PI, s = (speed || 0.18) * (0.4 + rnd() * 0.8);
+        pc(g, type || 'effect', x + (rnd() - 0.5) * 0.5, y + (rnd() - 0.5) * 0.8, z + (rnd() - 0.5) * 0.5,
+          Math.cos(a) * Math.cos(ph) * s, Math.sin(ph) * s + (up || 0), Math.sin(a) * Math.cos(ph) * s, col);
+      }
+    }
+    function ringP(g, x, y, z, r, col, n) {
+      for (let i = 0; i < (n || 28); i++) {
+        const a = i / (n || 28) * TAU;
+        pc(g, 'effect', x + Math.cos(a) * r, y + 0.1 + rnd() * 0.15, z + Math.sin(a) * r, Math.cos(a) * 0.04, 0.03, Math.sin(a) * 0.04, col);
+      }
+    }
+    function bolt(g, x, y, z) { try { if (g.strikeLightning) g.strikeLightning(x, y, z); } catch (e) { } }
+
+    // ================= 屏幕特效层（HUD canvas 绘制，纯矢量光效，不依赖外部图片）=================
+    const fx = [];
+    let uiRef = null;
+    function vfx(o) { o.t0 = now(); o.dur = o.dur || 450; fx.push(o); if (fx.length > 48) fx.shift(); }
+    const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + clamp(a, 0, 1).toFixed(3) + ')';
+    const COL = {
+      cyan: [90, 220, 255], white: [235, 245, 255], purple: [175, 90, 255], violet: [135, 70, 255], crimson: [255, 45, 70],
+      red: [255, 90, 70], gold: [255, 205, 70], green: [90, 255, 150], gray: [190, 195, 205], jade: [80, 235, 170],
+      pink: [255, 110, 190], orange: [255, 140, 50], dark: [150, 60, 230]
+    };
+    function glow(c, col, blur) { c.shadowColor = 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')'; c.shadowBlur = blur; }
+    function noGlow(c) { c.shadowBlur = 0; c.shadowColor = 'transparent'; }
+    function lightningPts(x0, y0, x1, y1, seg, amp) {
+      const pts = [[x0, y0]], dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+      for (let i = 1; i < seg; i++) { const t = i / seg, o = (rnd() - 0.5) * amp; pts.push([x0 + dx * t + nx * o, y0 + dy * t + ny * o]); }
+      pts.push([x1, y1]); return pts;
+    }
+    function strokePts(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.stroke(); }
+
+    function drawFx(c, ui, f, k) {
+      const W = ui.w, H = ui.h, cx = W / 2, cy = H / 2, S0 = Math.min(W, H), e = 1 - Math.pow(1 - k, 2);
+      const col = f.col || COL.cyan, al = 1 - k;
+      c.save();
+      if (f.blend !== 'over') c.globalCompositeOperation = 'lighter';
+      switch (f.type) {
+        case 'slash': {
+          const sweep = f.sweep || 2.4, a0 = (f.angle === undefined ? -0.6 : f.angle) - sweep / 2;
+          const R = S0 * (f.size || 0.34), ox = cx + (f.ox || 0), oy = cy + (f.oy || 0) + S0 * 0.02;
+          for (let j = 0; j < 3; j++) {
+            const kk = clamp(k * 1.15 - j * 0.1, 0, 1), a1 = a0 + sweep * clamp(0.15 + kk * 1.05, 0, 1);
+            c.beginPath(); c.ellipse(ox, oy, R * (f.aspectX || 1), R * (f.aspectY || 0.92), f.rot || 0, a0, a1);
+            const lw = S0 * (f.thick || 0.055) * (1 - kk * 0.8) * (j === 0 ? 1 : 0.55); c.lineWidth = Math.max(1.5, lw); c.lineCap = 'round';
+            c.strokeStyle = rgba(col, al * (j === 0 ? 0.95 : 0.45)); glow(c, col, j === 0 ? 28 : 14); c.stroke();
+          }
+          c.beginPath(); const aEnd = a0 + sweep * clamp(0.1 + e, 0, 1); c.ellipse(ox, oy, R, R * (f.aspectY || 0.92), f.rot || 0, aEnd - sweep * 0.55, aEnd);
+          c.lineWidth = Math.max(1, S0 * 0.012 * (1 - k * 0.7)); c.strokeStyle = rgba([255, 255, 255], al * 0.9); glow(c, [255, 255, 255], 16); c.stroke();
+          break;
+        }
+        case 'cross': {
+          for (let j = 0; j < 2; j++) {
+            const ang = (f.angle || -0.75) + j * (f.spread || 1.5), a0 = ang - 0.9, a1 = ang + 0.9 - (1 - k) * 0.4;
+            c.beginPath(); c.arc(cx + (f.ox || 0), cy + (f.oy || 0), S0 * (f.size || 0.36) * (0.75 + e * 0.3), a0, a1);
+            c.lineWidth = Math.max(1.5, S0 * 0.04 * (1 - k * 0.85)); c.lineCap = 'round'; c.strokeStyle = rgba(col, al); glow(c, col, 26); c.stroke();
+            c.beginPath(); c.arc(cx + (f.ox || 0), cy + (f.oy || 0), S0 * (f.size || 0.36) * (0.75 + e * 0.3), a1 - 0.5, a1);
+            c.lineWidth = Math.max(1, S0 * 0.01); c.strokeStyle = rgba([255, 255, 255], al * 0.9); c.stroke();
+          }
+          break;
+        }
+        case 'thrust': {
+          const dx = (f.dx === undefined ? 1 : f.dx), dy = (f.dy === undefined ? 0 : f.dy), len = S0 * (f.len || 0.7), w = S0 * (f.w || 0.035) * (1 - k * 0.75);
+          const x0 = cx - dx * len * 0.55 * (0.4 + e), y0 = cy - dy * len * 0.55 * (0.4 + e), x1 = cx + dx * len * 0.45 * (0.4 + e), y1 = cy + dy * len * 0.45 * (0.4 + e);
+          const gr = c.createLinearGradient(x0, y0, x1, y1);
+          gr.addColorStop(0, rgba(col, 0)); gr.addColorStop(0.55, rgba(col, al * 0.85)); gr.addColorStop(1, rgba([255, 255, 255], al * 0.95));
+          c.strokeStyle = gr; c.lineCap = 'round'; c.lineWidth = Math.max(1.5, w); glow(c, col, 24);
+          c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+          c.lineWidth = Math.max(1, w * 0.25); c.strokeStyle = rgba([255, 255, 255], al); c.stroke();
+          break;
+        }
+        case 'ring': {
+          const ox = cx + (f.ox || 0), oy = cy + (f.oy === undefined ? H * 0.16 : f.oy), maxR = S0 * (f.maxR || 0.62), ratio = f.ratio || 0.32;
+          for (let j = 0; j < 3; j++) {
+            const kk = clamp(k * 1.25 - j * 0.16, 0, 1); if (kk <= 0) continue;
+            const R = maxR * (0.15 + kk * 0.95);
+            c.beginPath(); c.ellipse(ox, oy, R, R * ratio, 0, 0, TAU); c.lineWidth = Math.max(1.2, S0 * (f.thick || 0.032) * (1 - kk) + 1);
+            c.strokeStyle = rgba(col, (1 - kk) * 0.9); glow(c, col, 22); c.stroke();
+            c.lineWidth = Math.max(1, S0 * 0.008 * (1 - kk)); c.strokeStyle = rgba([255, 255, 255], (1 - kk) * 0.55); c.stroke();
+          }
+          const n = f.spikes === undefined ? 22 : f.spikes;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + (f.seed || 0), r0 = maxR * (0.1 + e * 0.85), r1 = r0 + S0 * (f.spike || 0.085) * al * (0.5 + rnd() * 0.8);
+            const sx = Math.cos(a), sy = Math.sin(a) * ratio;
+            c.beginPath(); c.moveTo(ox + sx * r0, oy + sy * r0); c.lineTo(ox + sx * r1, oy + sy * r1);
+            c.lineWidth = Math.max(1, S0 * 0.006); c.strokeStyle = rgba(col, al * 0.85); glow(c, col, 10); c.stroke();
+          }
+          break;
+        }
+        case 'burst': {
+          const ox = cx + (f.ox || 0), oy = cy + (f.oy || 0), maxR = S0 * (f.size || 0.14);
+          for (let i = 0; i < 14; i++) {
+            const a = i / 14 * TAU + (f.seed || 0) * 7, r0 = maxR * (0.15 + e * 0.55), r1 = r0 + maxR * 0.45 * al;
+            c.beginPath(); c.moveTo(ox + Math.cos(a) * r0, oy + Math.sin(a) * r0); c.lineTo(ox + Math.cos(a) * r1, oy + Math.sin(a) * r1);
+            c.lineWidth = Math.max(1.2, S0 * 0.011 * al + 0.5); c.lineCap = 'round'; c.strokeStyle = rgba(i % 2 ? col : [255, 255, 255], al * 0.9); glow(c, col, 14); c.stroke();
+          }
+          const rr = maxR * 0.35 * (1 - k * 0.6); c.beginPath(); c.arc(ox, oy, Math.max(1, rr), 0, TAU); c.lineWidth = Math.max(1.2, S0 * 0.01 * al + 0.5); c.strokeStyle = rgba(col, al * 0.8); glow(c, col, 16); c.stroke();
+          break;
+        }
+        case 'flash': {
+          c.globalCompositeOperation = 'source-over';
+          c.fillStyle = rgba(col, (f.a === undefined ? 0.55 : f.a) * al * al); c.fillRect(0, 0, W, H);
+          break;
+        }
+        case 'flashLight': {
+          c.fillStyle = rgba(col, (f.a === undefined ? 0.35 : f.a) * al * al); c.fillRect(0, 0, W, H);
+          break;
+        }
+        case 'bolt': {
+          const x0 = cx + (f.x0 || 0), y0 = (f.y0 === undefined ? -10 : f.y0), x1 = cx + (f.x1 || 0), y1 = cy + (f.y1 === undefined ? 0 : f.y1);
+          for (let j = 0; j < 2; j++) {
+            const pts = lightningPts(x0, y0, x1, y1, 12, S0 * 0.07);
+            c.lineJoin = 'miter'; c.lineCap = 'round';
+            c.lineWidth = Math.max(2, S0 * 0.02 * al + 1.5); c.strokeStyle = rgba(col, al * 0.85); glow(c, col, 30); strokePts(c, pts);
+            c.lineWidth = Math.max(1, S0 * 0.008 * al); c.strokeStyle = rgba([255, 255, 255], al); c.stroke();
+          }
+          for (let b = 0; b < 3; b++) {
+            const t = 0.25 + rnd() * 0.55, bx = x0 + (x1 - x0) * t, by = y0 + (y1 - y0) * t;
+            const pts = lightningPts(bx, by, bx + (rnd() - 0.5) * S0 * 0.22, by + S0 * 0.12 + rnd() * S0 * 0.1, 6, S0 * 0.04);
+            c.lineWidth = Math.max(1, S0 * 0.006); c.strokeStyle = rgba(col, al * 0.7); glow(c, col, 12); strokePts(c, pts);
+          }
+          break;
+        }
+        case 'beam': {
+          const x0 = cx + (f.x0 || 0), y0 = H * (f.y0 === undefined ? 0.86 : f.y0), x1 = cx + (f.x1 || 0), y1 = cy + (f.y1 || 0);
+          const w0 = S0 * (f.w || 0.085) * (0.45 + e * 0.75) * al;
+          const lay = [[1, rgba(col, 0.35), 34], [0.55, rgba(col, 0.8), 26], [0.22, rgba([255, 255, 255], 0.95), 18]];
+          c.lineCap = 'round';
+          for (const L of lay) {
+            const gr = c.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, L[1]); gr.addColorStop(1, rgba(col, 0.15));
+            c.strokeStyle = gr; c.lineWidth = Math.max(1.2, w0 * L[0]); glow(c, col, L[2]);
+            c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+          }
+          for (let i = 0; i < 5; i++) {
+            const t = clamp((k * 1.6 + i * 0.22) % 1, 0, 1), rx = x0 + (x1 - x0) * t, ry = y0 + (y1 - y0) * t, rr = S0 * (0.02 + 0.08 * (1 - t)) * (0.6 + e * 0.6);
+            c.beginPath(); c.ellipse(rx, ry, rr, rr * 0.55, 0, 0, TAU); c.lineWidth = Math.max(1, S0 * 0.01 * al); c.strokeStyle = rgba([255, 255, 255], al * 0.8); glow(c, col, 14); c.stroke();
+          }
+          const rr = S0 * 0.16 * e * al, g2 = c.createRadialGradient(x1, y1, 0, x1, y1, Math.max(1, rr));
+          g2.addColorStop(0, rgba([255, 255, 255], al)); g2.addColorStop(0.35, rgba(col, al * 0.85)); g2.addColorStop(1, rgba(col, 0));
+          c.fillStyle = g2; c.beginPath(); c.arc(x1, y1, Math.max(1, rr), 0, TAU); c.fill();
+          break;
+        }
+        case 'vortex': {
+          const ox = cx, oy = cy + S0 * 0.02, maxR = S0 * 0.55;
+          // 原版吸引剑的 VFX 贴图（avlib textures/vfx/attractor_detail.png）
+          const img = api.image('vfx/attractor_detail.png');
+          if (img) { const sz = S0 * 0.5 * (0.5 + e * 0.7); c.save(); c.translate(ox, oy); c.rotate(now() / 900 % TAU); c.globalAlpha = al * 0.75; c.drawImage(img, -sz / 2, -sz / 2, sz, sz); c.restore(); }
+          c.lineCap = 'round';
+          for (let i = 0; i < 20; i++) {
+            const a = i / 20 * TAU + now() / 500, r = maxR * ((1 - k * 0.85) * (0.45 + 0.55 * ((i * 7) % 13) / 13));
+            c.beginPath(); c.arc(ox, oy, Math.max(1, r), a, a + 0.9 + k * 0.6);
+            c.lineWidth = Math.max(1.2, S0 * 0.012 * al + 0.6); c.strokeStyle = rgba(i % 3 ? col : COL.pink, al * 0.85); glow(c, col, 16); c.stroke();
+          }
+          const g2 = c.createRadialGradient(ox, oy, 0, ox, oy, S0 * 0.22 * e);
+          g2.addColorStop(0, rgba([255, 255, 255], al)); g2.addColorStop(0.4, rgba(col, al * 0.7)); g2.addColorStop(1, rgba(col, 0));
+          c.fillStyle = g2; c.beginPath(); c.arc(ox, oy, Math.max(1, S0 * 0.22 * e), 0, TAU); c.fill();
+          break;
+        }
+        case 'pillar': {
+          const n = f.n || 5, baseY = H * 0.86, rise = Math.sin(clamp(k, 0, 1) * PI) * 0.85 + 0.1;
+          for (let i = 0; i < n; i++) {
+            const t = n === 1 ? 0.5 : i / (n - 1), x = W * (0.18 + t * 0.64) + (f.jitter ? (i % 2 ? 1 : -1) * S0 * 0.03 : 0);
+            const hh = S0 * (0.25 + ((i * 37) % 10) / 10 * 0.24) * rise, ww = S0 * 0.055 * (0.75 + ((i * 13) % 7) / 10);
+            const g2 = c.createLinearGradient(x, baseY, x, baseY - hh);
+            g2.addColorStop(0, rgba(col, 0.15)); g2.addColorStop(0.25, 'rgba(20,8,34,0.92)'); g2.addColorStop(1, rgba(col, 0.85));
+            c.fillStyle = g2; c.beginPath(); c.moveTo(x - ww, baseY); c.lineTo(x - ww * 0.65, baseY - hh * 0.86); c.lineTo(x, baseY - hh); c.lineTo(x + ww * 0.65, baseY - hh * 0.86); c.lineTo(x + ww, baseY); c.closePath();
+            c.fill(); c.lineWidth = Math.max(1.2, S0 * 0.008); c.strokeStyle = rgba(col, al); glow(c, col, 20); c.stroke();
+            c.beginPath(); c.moveTo(x, baseY - hh * 0.15); c.lineTo(x - ww * 0.3, baseY - hh * 0.4); c.lineTo(x + ww * 0.2, baseY - hh * 0.58); c.lineTo(x - ww * 0.1, baseY - hh * 0.8);
+            c.lineWidth = Math.max(1, S0 * 0.005); c.strokeStyle = rgba([255, 255, 255], al * 0.7); c.stroke();
+          }
+          break;
+        }
+        case 'crack': {
+          const ox = cx + (f.ox || 0), oy = cy + (f.oy === undefined ? S0 * 0.2 : f.oy);
+          for (let i = 0; i < 12; i++) {
+            const a = i / 12 * TAU + 0.2, r0 = S0 * 0.05, r1 = S0 * (0.2 + ((i * 29) % 10) / 10 * 0.24) * (0.4 + e * 0.7);
+            const x0 = ox + Math.cos(a) * r0, y0 = oy + Math.sin(a) * r0 * 0.38, x1 = ox + Math.cos(a + 0.18) * r1, y1 = oy + Math.sin(a + 0.18) * r1 * 0.38;
+            c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.lineTo(x1 + Math.cos(a + 0.5) * S0 * 0.04, y1 + Math.sin(a + 0.5) * S0 * 0.016);
+            c.lineWidth = Math.max(1, S0 * 0.009 * al + 0.6); c.strokeStyle = rgba(col, al * 0.95); glow(c, col, 18); c.stroke();
+          }
+          break;
+        }
+        case 'sparkle': {
+          const ox = cx + (f.ox || 0), oy = cy + (f.oy === undefined ? H * 0.12 : f.oy);
+          for (let i = 0; i < (f.n || 26); i++) {
+            const a = rnd() * TAU, r = S0 * (0.05 + rnd() * 0.36) * (0.3 + e * 0.9), sz = S0 * (0.004 + rnd() * 0.012) * al;
+            const x = ox + Math.cos(a) * r, y = oy + Math.sin(a) * r * 0.75 - k * S0 * 0.08;
+            c.fillStyle = rgba(i % 4 ? col : [255, 255, 255], al * (0.5 + rnd() * 0.5)); glow(c, col, 10);
+            c.beginPath(); c.moveTo(x, y - sz * 2); c.lineTo(x + sz * 0.5, y); c.lineTo(x, y + sz * 2); c.lineTo(x - sz * 0.5, y); c.closePath(); c.fill();
+          }
+          break;
+        }
+        case 'shield': {
+          const R = S0 * 0.28 * (0.8 + e * 0.3), ox = cx, oy = cy;
+          for (let j = 0; j < 2; j++) {
+            c.beginPath(); c.arc(ox, oy, R + j * S0 * 0.055, -PI * 0.9, PI * 0.9);
+            c.lineWidth = Math.max(1.5, S0 * (j ? 0.012 : 0.022) * al + 1); c.strokeStyle = rgba(j ? col : [255, 255, 255], al * (j ? 0.8 : 0.5)); glow(c, col, 26); c.stroke();
+          }
+          c.beginPath();
+          for (let i = 0; i <= 6; i++) { const a = -PI / 2 + i / 6 * TAU, x = ox + Math.cos(a) * R * 0.72, y = oy + Math.sin(a) * R * 0.72; if (i === 0) c.moveTo(x, y); else c.lineTo(x, y); }
+          c.closePath(); c.fillStyle = rgba(col, al * 0.12); c.fill(); c.lineWidth = Math.max(1.5, S0 * 0.009); c.strokeStyle = rgba(col, al * 0.85); c.stroke();
+          break;
+        }
+        case 'dragon': {
+          const t = k, ox = -S0 * 0.3 + W * 1.1 * t, oy = H * (f.y === undefined ? 0.24 : f.y) + Math.sin(k * PI) * S0 * 0.06, sz = S0 * 0.12 * (f.s || 1);
+          c.strokeStyle = rgba(col, al * 0.9); c.lineWidth = Math.max(2, S0 * 0.016); c.lineCap = 'round'; glow(c, col, 30);
+          const flap = Math.sin(t * 26) * 0.35;
+          c.beginPath();
+          c.moveTo(ox - sz * 2.4, oy + sz * 0.15); c.quadraticCurveTo(ox - sz * 0.6, oy + sz * 0.35, ox + sz * 0.4, oy); c.quadraticCurveTo(ox + sz * 1.3, oy - sz * 0.1, ox + sz * 2.6, oy + sz * 0.35); c.stroke();
+          c.beginPath(); c.moveTo(ox + sz * 2.5, oy + sz * 0.32); c.lineTo(ox + sz * 3.2, oy + sz * 0.12); c.lineTo(ox + sz * 3.0, oy + sz * 0.5); c.closePath(); c.fillStyle = rgba(col, al * 0.9); c.fill();
+          c.beginPath(); c.moveTo(ox - sz * 0.2, oy); c.quadraticCurveTo(ox - sz * 1.2, oy - sz * (1.3 + flap), ox - sz * 2.8, oy - sz * (1.0 + flap)); c.quadraticCurveTo(ox - sz * 1.4, oy - sz * 0.25, ox - sz * 0.2, oy + sz * 0.1); c.stroke();
+          c.beginPath(); c.moveTo(ox + sz * 0.3, oy - sz * 0.05); c.quadraticCurveTo(ox + sz * 0.9, oy - sz * (1.5 + flap), ox + sz * 2.6, oy - sz * (1.2 + flap)); c.quadraticCurveTo(ox + sz * 1.2, oy - sz * 0.35, ox + sz * 0.3, oy + sz * 0.05); c.stroke();
+          for (let i = 0; i < 16; i++) { const px = ox - sz * (0.5 + i * 0.2) + (rnd() - 0.5) * sz * 0.5, py = oy + (rnd() - 0.5) * sz * 0.9; c.fillStyle = rgba(i % 3 ? COL.violet : COL.pink, al * 0.55); c.beginPath(); c.arc(px, py, S0 * 0.007 * (1 + rnd()), 0, TAU); c.fill(); }
+          break;
+        }
+        default: break;
+      }
+      noGlow(c);
+      c.restore();
+    }
+
+    // ================= 状态（每个世界一份） =================
+    function ST() {
+      const s = api.store;
+      if (!s.av) s.av = { cd: {}, nullCharge: 0, aegisCharge: 0, awakenUntil: 0, secondUntil: 0, dragonUntil: 0, dragonNext: 0, guardUntil: 0 };
+      return s.av;
+    }
+    function cdLeft(id) { return Math.max(0, ((ST().cd[id] || 0) - now()) / 1000); }
+    function setCd(id, sec) { ST().cd[id] = now() + sec * 1000; }
+    const isAwake = () => ST().awakenUntil > now();
+    const isSecond = () => ST().secondUntil > now();
+    const isDragon = () => ST().dragonUntil > now();
+
+    // ================= 技能表 =================
+    // SK[key] = 右键技能；SP[key] = R 键特殊攻击（若与右键相同则指向同一个技能对象，共用冷却；不同则用 'R:'+key 独立冷却）
+    const SK = {}, SP = {};
+    const SELF = '__self__';
+
+    // ---- AV：钻石吸引剑 ----
+    SK.annoyingvillagers_av_diamond_attractor_sword = { name: '万象吸引', cd: 60, run: function (g) {
+      sndAv('diamond_attractor.ogg', 1.0); vfx({ type: 'flash', col: COL.pink, dur: 500, a: 0.35 }); vfx({ type: 'vortex', col: COL.pink, dur: 1500 });
+      const p = g.player.pos, list = nearby(g, p[0], p[1] + 1, p[2], 7.5, (e) => e.hurt);
+      let n = 0;
+      for (const o of list) {
+        const e = o.e, dx = p[0] - e.pos[0], dz = p[2] - e.pos[2], d = Math.hypot(dx, dz) || 1;
+        launch(g, e, dx / d * 0.95, 0.42, dz / d * 0.95); hurt(g, e, 2.5); n++;
+        burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.pink, 6, 0.15);
+        if (rnd() < 0.35) dropLoot(g, e.pos[0], e.pos[1] + 1, e.pos[2], rnd() < 0.5 ? 'iron_sword' : 'diamond_sword', 1);
+      }
+      ringP(g, p[0], p[1] + 0.2, p[2], 3.2, COL.pink, 42); ringP(g, p[0], p[1] + 0.2, p[2], 6.5, COL.cyan, 60);
+      api.message('万象吸引：' + (n ? '拉近 ' + n + ' 个敌人并夺取武器' : '附近没有可吸引的目标'), '#FF8CD9');
+    } };
+    SP.annoyingvillagers_av_diamond_attractor_sword = SELF;
+
+    // ---- AV：钻石爆破剑 ----
+    SK.annoyingvillagers_av_diamond_blaster_sword = { name: '排斥冲击', cd: 60, run: function (g) {
+      sndAv('heavy_hit.ogg', 1.0); sndAv('ground_slam1.ogg', 0.8); vfx({ type: 'ring', col: COL.orange, dur: 800, maxR: 0.7, ratio: 0.36, thick: 0.045, spikes: 34 });
+      vfx({ type: 'flashLight', col: COL.gold, dur: 420, a: 0.5 });
+      const p = g.player.pos, lk = look(g), list = nearby(g, p[0] + lk[0] * 2, p[1] + 1, p[2] + lk[2] * 2, 6, (e) => e.hurt);
+      let n = 0;
+      for (const o of list) {
+        const e = o.e, dx = e.pos[0] - p[0], dz = e.pos[2] - p[2], d = Math.hypot(dx, dz) || 1;
+        hurt(g, e, 10); launch(g, e, dx / d * 1.5, 0.7, dz / d * 1.5); n++;
+        burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.gold, 16, 0.3, 'explosion');
+      }
+      burst(g, p[0] + lk[0] * 2, p[1] + 1, p[2] + lk[2] * 2, COL.orange, 36, 0.35, 'explosion'); ringP(g, p[0], p[1] + 0.2, p[2], 3.5, COL.gold, 38);
+      api.message('排斥冲击：击飞 ' + n + ' 个敌人', '#FFD24A');
+    } };
+    SP.annoyingvillagers_av_diamond_blaster_sword = SELF;
+
+    // ---- AV：钩剑 ----
+    function hookSkill(cd, dmg, col) {
+      return { name: '夺械钩索', cd: cd, run: function (g) {
+        const p = g.player.pos, list = nearby(g, p[0], p[1] + 1, p[2], 14, (e) => e.hurt);
+        vfx({ type: 'thrust', col: col, dur: 520, dx: 0.9, dy: -0.25, len: 0.9, w: 0.02 });
+        sndAv('entity/hit/clash' + (1 + Math.floor(rnd() * 33)) + '.ogg', 0.9);
+        if (!list.length) { api.message('夺械钩索：范围里没有目标（14 格内）', '#AAAAAA'); return; }
+        const e = list[0].e, dx = p[0] - e.pos[0], dz = p[2] - e.pos[2], d = Math.hypot(dx, dz) || 1;
+        hurt(g, e, dmg); launch(g, e, dx / d * 1.1, 0.45, dz / d * 1.1);
+        burst(g, e.pos[0], e.pos[1] + 1.2, e.pos[2], col, 18, 0.25, 'critical');
+        vfx({ type: 'burst', col: col, dur: 380, ox: 0, oy: 6 });
+        if (rnd() < 0.6) dropLoot(g, e.pos[0], e.pos[1] + 1, e.pos[2], rnd() < 0.5 ? 'iron_sword' : 'diamond_sword', 1);
+        if (e.addEffect) { try { e.addEffect('slowness', 0, 60); } catch (err) { } }
+        api.message('夺械钩索：钩中目标，强制脱手！', '#7FE8FF');
+      } };
+    }
+    SK.annoyingvillagers_av_hooked_diamond_sword = hookSkill(45, 6, COL.cyan); SP.annoyingvillagers_av_hooked_diamond_sword = SELF;
+    SK.annoyingvillagers_av_hooked_iron_sword = hookSkill(30, 4, COL.gray); SP.annoyingvillagers_av_hooked_iron_sword = SELF;
+    SK.annoyingvillagers_av_hooked_golden_sword = hookSkill(20, 4, COL.gold); SP.annoyingvillagers_av_hooked_golden_sword = SELF;
+
+    // ---- AV：钻石爪净蚀 ----
+    SK.annoyingvillagers_av_diamond_claw = { name: '净蚀之爪', cd: 20, run: function (g) {
+      const p = g.player; sndAv('entity/weapon/whoosh_sharp.ogg', 0.8); vfx({ type: 'cross', col: COL.green, dur: 520, angle: -0.8, spread: 1.6, size: 0.32 });
+      vfx({ type: 'sparkle', col: COL.green, dur: 900 });
+      try { p.addEffect('regeneration', 0, 80); p.addEffect('speed', 0, 120); } catch (e) { }
+      const c = p.pos; burst(g, c[0], c[1] + 1, c[2], COL.green, 26, 0.22, 'happy_villager', 0.05); ringP(g, c[0], c[1] + 0.2, c[2], 2.2, COL.green, 30);
+      api.message('净蚀之爪：净化自身，获得生命恢复与迅捷', '#8CFFB0');
+    } };
+    SP.annoyingvillagers_av_diamond_claw = SELF;
+
+    // ---- AV：暗黑盾（Jessica） ----
+    SK.annoyingvillagers_av_jessica_the_dark_shield = { name: '暗黑壁垒', cd: 25, run: function (g) {
+      const p = g.player; sndAv('entity/hit/clash12.ogg', 0.9); vfx({ type: 'shield', col: COL.purple, dur: 1100 }); vfx({ type: 'flash', col: [20, 8, 34], dur: 500, a: 0.45 });
+      try { p.addEffect('resistance', 1, 120); p.addEffect('absorption', 0, 120); } catch (e) { }
+      ringP(g, p.pos[0], p.pos[1] + 1, p.pos[2], 2.4, COL.purple, 36);
+      api.message('暗黑壁垒：减伤并吸收伤害（6 秒）', '#C58CFF');
+    } };
+    SP.annoyingvillagers_av_jessica_the_dark_shield = SELF;
+
+    // ---- AV：背包查看器（图鉴） ----
+    SK.annoyingvillagers_av_inventory_viewer = { name: '武器图鉴', cd: 1, run: function (g) {
+      api.menu({ title: '烦人的村民 · 武器图鉴', lines: [
+        '右键 = 武器技能；R = 特殊攻击（相同或独立技能）',
+        '钻石吸引剑：万象吸引 · 钻石爆破剑：排斥冲击',
+        '钩剑：夺械钩索 · 钻石爪：净蚀 · 暗黑盾：暗黑壁垒',
+        '蛇刃长枪/镰斧/黑曜石/Null/恶魔电压等各有独立技能',
+        '部分终极技（如镰斧召龙）在屏幕左上显示剩余时间'
+      ], buttons: [{ label: '关闭' }] });
+    } };
+    SP.annoyingvillagers_av_inventory_viewer = SELF;
+
+    // ---- HV：蛇刃长枪 ----
+    SK.annoyingvillagers_hv_ender_glaive = { name: '虚空弧光斩', cd: 30, run: function (g) {
+      const p = g.player.pos, lk = look(g); sndAv('entity/weapon/sword_swing5.ogg', 0.9); sndHv('laser_blast_2.ogg', 0.8);
+      vfx({ type: 'slash', col: COL.cyan, dur: 620, angle: 0.05, sweep: 2.9, size: 0.42, aspectY: 0.55 });
+      vfx({ type: 'thrust', col: COL.purple, dur: 480, dx: 0.9, dy: -0.15, len: 0.95, w: 0.03 });
+      vfx({ type: 'ring', col: COL.violet, dur: 600, oy: 30, maxR: 0.5, ratio: 0.2, spikes: 16 });
+      let n = 0;
+      for (let d = 1.5; d <= 13; d += 1.2) for (let side = -1; side <= 1; side += 2) {
+        const x = p[0] + lk[0] * d - lk[2] * side * 0.8, z = p[2] + lk[2] * d + lk[0] * side * 0.8, y = p[1] + 1 + Math.sin(d) * 0.2;
+        pc(g, 'effect', x, y, z, 0, 0.04, 0, COL.cyan); if (rnd() < 0.5) pc(g, 'effect', x, y, z, 0, 0.04, 0, COL.purple);
+      }
+      for (const o of nearby(g, p[0] + lk[0] * 6, p[1] + 1, p[2] + lk[2] * 6, 8, (e) => e.hurt)) {
+        const e = o.e, ax = e.pos[0] - p[0], az = e.pos[2] - p[2], along = ax * lk[0] + az * lk[2];
+        if (along < 0 || along > 14) continue;
+        hurt(g, e, 14); launch(g, e, lk[0] * 0.5, 0.35, lk[2] * 0.5); n++;
+        burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.cyan, 16, 0.25, 'critical');
+      }
+      api.message('虚空弧光斩：横扫前方 ' + n + ' 个敌人', '#7FE8FF');
+    } };
+    SP.annoyingvillagers_hv_ender_glaive = SELF;
+
+    // ---- HV：末影屠戮者镰斧 ----
+    SK.annoyingvillagers_hv_ender_slayer_scythe = { name: '龙之雷霆光束', cd: 10, run: function (g) {
+      const p = g.player.pos, lk = look(g), list = nearby(g, p[0], p[1] + 1, p[2], 34, (e) => e.hurt);
+      sndHv('entity/dragon/thunder_shoot.ogg', 1.0); sndHv('entity/dragon/thunder_breath.ogg', 0.7);
+      let target = null, best = 1e9;
+      for (const o of list) { const e = o.e, ax = e.pos[0] - p[0], az = e.pos[2] - p[2], along = ax * lk[0] + az * lk[2]; if (along < 0 || along > 32) continue; const ang = Math.abs(Math.atan2(ax * -lk[2] + az * lk[0], ax * lk[0] + az * lk[2])); if (ang < 0.5 && along < best) { best = along; target = e; } }
+      if (!target && list.length) target = list[0].e;
+      const tx = target ? target.pos[0] : p[0] + lk[0] * 22, ty2 = target ? target.pos[1] + 1 : p[1] + 1.5, tz = target ? target.pos[2] : p[2] + lk[2] * 22;
+      // 光束从屏幕底部指向目标所在屏幕方向（按视线偏移做近似）
+      const ax = tx - p[0], az = tz - p[2], along = Math.max(1, ax * lk[0] + az * lk[2]), right = ax * -lk[2] + az * lk[0];
+      const bx = clamp(right / along * 0.8, -0.55, 0.55) * (uiRef ? uiRef.w : 300), by = -clamp((ty2 - (p[1] + 1.55)) / along * 0.8, -0.4, 0.4) * (uiRef ? uiRef.h : 200);
+      vfx({ type: 'beam', col: COL.purple, dur: 800, x0: 0, y0: 0.86, x1: bx, y1: by, w: 0.11 });
+      vfx({ type: 'bolt', col: COL.violet, dur: 600, x0: bx, y0: -10, x1: bx, y1: by });
+      vfx({ type: 'flashLight', col: COL.violet, dur: 380, a: 0.4 });
+      let n = 0;
+      if (target) { hurt(g, target, 12); bolt(g, target.pos[0], target.pos[1], target.pos[2]); burst(g, target.pos[0], target.pos[1] + 1.2, target.pos[2], COL.violet, 30, 0.32, 'critical'); n++; }
+      for (let d = 2; d < along - 1; d += 2) {
+        const t = d / along, x = p[0] + ax * t, z = p[2] + az * t, y = p[1] + 1.2 + (ty2 - p[1] - 1.2) * t;
+        pc(g, 'effect', x, y, z, 0, 0.03, 0, COL.violet); pc(g, 'effect', x, y, z, 0.03, 0.01, 0.03, COL.pink);
+        for (const o of nearby(g, x, y, z, 1.8, (e) => e.hurt)) { if (o.e === target) continue; if (hurt(g, o.e, 8)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.violet, 10, 0.2, 'critical'); } }
+      }
+      api.message('龙之雷霆光束：贯穿 ' + (n || 0) + ' 个目标！', '#C58CFF');
+    } };
+    SP.annoyingvillagers_hv_ender_slayer_scythe = { name: '召唤末影龙', cd: 120, run: function (g) {
+      const s = ST();
+      if (isDragon()) { s.dragonUntil = 0; api.message('末影龙已召回（冷却仍在计时）', '#AAAAAA'); return; }
+      s.dragonUntil = now() + 90000; s.dragonNext = now() + 600;
+      sndHv('entity/dragon/death.ogg', 0.35, 1.3); sndHv('laser_blast_2.ogg', 0.9); sndHv('elite_phase_release.ogg', 0.7);
+      vfx({ type: 'dragon', col: COL.violet, dur: 1700, y: 0.24, s: 1.15 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 700, a: 0.55 }); vfx({ type: 'banner', col: COL.violet, dur: 2200, text: '末影龙 · 降临', sub: '90 秒内自动以龙之雷霆轰击敌人' });
+      const p = g.player.pos; ringP(g, p[0], p[1] + 0.2, p[2], 4, COL.violet, 50); burst(g, p[0], p[1] + 3, p[2], COL.pink, 40, 0.4, 'portal');
+      api.message('末影龙已被召唤，将自动轰击附近的敌人！', '#C58CFF');
+    } };
+
+    // ---- HV：暗影黑曜石剑 ----
+    SK.annoyingvillagers_hv_shadow_obsidian_sword = { name: '暗影黑曜石猛击', cd: 30, run: function (g) {
+      const p = g.player.pos, lk = look(g); sndHv('entity/elite_herobrine/sledge_hammer.ogg', 0.9); sndAv('ground_slam2.ogg', 0.9);
+      vfx({ type: 'pillar', col: COL.dark, dur: 900, n: 5, jitter: true }); vfx({ type: 'crack', col: COL.purple, dur: 800 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 500, a: 0.5 });
+      const tx = p[0] + lk[0] * 3, tz = p[2] + lk[2] * 3; let n = 0;
+      for (const o of nearby(g, tx, p[1] + 1, tz, 5.2, (e) => e.hurt)) { const e = o.e; hurt(g, e, 18); launch(g, e, (e.pos[0] - tx) / 3 * 0.6, 0.95, (e.pos[2] - tz) / 3 * 0.6); n++; burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.purple, 22, 0.3, 'explosion'); }
+      burst(g, tx, p[1] + 0.5, tz, COL.dark, 46, 0.4, 'poof'); ringP(g, tx, p[1] + 0.15, tz, 3.4, COL.violet, 44);
+      api.message('暗影黑曜石猛击：命中 ' + n + ' 个敌人', '#C58CFF');
+    } };
+    SP.annoyingvillagers_hv_shadow_obsidian_sword = { name: '投掷暗影黑曜石柱', cd: 10, run: function (g) {
+      const p = g.player.pos, lk = look(g); sndHv('entity/shadow_herobrine/obsidian_machine_gun.ogg', 0.8); sndAv('ob_place1.ogg', 0.9);
+      vfx({ type: 'pillar', col: COL.violet, dur: 800, n: 1, jitter: true }); sndHv('obsidian_place.ogg', 0.8);
+      let hit = 0;
+      for (let d = 2; d <= 14; d += 1.5) {
+        const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d;
+        pc(g, 'effect', x, y, z, 0, 0.02, 0, COL.violet); pc(g, 'effect', x, y, z, 0, 0.02, 0, COL.dark);
+        for (const o of nearby(g, x, y, z, 1.7, (e) => e.hurt)) { if (hit++ > 12) break; hurt(g, o.e, 11); launch(g, o.e, lk[0] * 0.3, 0.8, lk[2] * 0.3); burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.violet, 14, 0.25, 'explosion'); }
+      }
+      api.message('投掷暗影黑曜石柱！', '#C58CFF');
+    } };
+
+    // ---- HV：暗影黑曜石柱 / 黑曜石 / 暗影黑曜石 ----
+    function pillarWall(col, long) {
+      return { name: long ? '长柱攻击' : '黑曜石柱墙', cd: 30, run: function (g) {
+        const p = g.player.pos, lk = look(g), bx = p[0] + lk[0] * 4, bz = p[2] + lk[2] * 4;
+        sndAv('ob_place' + (1 + Math.floor(rnd() * 3)) + '.ogg', 0.9); sndAv('ground_slam1.ogg', 0.8);
+        vfx({ type: 'pillar', col: col, dur: 1000, n: long ? 3 : 6, jitter: true }); vfx({ type: 'crack', col: col, dur: 900 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 480, a: 0.45 });
+        let n = 0;
+        for (let i = 0; i < 7; i++) {
+          const off = (i - 3) * 1.5, x = bx - lk[2] * off, z = bz + lk[0] * off;
+          burst(g, x, p[1] + 0.3, z, col, 12, 0.2, 'poof');
+          for (const o of nearby(g, x, p[1] + 1, z, long ? 3.2 : 1.9, (e) => e.hurt)) { hurt(g, o.e, long ? 16 : 10); launch(g, o.e, 0, 0.9, 0); n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], col, 12, 0.25, 'critical'); }
+        }
+        api.message((long ? '长柱攻击' : '黑曜石柱墙') + '：命中 ' + n + ' 个敌人', '#C58CFF');
+      } };
+    }
+    SK.annoyingvillagers_hv_shadow_obsidian_pillar = pillarWall(COL.violet, false); SP.annoyingvillagers_hv_shadow_obsidian_pillar = pillarWall(COL.purple, true);
+    SK.annoyingvillagers_hv_shadow_obsidian_weapon = pillarWall(COL.dark, false); SP.annoyingvillagers_hv_shadow_obsidian_weapon = pillarWall(COL.purple, true);
+    SK.annoyingvillagers_hv_obsidian_weapon = pillarWall(COL.purple, false); SP.annoyingvillagers_hv_obsidian_weapon = pillarWall(COL.gold, true);
+
+    // ---- HV：基岩 ----
+    SK.annoyingvillagers_hv_bedrock_weapon = { name: '基岩粉碎', cd: 15, run: function (g) {
+      const p = g.player.pos, lk = look(g); sndAv('ground_slam2.ogg', 1.0); sndAv('heavy_hit.ogg', 0.9);
+      vfx({ type: 'ring', col: COL.gray, dur: 760, ratio: 0.36, thick: 0.05, spikes: 30 }); vfx({ type: 'crack', col: COL.gray, dur: 800 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 450, a: 0.35 });
+      const tx = p[0] + lk[0] * 2.5, tz = p[2] + lk[2] * 2.5; let n = 0;
+      for (const o of nearby(g, tx, p[1] + 1, tz, 5, (e) => e.hurt)) { const e = o.e; hurt(g, e, 15); launch(g, e, (e.pos[0] - tx) / 3 * 0.5, 0.7, (e.pos[2] - tz) / 3 * 0.5); n++; burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.gray, 18, 0.3, 'explosion'); }
+      burst(g, tx, p[1] + 0.4, tz, COL.gray, 40, 0.35, 'poof'); ringP(g, tx, p[1] + 0.15, tz, 3.8, COL.gray, 40);
+      api.message('基岩粉碎：震飞 ' + n + ' 个敌人', '#DDDDDD');
+    } };
+    SP.annoyingvillagers_hv_bedrock_weapon = { name: '基岩天崩', cd: 60, run: function (g) {
+      const p = g.player.pos; sndAv('ground_slam1.ogg', 1.0); sndAv('ground_slam2.ogg', 1.0); sndHv('entity/dragon/step4.ogg', 0.8);
+      vfx({ type: 'ring', col: COL.gray, dur: 900, maxR: 0.75, ratio: 0.38, thick: 0.055, spikes: 40 }); vfx({ type: 'pillar', col: COL.gray, dur: 1100, n: 7, jitter: true }); vfx({ type: 'flashLight', col: COL.white, dur: 600, a: 0.55 });
+      let n = 0; for (const o of nearby(g, p[0], p[1] + 1, p[2], 10, (e) => e.hurt)) { hurt(g, o.e, 22); launch(g, o.e, 0, 1.1, 0); bolt(g, o.e.pos[0], o.e.pos[1], o.e.pos[2]); n++; }
+      for (let i = 0; i < 7; i++) { const a = i / 7 * TAU, x = p[0] + Math.cos(a) * 5.5, z = p[2] + Math.sin(a) * 5.5; burst(g, x, p[1] + 0.5, z, COL.gray, 26, 0.4, 'explosion'); ringP(g, x, p[1] + 0.15, z, 1.8, COL.white, 20); }
+      api.message('基岩天崩：大地崩裂，命中 ' + n + ' 个敌人！', '#FFFFFF');
+    } };
+
+    // ---- HV：Null 武器 ----
+    SK.annoyingvillagers_hv_null_weapon = { name: '释放 Null 武器', cd: 30, run: function (g) {
+      const s = ST();
+      if (s.nullCharge < 20) { api.message('Null 充能不足（' + Math.round(s.nullCharge) + '/20）：近战命中会积累充能', '#FF8CD9'); setCd('annoyingvillagers_hv_null_weapon', 1); return; }
+      const blades = Math.min(5, Math.floor(s.nullCharge / 20));
+      s.nullCharge = 0;
+      sndHv('elite_phase_release.ogg', 0.9); sndAv('electric_shoot.ogg', 0.8);
+      vfx({ type: 'vortex', col: COL.violet, dur: 900 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 500, a: 0.5 });
+      vfx({ type: 'banner', col: COL.violet, dur: 1500, text: 'Null · 武器释放', sub: blades + ' 件虚空武器' });
+      const p = g.player.pos, list = nearby(g, p[0], p[1] + 1, p[2], 18, (e) => e.hurt);
+      const names = ['Null的剑', 'Null的镐', 'Null的锄', 'Null的斧', 'Null的铲'];
+      for (let i = 0; i < blades; i++) {
+        const t = list.length ? list[i % list.length].e : null;
+        if (t) { hurt(g, t, 7); burst(g, t.pos[0], t.pos[1] + 1.2, t.pos[2], COL.violet, 18, 0.28, 'critical'); launch(g, t, 0, 0.35, 0); }
+        api.message('▶ 释放 ' + names[Math.min(4, i)], '#C58CFF');
+      }
+      for (let i = 0; i < 30; i++) { const a = i / 30 * TAU; pc(g, 'effect', p[0] + Math.cos(a) * 1.4, p[1] + 1 + (rnd() - 0.5), p[2] + Math.sin(a) * 1.4, 0, 0.05, 0, i % 2 ? COL.violet : COL.pink); }
+    } };
+    SP.annoyingvillagers_hv_null_weapon = SELF;
+
+    function nullSlash(cd, dmg) {
+      return { name: '虚空裂斩', cd: cd, run: function (g) {
+        const p = g.player.pos, lk = look(g); sndAv('electric_shoot.ogg', 0.7); vfx({ type: 'cross', col: COL.violet, dur: 480, angle: -0.9, spread: 1.5, size: 0.34 });
+        let n = 0; for (let d = 1.5; d <= 9; d += 1.5) { const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d; pc(g, 'effect', x, y, z, 0, 0.03, 0, COL.violet); for (const o of nearby(g, x, y, z, 1.9, (e) => e.hurt)) { if (hurt(g, o.e, dmg)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.violet, 14, 0.25, 'critical'); launch(g, o.e, 0, 0.4, 0); } } }
+        api.message('虚空裂斩：命中 ' + n + ' 个敌人', '#B58CFF');
+      } };
+    }
+    SK.annoyingvillagers_hv_null_sword = nullSlash(6, 9); SP.annoyingvillagers_hv_null_sword = SELF;
+    SK.annoyingvillagers_hv_null_axe = nullSlash(6, 11); SP.annoyingvillagers_hv_null_axe = SELF;
+    SK.annoyingvillagers_hv_null_pickaxe = nullSlash(5, 7); SP.annoyingvillagers_hv_null_pickaxe = SELF;
+    SK.annoyingvillagers_hv_null_shovel = nullSlash(5, 7); SP.annoyingvillagers_hv_null_shovel = SELF;
+    SK.annoyingvillagers_hv_null_hoe = nullSlash(5, 6); SP.annoyingvillagers_hv_null_hoe = SELF;
+
+    // ---- HV：恶魔电压掠夺者之刃 ----
+    SK.annoyingvillagers_hv_demoniac_voltage_reaver = { name: '恶魔电压斩', cd: 8, run: function (g) {
+      if (isAwake()) {
+        setCd('annoyingvillagers_hv_demoniac_voltage_reaver', 3);
+        sndAv('entity/hit/clash' + (5 + Math.floor(rnd() * 10)) + '.ogg', 0.9); vfx({ type: 'shield', col: COL.crimson, dur: 800 }); vfx({ type: 'sparkle', col: COL.crimson, dur: 700 });
+        try { g.player.addEffect('resistance', 0, 40); } catch (e) { }
+        let n = 0; const p = g.player.pos; for (const o of nearby(g, p[0], p[1] + 1, p[2], 4.5, (e) => e.hurt)) { hurt(g, o.e, 9); launch(g, o.e, 0, 0.5, 0); n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.crimson, 12, 0.25, 'critical'); }
+        api.message('蛇刃防御：反击周围 ' + n + ' 个敌人', '#FF6B7A'); return;
+      }
+      const p = g.player.pos, lk = look(g); sndAv('electric_shoot.ogg', 0.9); sndAv('ender_shot.ogg', 0.7);
+      vfx({ type: 'cross', col: COL.crimson, dur: 560, angle: -0.7, spread: 1.4, size: 0.4 }); vfx({ type: 'bolt', col: COL.crimson, dur: 420, x0: -40, y0: -10, x1: 60, y1: 10 });
+      let n = 0;
+      for (let d = 1.5; d <= 10; d += 1.4) {
+        const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d;
+        pc(g, 'effect', x, y, z, 0, 0.04, 0, COL.crimson); pc(g, 'effect', x, y, z, 0.04, 0, 0.04, COL.violet);
+        if (rnd() < 0.35) pc(g, 'flame', x, y, z, 0, 0.03, 0);
+        for (const o of nearby(g, x, y, z, 2.0, (e) => e.hurt)) { if (hurt(g, o.e, 12)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.crimson, 18, 0.3, 'critical'); if (rnd() < 0.4) bolt(g, o.e.pos[0], o.e.pos[1], o.e.pos[2]); } }
+      }
+      api.message('恶魔电压斩：命中 ' + n + ' 个敌人', '#FF5C70');
+    } };
+    SP.annoyingvillagers_hv_demoniac_voltage_reaver = { name: '第二形态 · 解放', cd: 60, run: function (g) {
+      ST().awakenUntil = now() + 30000;
+      sndHv('entity/elite_herobrine/second_form_release.ogg', 1.0); sndHv('elite_form_transform.ogg', 0.9); sndAv('electric_shoot.ogg', 0.9);
+      vfx({ type: 'flash', col: COL.crimson, dur: 800, a: 0.6 }); vfx({ type: 'cross', col: COL.crimson, dur: 900, angle: -0.7, spread: 1.5, size: 0.5 }); vfx({ type: 'vortex', col: COL.crimson, dur: 1400 });
+      vfx({ type: 'banner', col: COL.crimson, dur: 2400, text: '第二形态 · 恶魔电压掠夺者', sub: '30 秒内攻击附带蛇刃雷电；右键 = 蛇刃防御' });
+      const p = g.player.pos; burst(g, p[0], p[1] + 1, p[2], COL.crimson, 46, 0.4, 'explosion'); ringP(g, p[0], p[1] + 0.2, p[2], 3.5, COL.crimson, 44);
+      for (const o of nearby(g, p[0], p[1] + 1, p[2], 6, (e) => e.hurt)) { hurt(g, o.e, 6); launch(g, o.e, 0, 0.5, 0); }
+      api.message('第二形态已解放！30 秒内攻击附带雷电伤害', '#FF5C70');
+    } };
+
+    // ---- HV：黑锤 ----
+    SK.annoyingvillagers_hv_obsidian_sledgehammer = { name: '毁灭重击', cd: 15, run: function (g) {
+      const p = g.player.pos, lk = look(g), tx = p[0] + lk[0] * 2.8, tz = p[2] + lk[2] * 2.8;
+      sndHv('entity/elite_herobrine/sledge_hammer.ogg', 1.0); sndAv('ground_slam1.ogg', 0.9); sndAv('heavy_hit.ogg', 0.9);
+      vfx({ type: 'crack', col: COL.purple, dur: 850 }); vfx({ type: 'ring', col: COL.violet, dur: 650, oy: 50, maxR: 0.52, ratio: 0.28, spikes: 26 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 400, a: 0.4 });
+      let n = 0;
+      for (const o of nearby(g, tx, p[1] + 1, tz, 4.8, (e) => e.hurt)) {
+        const e = o.e; hurt(g, e, 18); launch(g, e, 0, 0.85, 0); setTimeout(function () { try { if (!e.dead) launch(g, e, 0, -1.3, 0); } catch (err) { } }, 380); n++;
+        burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.purple, 20, 0.3, 'explosion');
+      }
+      burst(g, tx, p[1] + 0.3, tz, COL.dark, 44, 0.38, 'poof'); ringP(g, tx, p[1] + 0.15, tz, 3.2, COL.violet, 40);
+      api.message('毁灭重击：把 ' + n + ' 个敌人砸入地面', '#C58CFF');
+    } };
+    SP.annoyingvillagers_hv_obsidian_sledgehammer = { name: '重力冲击', cd: 60, run: function (g) {
+      const p = g.player.pos; sndHv('heavy_attack_start.ogg', 0.9); sndAv('ground_slam2.ogg', 1.0); sndHv('entity/elite_herobrine/sledge_hammer.ogg', 0.8);
+      vfx({ type: 'ring', col: COL.violet, dur: 1000, maxR: 0.8, ratio: 0.3, thick: 0.045, spikes: 36 }); vfx({ type: 'vortex', col: COL.dark, dur: 1300 }); vfx({ type: 'crack', col: COL.violet, dur: 1000 });
+      vfx({ type: 'banner', col: COL.violet, dur: 1700, text: '重力冲击', sub: '万物坠地' });
+      let n = 0;
+      for (const o of nearby(g, p[0], p[1] + 1, p[2], 13, (e) => e.hurt)) {
+        const e = o.e, dx = p[0] - e.pos[0], dz = p[2] - e.pos[2], d = Math.hypot(dx, dz) || 1;
+        hurt(g, e, 9); launch(g, e, dx / d * 0.25, -1.35, dz / d * 0.25); n++;
+        burst(g, e.pos[0], e.pos[1] + 1.5, e.pos[2], COL.violet, 16, 0.2, 'portal');
+      }
+      for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; ringP(g, p[0] + Math.cos(a) * 4, p[1] + 0.15, p[2] + Math.sin(a) * 4, 1.2, COL.violet, 12); }
+      api.message('重力冲击：' + n + ' 个敌人被强行拉向地面', '#C58CFF');
+    } };
+
+    // ---- HV：末影之盾 ----
+    SK.annoyingvillagers_hv_ender_aegis = { name: '格挡 / 集中冲击波', cd: 4, run: function (g) {
+      const s = ST();
+      if (isSecond()) {
+        setCd('annoyingvillagers_hv_ender_aegis', 4);
+        const p = g.player.pos, lk = look(g); sndHv('laser_blast_2.ogg', 0.8); vfx({ type: 'beam', col: COL.cyan, dur: 600, x0: 0, y0: 0.82, x1: 0, y1: -8, w: 0.075 });
+        let n = 0; for (let d = 2; d <= 16; d += 1.6) { const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d; for (const o of nearby(g, x, y, z, 2, (e) => e.hurt)) { if (hurt(g, o.e, 14)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.cyan, 14, 0.25, 'critical'); } } }
+        api.message('第二形态：集中冲击波贯穿 ' + n + ' 个敌人', '#7FE8FF'); return;
+      }
+      if (s.aegisCharge >= 100) {
+        s.aegisCharge = 0; s.secondUntil = now() + 30000; s.guardUntil = now() + 30000;
+        sndHv('elite_form_transform.ogg', 0.9); sndHv('elite_phase_release.ogg', 0.9);
+        vfx({ type: 'shield', col: COL.cyan, dur: 1100 }); vfx({ type: 'flashLight', col: COL.cyan, dur: 700, a: 0.55 }); vfx({ type: 'banner', col: COL.cyan, dur: 2300, text: '末影之盾 · 第二形态', sub: '30 秒内格挡伤害 · 右键释放集中冲击波' });
+        api.message('神盾充能已满：进入第二形态 30 秒！', '#7FE8FF'); return;
+      }
+      s.guardUntil = now() + 3500;
+      vfx({ type: 'shield', col: COL.cyan, dur: 900 }); sndAv('entity/hit/clash' + (10 + Math.floor(rnd() * 10)) + '.ogg', 0.6);
+      api.message('末影之盾格挡中（3.5 秒）：格挡伤害为护盾充能（' + Math.round(s.aegisCharge) + '/100）', '#7FE8FF');
+    } };
+    SP.annoyingvillagers_hv_ender_aegis = { name: '宙斯盾冲击', cd: 2, run: function (g) {
+      const s = ST();
+      if (s.aegisCharge < 40) { api.message('神盾充能不足（' + Math.round(s.aegisCharge) + '/40）：格挡伤害可充能', '#AAAAAA'); setCd('R:annoyingvillagers_hv_ender_aegis', 1); return; }
+      s.aegisCharge -= 40;
+      const p = g.player.pos; sndHv('entity/dragon/thunder_shoot.ogg', 0.7); sndHv('laser_blast_2.ogg', 0.8);
+      vfx({ type: 'shield', col: COL.cyan, dur: 750 }); vfx({ type: 'ring', col: COL.cyan, dur: 700, oy: 30, maxR: 0.6, ratio: 0.35, spikes: 32 });
+      let n = 0; for (const o of nearby(g, p[0], p[1] + 1, p[2], 8, (e) => e.hurt)) { const e = o.e, dx = e.pos[0] - p[0], dz = e.pos[2] - p[2], d = Math.hypot(dx, dz) || 1; hurt(g, e, 12); launch(g, e, dx / d * 0.9, 0.5, dz / d * 0.9); n++; burst(g, e.pos[0], e.pos[1] + 1, e.pos[2], COL.cyan, 16, 0.25, 'critical'); }
+      api.message('宙斯盾冲击：震退 ' + n + ' 个敌人', '#7FE8FF');
+    } };
+
+    // ---- HV：守护者之斧 ----
+    SK.annoyingvillagers_hv_warden_axe = { name: '音波冲击', cd: 20, run: function (g) {
+      const p = g.player.pos, lk = look(g); sndHv('entity/dragon/thunder_breath.ogg', 0.55, 1.4); sndAv('entity/weapon/whoosh_sharp.ogg', 0.8);
+      vfx({ type: 'thrust', col: COL.cyan, dur: 600, dx: 0.95, dy: -0.1, len: 0.95, w: 0.045 }); vfx({ type: 'ring', col: COL.cyan, dur: 650, oy: 10, maxR: 0.55, ratio: 0.45, spikes: 18 });
+      vfx({ type: 'flashLight', col: COL.cyan, dur: 320, a: 0.32 });
+      let n = 0;
+      for (let d = 1.5; d <= 14; d += 1.5) {
+        const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d;
+        for (let a = 0; a < 6; a++) { const an = a / 6 * TAU; pc(g, 'effect', x + Math.cos(an) * 0.5, y + Math.sin(an) * 0.5, z + Math.sin(an) * 0.3, 0, 0.02, 0, COL.cyan); }
+        for (const o of nearby(g, x, y, z, 2.1, (e) => e.hurt)) { if (hurt(g, o.e, 13)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.cyan, 14, 0.22, 'critical'); if (o.e.addEffect) try { o.e.addEffect('slowness', 1, 60); } catch (err) { } } }
+      }
+      api.message('音波冲击：穿透 ' + n + ' 个敌人并使其迟缓', '#7FFFE0');
+    } };
+    SP.annoyingvillagers_hv_warden_axe = { name: '幽匿尖啸', cd: 45, run: function (g) {
+      const p = g.player.pos; sndHv('entity/elite_herobrine/you_can_not_stop_me.ogg', 0.4, 1.3); sndAv('ground_slam1.ogg', 0.9); sndHv('entity/dragon/thunder_breath.ogg', 0.7, 1.2);
+      vfx({ type: 'ring', col: COL.cyan, dur: 1000, maxR: 0.85, ratio: 0.42, thick: 0.045, spikes: 46 }); vfx({ type: 'flashLight', col: COL.cyan, dur: 450, a: 0.45 });
+      vfx({ type: 'banner', col: COL.cyan, dur: 1700, text: '幽匿尖啸', sub: '音波风暴' });
+      let n = 0; for (const o of nearby(g, p[0], p[1] + 1, p[2], 11, (e) => e.hurt)) { hurt(g, o.e, 10); launch(g, o.e, 0, 0.45, 0); n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.cyan, 14, 0.25, 'critical'); }
+      ringP(g, p[0], p[1] + 0.2, p[2], 5, COL.cyan, 50); ringP(g, p[0], p[1] + 0.2, p[2], 8, COL.jade, 60);
+      api.message('幽匿尖啸：震荡 ' + n + ' 个敌人', '#7FFFE0');
+    } };
+
+    // ---- HV：Him 末影之眼 ----
+    SK.annoyingvillagers_hv_herobrine_ender_eye = { name: '暗影黑曜石柱 · 三连', cd: 20, run: function (g) {
+      const p = g.player.pos, lk = look(g), list = nearby(g, p[0] + lk[0] * 6, p[1] + 1, p[2] + lk[2] * 6, 18, (e) => e.hurt);
+      sndHv('portal_summon.ogg', 0.7); sndAv('ob_place2.ogg', 0.8);
+      vfx({ type: 'pillar', col: COL.violet, dur: 850, n: 3, jitter: true }); vfx({ type: 'flash', col: [16, 6, 28], dur: 400, a: 0.4 });
+      for (let i = 0; i < 3; i++) {
+        const t = list[i] ? list[i].e : null;
+        if (t) { hurt(g, t, 10); launch(g, t, 0, 0.7, 0); burst(g, t.pos[0], t.pos[1] + 0.5, t.pos[2], COL.violet, 22, 0.3, 'poof'); ringP(g, t.pos[0], t.pos[1] + 0.2, t.pos[2], 1.8, COL.violet, 20); }
+        else { const a = (i - 1) * 0.5, x = p[0] + lk[0] * 8 - lk[2] * a * 4, z = p[2] + lk[2] * 8 + lk[0] * a * 4; burst(g, x, p[1] + 0.5, z, COL.violet, 22, 0.3, 'poof'); ringP(g, x, p[1] + 0.2, z, 1.8, COL.violet, 20); }
+      }
+      api.message('发射 3 根暗影黑曜石柱！', '#C58CFF');
+    } };
+    SP.annoyingvillagers_hv_herobrine_ender_eye = SELF;
+
+    // ---- HV：附魔末影珍珠 / 转运体片段 / Herobrine 披风 ----
+    function tpForward(g, dist, col, withShield) {
+      const p = g.player.pos, lk = look(g), tx = p[0] + lk[0] * dist, tz = p[2] + lk[2] * dist; let ty = null;
+      try { ty = api.world.surfaceY(Math.floor(tx), Math.floor(tz)); } catch (e) { }
+      if (ty === null || Math.abs(ty - (p[1] + 20)) > 60) ty = p[1] + ((g.world && g.world.minY) || 0);
+      burst(g, p[0], p[1] + 1, p[2], COL.purple, 26, 0.3, 'portal');
+      try { api.player.teleport(tx, ty + 1, tz); } catch (e) { }
+      try { g.player.addEffect('slow_falling', 0, 120); } catch (e) { }
+      if (withShield) { try { g.player.addEffect('resistance', 0, 100); } catch (e) { } }
+      burst(g, tx, ty + 1, tz, col, 26, 0.3, 'portal');
+    }
+    SK.annoyingvillagers_hv_enchanted_ender_pearl = { name: '附魔传送', cd: 3, run: function (g) {
+      sndHv('laser_blast_2.ogg', 0.3, 1.6); vfx({ type: 'flash', col: [16, 6, 28], dur: 300, a: 0.4 }); vfx({ type: 'sparkle', col: COL.purple, dur: 700 });
+      tpForward(g, 12, COL.pink, false);
+      api.message('附魔末影传送：忽略摔落伤害', '#C58CFF');
+    } };
+    SK.annoyingvillagers_hv_transporter_fragment = { name: '传送门', cd: 20, run: function (g) {
+      sndHv('portal_open_01.ogg', 0.9); sndHv('portal_transport.ogg', 0.9);
+      vfx({ type: 'vortex', col: COL.gold, dur: 900 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 500, a: 0.5 });
+      tpForward(g, 14, COL.gold, true); ringP(g, g.player.pos[0], g.player.pos[1] + 0.2, g.player.pos[2], 2.2, COL.gold, 30);
+      api.message('传送门：已传送到前方 14 格', '#FFD24A');
+    } };
+    SK.annoyingvillagers_hv_herobrine_cape = { name: '神之披风 · 腾空', cd: 5, run: function (g) {
+      const p = g.player; sndAv('entity/weapon/whoosh.ogg', 0.8); sndHv('herobrine_arrive.ogg', 0.55);
+      launch(g, p, 0, 0.95, 0); try { p.addEffect('slow_falling', 0, 100); } catch (e) { }
+      vfx({ type: 'ring', col: COL.gold, dur: 600, maxR: 0.45, ratio: 0.3, spikes: 20 }); vfx({ type: 'sparkle', col: COL.gold, dur: 900 });
+      burst(g, p.pos[0], p.pos[1] + 1, p.pos[2], COL.gold, 24, 0.25, 'flame', 0.08);
+      api.message('Herobrine 披风：腾空并缓降', '#FFD24A');
+    } };
+
+    // 右键与 R 共用同一技能的武器
+    for (const k in SP) {
+      if (SP[k] === SELF) SP[k] = SK[k];
+      else if (typeof SP[k] === 'string' && SK[SP[k]]) SP[k] = SK[SP[k]];
+    }
+
+    // ---- 释放技能 ----
+    function runSkill(id, sk) {
+      const left = cdLeft(id);
+      if (left > 0.05) { say('「' + sk.name + '」冷却中：' + left.toFixed(1) + ' 秒', '#AAAAAA'); return; }
+      setCd(id, sk.cd || 1);
+      try { sk.run(live() || api.raw.game); } catch (e) { try { console.warn('[烦人的村民] 技能出错 ' + id, e); } catch (e2) { } }
+    }
+    // 注：api.message 只有两个参数（text,color），修正包装
+    function say(text, color, icon) { try { api.message(text, color || '#FFFFFF'); } catch (e) { } }
+    function cast(kind, key) {
+      const g = live(); if (!g) return false;
+      if (kind === 'R') {
+        const sp = SP[key];
+        if (sp) { runSkill(sp === SK[key] ? key : 'R:' + key, sp); return true; }
+      }
+      const sk = SK[key];
+      if (sk) { runSkill(key, sk); return true; }
+      return false;
+    }
+
+    api.on('use', function (ev) {
+      const g = live(); if (!g) return;
+      const key = ev.held && ev.held.item; if (!key || !SK[key]) return;
+      ev.handled = true;
+      if (g.ui && g.ui.screen) return;
+      cast('use', key);
+    });
+    api.key('special', '烦人的村民：特殊攻击（R）', 'KeyR', function () {
+      const g = live(); if (!g || (g.ui && g.ui.screen)) return;
+      const key = heldKey(g); if (!key) { say('手里没有拿着烦人的村民武器', '#AAAAAA'); return; }
+      if (!cast('R', key)) { if (SK[key]) cast('use', key); else say('这把武器没有特殊攻击', '#AAAAAA'); }
+    });
+
+    // ================= 普通攻击：刀光、命中音效、武器被动 =================
+    const COLOR_BY = [
+      [/attractor|ender_glaive|ender_aegis|herobrine/, COL.cyan], [/ruby|red_/, COL.red], [/jade/, COL.jade], [/golden/, COL.gold],
+      [/shadow|obsidian|demon|ender_slayer|devil|null/, COL.violet], [/bedrock|iron|knife/, COL.gray], [/diamond/, COL.cyan]
+    ];
+    function styleOf(key) { for (const p of COLOR_BY) if (p[0].test(key.replace(/^annoyingvillagers_(av|hv)_/, ''))) return p[1]; return COL.white; }
+    function hasItem(g, key) {
+      try { const inv = g.player.inv; for (const s of inv.slots) { if (s && ITEMS[s.id] && ITEMS[s.id].key === key) return true; } } catch (e) { }
+      return false;
+    }
+    api.on('attack', function (ev) {
+      const g = live(); if (!g) return;
+      const key = heldKey(g); if (!key || (key.indexOf('annoyingvillagers_av_') !== 0 && key.indexOf('annoyingvillagers_hv_') !== 0)) return;
+      const ent = ev.entity && ev.entity._e;
+      const col = styleOf(key), heavy = /battleaxe|greataxe|mace|sledgehammer|bedrock|warblade|laevateinn|greatsword|glaive|scythe|reaver|cleaver/.test(key);
+      const t = now();
+      if (t - lastSwing > 130) {
+        lastSwing = t; swingSnd(heavy);
+        const ang = -0.85 + rnd() * 1.7, kind = rnd();
+        if (heavy) vfx({ type: 'slash', col: col, dur: 430, angle: ang, sweep: 2.6, size: 0.385, thick: 0.07 });
+        else if (kind < 0.4) vfx({ type: 'slash', col: col, dur: 340, angle: ang, sweep: 2.2, size: 0.3, thick: 0.045 });
+        else if (kind < 0.7) vfx({ type: 'cross', col: col, dur: 340, angle: ang, spread: 1.35, size: 0.3 });
+        else vfx({ type: 'thrust', col: col, dur: 300, dx: Math.cos(ang) * 0.9, dy: Math.sin(ang) * 0.35 - 0.15, len: 0.62, w: 0.026 });
+      }
+      if (ent && t - lastHit > 75) { lastHit = t; hitSnd(heavy); vfx({ type: 'burst', col: col, dur: 260, ox: (rnd() - 0.5) * 40, oy: (rnd() - 0.5) * 30 }); }
+      if (ent && ent.pos) burst(g, ent.pos[0], ent.pos[1] + 1.1, ent.pos[2], col, 9, 0.2, 'critical');
+      const s = ST();
+      if (isAwake() && key === 'annoyingvillagers_hv_demoniac_voltage_reaver' && ent) {
+        hurt(g, ent, 4); bolt(g, ent.pos[0], ent.pos[1], ent.pos[2]); vfx({ type: 'bolt', col: COL.crimson, dur: 320, x0: (rnd() - 0.5) * 120, y0: -10, x1: (rnd() - 0.5) * 60, y1: 0 }); burst(g, ent.pos[0], ent.pos[1] + 1.2, ent.pos[2], COL.crimson, 16, 0.25, 'flame');
+      }
+      if ((key === 'annoyingvillagers_hv_obsidian_weapon' || key === 'annoyingvillagers_hv_shadow_obsidian_weapon') && ent && rnd() < 0.25) {
+        hurt(g, ent, 4); launch(g, ent, 0, 0.35, 0);
+        vfx({ type: 'pillar', col: key === 'annoyingvillagers_hv_obsidian_weapon' ? COL.purple : COL.violet, dur: 420, n: 1 }); sndAv('obsidian_hit.ogg', 0.7);
+      }
+      if (ent && hasItem(g, 'annoyingvillagers_hv_null_weapon') && s.nullCharge < 100) {
+        s.nullCharge = Math.min(100, s.nullCharge + 8);
+        if (s.nullCharge >= 20 && rnd() < 0.35) { hurt(g, ent, 2); burst(g, ent.pos[0], ent.pos[1] + 1.2, ent.pos[2], COL.violet, 8, 0.2, 'critical'); }
+      }
+    });
+    let lastSwing = 0, lastHit = 0;
+
+    // 玩家受伤：末影之盾格挡充能
+    api.on('playerDamage', function (ev) {
+      const g = live(); if (!g) return;
+      const s = ST();
+      if (s.guardUntil > now() || isSecond()) {
+        if (hasItem(g, 'annoyingvillagers_hv_ender_aegis')) {
+          const blocked = Math.max(0, +ev.amount || 0) * 0.7;
+          if (blocked > 0) {
+            ev.amount = (+ev.amount || 0) - blocked;
+            if (!isSecond()) s.aegisCharge = Math.min(100, s.aegisCharge + blocked * 9);
+            vfx({ type: 'shield', col: COL.cyan, dur: 360 });
+            if (!isSecond() && s.aegisCharge >= 100) say('神盾充能已满！右键进入第二形态', '#7FE8FF');
+          }
+        }
+      }
+    });
+
+    // ================= 每 tick：持续型终极技 =================
+    let tickN = 0;
+    api.on('tick', function () {
+      const g = live(); if (!g) return;
+      tickN++;
+      const s = ST(), p = g.player.pos, t = now();
+      if (isDragon()) {
+        if (tickN % 3 === 0) {
+          const a = tickN * 0.12, cx = p[0] + Math.cos(a) * 5, cz = p[2] + Math.sin(a) * 5, cy = p[1] + 5 + Math.sin(a * 1.7) * 1.2;
+          for (let i = 0; i < 3; i++) pc(g, 'effect', cx + (rnd() - 0.5) * 2.5, cy + (rnd() - 0.5), cz + (rnd() - 0.5) * 2.5, 0, -0.02, 0, i % 2 ? COL.violet : COL.pink);
+        }
+        if (t >= s.dragonNext) {
+          s.dragonNext = t + 1200;
+          const list = nearby(g, p[0], p[1] + 1, p[2], 26, (e) => e.hurt && e.T && e.T.hostile);
+          if (list.length) {
+            const e = list[0].e; hurt(g, e, 10); bolt(g, e.pos[0], e.pos[1], e.pos[2]);
+            burst(g, e.pos[0], e.pos[1] + 1.2, e.pos[2], COL.violet, 24, 0.32, 'critical'); ringP(g, e.pos[0], e.pos[1] + 0.2, e.pos[2], 2.2, COL.violet, 22);
+            sndHv('entity/dragon/thunder_shoot.ogg', 0.55);
+          }
+        }
+      } else if (s.dragonUntil) { s.dragonUntil = 0; say('末影龙已返回', '#AAAAAA'); }
+      if (s.awakenUntil > t && tickN % 3 === 0) {
+        for (let i = 0; i < 2; i++) { const a = rnd() * TAU, r = 1.2 + rnd() * 1.2; pc(g, 'effect', p[0] + Math.cos(a) * r, p[1] + rnd() * 2.2, p[2] + Math.sin(a) * r, 0, 0.03, 0, i ? COL.crimson : COL.violet); }
+      }
+      if (s.secondUntil > t && tickN % 3 === 0) {
+        const a = tickN * 0.2; for (let i = 0; i < 2; i++) { const an = a + i * PI; pc(g, 'effect', p[0] + Math.cos(an) * 1.1, p[1] + 1 + Math.sin(a * 2) * 0.5, p[2] + Math.sin(an) * 1.1, 0, 0.03, 0, COL.cyan); }
+      }
+      if (tickN % 10 === 0 && s.cd) { for (const k in s.cd) if (s.cd[k] < t - 60000) delete s.cd[k]; }
+    });
+
+    // ================= HUD：技能条、充能条、终极技计时、屏幕特效、触屏按钮 =================
+    let btnRect = null;
+    function fmtCd(sec) { return sec >= 10 ? Math.ceil(sec) + 's' : sec.toFixed(1) + 's'; }
+    function drawAura(c, W, H, t, col, strength) {
+      const S0 = Math.min(W, H), cx = W / 2, cy = H / 2; c.save(); c.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const a = t / 700 + i * 2.1, rx = S0 * (0.34 + i * 0.035), ry = S0 * (0.3 + i * 0.02);
+        c.beginPath(); c.ellipse(cx, cy + S0 * 0.02, rx, ry, 0.2, a, a + 1.1); c.lineWidth = Math.max(1.5, S0 * 0.014); c.strokeStyle = rgba(col, 0.28 * strength); glow(c, col, 22); c.stroke();
+        c.beginPath(); c.ellipse(cx, cy + S0 * 0.02, rx * 0.97, ry * 0.97, 0.2, a + PI, a + PI + 0.8); c.lineWidth = Math.max(1, S0 * 0.008); c.strokeStyle = rgba([255, 255, 255], 0.2 * strength); c.stroke();
+      }
+      const g2 = c.createRadialGradient(cx, cy, S0 * 0.3, cx, cy, S0 * 0.8);
+      g2.addColorStop(0, rgba(col, 0)); g2.addColorStop(1, rgba(col, (0.14 + 0.05 * Math.sin(t / 160)) * strength)); c.fillStyle = g2; c.fillRect(0, 0, W, H);
+      c.restore(); noGlow(c);
+    }
+    function drawAuraTop(c, W, H, t, col) {
+      c.save(); c.globalCompositeOperation = 'lighter';
+      const g2 = c.createLinearGradient(0, 0, 0, H * 0.3); g2.addColorStop(0, rgba(col, 0.2 + 0.06 * Math.sin(t / 200))); g2.addColorStop(1, rgba(col, 0)); c.fillStyle = g2; c.fillRect(0, 0, W, H * 0.3);
+      c.restore(); noGlow(c);
+    }
+    function drawBanner(c, ui, f, k) {
+      const W = ui.w, H = ui.h, col = f.col || COL.cyan, e = Math.min(1, k * 5), al = k < 0.75 ? 1 : Math.max(0, (1 - k) * 4), cy = Math.round(H * (f.y === undefined ? 0.28 : f.y));
+      c.save(); c.globalCompositeOperation = 'source-over';
+      const gr = c.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.2, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.8, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      c.globalAlpha = al * 0.9; c.fillStyle = gr; c.fillRect(0, cy - 24, W, 48); c.globalAlpha = 1;
+      c.globalCompositeOperation = 'lighter';
+      for (const yy of [cy - 24, cy + 24]) { const g2 = c.createLinearGradient(0, 0, W, 0); g2.addColorStop(0, rgba(col, 0)); g2.addColorStop(0.5, rgba(col, al * 0.95)); g2.addColorStop(1, rgba(col, 0)); c.fillStyle = g2; c.fillRect(W * 0.08, yy, W * 0.84 * e, 1.5); }
+      noGlow(c); c.restore();
+      c.save(); const sc = 1.3 + (1 - e) * 0.6; c.translate(W / 2, cy - 12); c.scale(sc, sc); c.globalAlpha = al;
+      c.shadowColor = 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')'; c.shadowBlur = 14;
+      ui.centerText(f.text, 0, -5, '#FFFFFF');
+      c.restore();
+      if (f.sub) { c.save(); c.globalAlpha = al * 0.9; c.fillStyle = '#D8DCE8'; ui.centerText(f.sub, Math.round(W / 2), cy + 12, '#D8DCE8'); c.restore(); }
+    }
+    api.on('hud', function (ui) {
+      uiRef = ui;
+      const g = live();
+      if (!g || !g.player || !g.world) { btnRect = null; return; }
+      const c = ui.ctx, W = ui.w, H = ui.h, t = now(), s = ST();
+      const screen = g.ui && g.ui.screen;
+      const held = heldKey(g);
+      btnRect = null;
+      if (!screen) {
+        if (s.awakenUntil > t) drawAura(c, W, H, t, COL.crimson, 0.9);
+        if (s.secondUntil > t) drawAura(c, W, H, t, COL.cyan, 0.8);
+        if (s.dragonUntil > t) drawAuraTop(c, W, H, t, COL.violet);
+        for (let i = fx.length - 1; i >= 0; i--) {
+          const f = fx[i], k = (t - f.t0) / f.dur;
+          if (k >= 1) { fx.splice(i, 1); continue; }
+          if (k < 0) continue;
+          if (f.type === 'banner') drawBanner(c, ui, f, k);
+          else drawFx(c, ui, f, k);
+        }
+      }
+      if (screen) return;
+      // ---- 技能/充能面板（左侧）----
+      const sk = held && SK[held], sp = held && SP[held], spDiff = sp && sp !== sk;
+      let y = Math.round(H * 0.5), ringRatio = 0;
+      const px = 6, pw = Math.min(150, Math.round(W * 0.46));
+      const panel = (title, col, ratio, right) => {
+        ringRatio = clamp(ratio, 0, 1);
+        c.save(); c.globalCompositeOperation = 'source-over';
+        c.fillStyle = 'rgba(8,10,18,0.62)'; c.fillRect(px, y, pw, 26);
+        c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(px, y + 25, pw, 1);
+        c.fillStyle = col; c.fillRect(px, y, 2, 26);
+        c.fillStyle = 'rgba(255,255,255,0.10)'; c.fillRect(px + 2, y + 20, pw - 2, 3);
+        c.fillStyle = col; c.fillRect(px + 2, y + 20, (pw - 2) * ringRatio, 3);
+        c.restore();
+        ui.text(title, px + 6, y + 3, '#FFFFFF');
+        if (right) ui.text(right, px + pw - 4 - ui.textWidth(right), y + 3, '#D8D8D8');
+        y += 31;
+      };
+      if (held && sk) {
+        const left = cdLeft(held), ok = left <= 0.05;
+        panel((ok ? '◆ ' : '◇ ') + sk.name + (ok ? '' : '  ' + fmtCd(left)), ok ? 'rgb(120,220,255)' : 'rgb(110,120,140)', ok ? 1 : 1 - clamp(left / (sk.cd || 1), 0, 1), sp === sk ? '右键/R' : '右键');
+      }
+      if (held && spDiff) {
+        const left = cdLeft('R:' + held), ok = left <= 0.05;
+        panel((ok ? '★ ' : '☆ ') + sp.name + (ok ? '' : '  ' + fmtCd(left)), ok ? 'rgb(255,190,80)' : 'rgb(120,110,100)', ok ? 1 : 1 - clamp(left / (sp.cd || 1), 0, 1), 'R');
+      }
+      if (hasItem(g, 'annoyingvillagers_hv_null_weapon')) panel('Null充能 ' + Math.round(s.nullCharge) + ' / 100', s.nullCharge >= 20 ? 'rgb(190,120,255)' : 'rgb(110,90,140)', s.nullCharge / 100, s.nullCharge >= 20 ? '可释放' : '');
+      if (hasItem(g, 'annoyingvillagers_hv_ender_aegis')) panel('神盾充能 ' + Math.round(s.aegisCharge) + ' / 100', isSecond() ? 'rgb(90,220,255)' : 'rgb(120,170,220)', s.aegisCharge / 100, isSecond() ? '第二形态 ' + Math.ceil((s.secondUntil - t) / 1000) + 's' : (s.aegisCharge >= 100 ? '可解放' : ''));
+      // 终极技计时（左上）
+      let ty = 8;
+      if (s.awakenUntil > t) { const r = clamp((s.awakenUntil - t) / 30000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(60,8,16,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(255,70,90,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('恶魔电压 · 第二形态 ' + Math.ceil((s.awakenUntil - t) / 1000) + 's', px + 4, ty + 4, '#FFD0D6'); ty += 20; }
+      if (s.dragonUntil > t) { const r = clamp((s.dragonUntil - t) / 90000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(30,10,50,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(190,120,255,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('末影龙 · 存在中 ' + Math.ceil((s.dragonUntil - t) / 1000) + 's', px + 4, ty + 4, '#E2C8FF'); ty += 20; }
+      if (s.secondUntil > t) { const r = clamp((s.secondUntil - t) / 30000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(8,36,50,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(90,220,255,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('末影之盾 · 第二形态 ' + Math.ceil((s.secondUntil - t) / 1000) + 's', px + 4, ty + 4, '#C8F4FF'); ty += 20; }
+      // 右下角技能按钮（与 R 键相同）
+      if (held && (sk || sp)) {
+        const btnR = Math.round(Math.min(W, H) * 0.09), bx = W - btnR - 14, by = Math.round(H * 0.58);
+        btnRect = { x: bx, y: by, w: btnR, h: btnR };
+        const actKind = sp ? 'R' : 'use', actId = sp ? (sp === sk ? held : 'R:' + held) : held, left = cdLeft(actId), ok = left <= 0.05;
+        c.save(); c.globalCompositeOperation = 'source-over';
+        c.beginPath(); c.arc(bx + btnR / 2, by + btnR / 2, btnR / 2, 0, TAU);
+        const gr = c.createRadialGradient(bx + btnR / 2, by + btnR / 2 - btnR * 0.2, 2, bx + btnR / 2, by + btnR / 2, btnR / 2);
+        gr.addColorStop(0, ok ? 'rgba(46,60,92,0.9)' : 'rgba(28,30,40,0.9)'); gr.addColorStop(1, 'rgba(6,8,14,0.92)'); c.fillStyle = gr; c.fill();
+        c.lineWidth = 2.5; c.strokeStyle = ok ? 'rgba(130,225,255,0.95)' : 'rgba(110,116,134,0.8)'; c.shadowColor = ok ? 'rgba(90,200,255,0.9)' : 'transparent'; c.shadowBlur = ok ? 12 : 0; c.stroke();
+        c.restore();
+        const nm = sp ? sp.name : sk.name;
+        ui.centerText(ok ? nm.slice(0, 5) : fmtCd(left), Math.round(bx + btnR / 2), Math.round(by + btnR / 2 - 10), ok ? '#FFFFFF' : '#C8CCD8');
+        ui.centerText(sp ? 'R / 特殊' : '右键技能', Math.round(bx + btnR / 2), Math.round(by + btnR / 2 + 4), ok ? '#FFD46E' : '#8A8E9A');
+      }
+    });
+    function pressSkillBtn() {
+      const g = live(); if (!g || (g.ui && g.ui.screen)) return false;
+      const key = heldKey(g); if (!key) return false;
+      return cast('R', key) || cast('use', key);
+    }
+    function hitSkillBtn(clientX, clientY) {
+      const g = api.raw.game; if (!g || !g.ui || !btnRect) return false;
+      const ui = g.ui, r = ui.canvas.getBoundingClientRect(); if (!r.width) return false;
+      const sx = ui.w / r.width, sy = ui.h / r.height, x = (clientX - r.left) * sx, y = (clientY - r.top) * sy;
+      return x >= btnRect.x && x <= btnRect.x + btnRect.w && y >= btnRect.y && y <= btnRect.y + btnRect.h;
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('touchstart', function (e) {
+        if (e.touches && e.touches.length > 1) return; const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]); if (!t) return;
+        if (hitSkillBtn(t.clientX, t.clientY)) { e.preventDefault(); e.stopImmediatePropagation(); pressSkillBtn(); }
+      }, { capture: true, passive: false });
+      window.addEventListener('mousedown', function (e) {
+        if (e.button !== 0) return;
+        if (hitSkillBtn(e.clientX, e.clientY)) { e.preventDefault(); e.stopImmediatePropagation(); pressSkillBtn(); }
+      }, true);
+    }
+
+    // ================= 命令 =================
+    function itName(key) { for (const k in ITEMS) if (ITEMS[k].key === key) return ITEMS[k].cn || k; return key; }
+    api.command('av', { usage: '/av <kit|skills|cd>', description: '烦人的村民：一键领取武器 / 查看技能 / 重置冷却' }, function (args) {
+      const g = live(); if (!g) return '只能在单人世界里用。';
+      const sub = String((args && args[0]) || 'skills').toLowerCase();
+      if (sub === 'kit') {
+        let n = 0;
+        for (const k in ITEMS) {
+          if (k.indexOf('annoyingvillagers_av_') !== 0 && k.indexOf('annoyingvillagers_hv_') !== 0) continue;
+          const it = ITEMS[k]; if (it.tab !== 'annoyingvillagers') continue;
+          try { api.player.give(k, it.stack > 1 ? 16 : 1); n++; } catch (e) { }
+        }
+        return '已发放烦人的村民全套装备共 ' + n + ' 种（背包满的话会掉在脚下）。';
+      }
+      if (sub === 'cd') { const s = ST(); s.cd = {}; s.nullCharge = 0; s.aegisCharge = 0; return '所有技能冷却与充能已重置。'; }
+      const names = [];
+      for (const k in SK) names.push(itName(k) + '·' + SK[k].name);
+      return '技能武器（' + names.length + ' 把）：' + names.join(' / ');
+    });
+
+    // 首次进入世界提示
+    api.on('worldLoad', function () { setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领取全套武器；右键或按 R 释放技能', '#FFD46E'); }, 2500); });
+  
+    // 调试/自检钩子（不参与游戏逻辑）
+    try { const rg = api.raw.game; if (rg) rg.av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey }; } catch (e) { }
+  });
+})();
