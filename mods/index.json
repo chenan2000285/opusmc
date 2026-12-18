@@ -359,9 +359,11 @@
     "textures/cassette_1_safety_instructions.png",
     "textures/tear_of_the_man.png",
     "assets/house.json",
-    "assets/cultist_villager.png"
+    "assets/cultist_villager.png",
+    "assets/cultist_villager.geo.json",
+    "assets/cultist_villager.animation.json"
    ],
-   "size": 2807052
+   "size": 2817171
   },
   {
    "id": "tcdemo",

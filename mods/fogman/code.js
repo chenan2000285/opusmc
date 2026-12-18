@@ -671,10 +671,110 @@
         e.persistent = true;
         e.home = [x, iy, z];
         e.skin = cultistSkin;
+        e.drawSelf = drawCultist;
         g.addEntity(e);
         return e;
       } catch (er) { return null; }
     }
+
+    // ================= 邪教徒模型：直接使用 V3 原版的 cultist_villager.geo.json / 动画 / 贴图 =================
+    var CULT = { geo: null, anim: null, parts: null, img: new Image(), imgReady: false, key: 'fogman_cultist_model', loading: false };
+    CULT.img.onload = function () { CULT.imgReady = true; };
+    CULT.img.src = api.assetUrl('cultist_villager.png');
+    function loadCultistAssets() {
+      if (typeof fetch !== 'function' || CULT.loading || CULT.geo) return;
+      CULT.loading = true;
+      Promise.all([
+        fetch(api.assetUrl('cultist_villager.geo.json')).then(function (r) { return r.json(); }),
+        fetch(api.assetUrl('cultist_villager.animation.json')).then(function (r) { return r.json(); })
+      ]).then(function (a) { CULT.geo = a[0]; CULT.anim = a[1]; CULT.loading = false; })
+        .catch(function () { CULT.loading = false; });
+    }
+    // V3 邪教徒用盒式 UV（uv 是 [u,v]，不是逐面），按 64x64 图取六个面
+    function cultBoxUV(u, v, w, h, d, face) {
+      if (face === 'up') return [u + d, v, u + d + w, v + d];
+      if (face === 'down') return [u + d + w, v, u + d + 2 * w, v + d];
+      if (face === 'east') return [u, v + d, u + d, v + d + h];
+      if (face === 'north') return [u + d, v + d, u + d + w, v + d + h];
+      if (face === 'west') return [u + d + w, v + d, u + 2 * d + w, v + d + h];
+      return [u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h];
+    }
+    function buildCultist(r) {
+      if (CULT.parts || !CULT.geo || !r || !r.modelVao) return;
+      var geo = CULT.geo['minecraft:geometry'] && CULT.geo['minecraft:geometry'][0];
+      if (!geo) return;
+      var tw = (geo.description && geo.description.texture_width) || 64;
+      var th = (geo.description && geo.description.texture_height) || 64;
+      var bones = geo.bones || [], by = {};
+      bones.forEach(function (b) { by[b.name] = b; });
+      var data = [], starts = [], parts = [];
+      bones.forEach(function (b) {
+        var piv = b.pivot || [0, 0, 0], par = b.parent && by[b.parent];
+        var pp = par ? (par.pivot || [0, 0, 0]) : [0, 0, 0];
+        var lp = par ? [piv[0] - pp[0], piv[1] - pp[1], piv[2] - pp[2]] : piv.slice();
+        starts.push(data.length / 8);
+        (b.cubes || []).forEach(function (c) {
+          var o = c.origin || [0, 0, 0], sz = c.size || [0, 0, 0], f = c.inflate || 0;
+          var x0 = o[0] - f, y0 = o[1] - f, z0 = o[2] - f;
+          var x1 = o[0] + sz[0] + f, y1 = o[1] + sz[1] + f, z1 = o[2] + sz[2] + f;
+          var faceUV = (c.uv && typeof c.uv === 'object' && !Array.isArray(c.uv)) ? c.uv : null;
+          GEO_FACE.forEach(function (fd) {
+            var fn = fd[0], cs = fd[1](x0, x1, y0, y1, z0, z1), k;
+            if (faceUV) {
+              var fv = faceUV[fn];
+              if (!fv || !fv.uv || !fv.uv_size) return;
+              for (k = 0; k < 4; k++) {
+                var cc = cs[k], tx = uvPoint(fv.uv, fv.uv_size, k);
+                data.push((cc[0] - piv[0]) / 16, (cc[1] - piv[1]) / 16, (cc[2] - piv[2]) / 16, tx[0] / tw, tx[1] / th, fd[2][0], fd[2][1], fd[2][2]);
+              }
+              return;
+            }
+            var u = c.uv ? c.uv[0] : 0, v = c.uv ? c.uv[1] : 0;
+            var bv = cultBoxUV(u, v, sz[0], sz[1], sz[2], fn);
+            var uv4 = [[bv[0], bv[3]], [bv[2], bv[3]], [bv[2], bv[1]], [bv[0], bv[1]]];
+            for (k = 0; k < 4; k++) {
+              var cc2 = cs[k], t2 = uv4[k];
+              var uu = c.mirror ? (bv[0] + bv[2] - t2[0]) : t2[0];
+              data.push((cc2[0] - piv[0]) / 16, (cc2[1] - piv[1]) / 16, (cc2[2] - piv[2]) / 16, uu / tw, t2[1] / th, fd[2][0], fd[2][1], fd[2][2]);
+            }
+          });
+        });
+        parts.push({ name: b.name, parent: b.parent || undefined, pivot: [lp[0] / 16, lp[1] / 16, lp[2] / 16], mesh: null });
+      });
+      var vao = r.modelVao(data), total = data.length / 8;
+      for (var i = 0; i < parts.length; i++) {
+        var v0 = starts[i], v1 = i + 1 < parts.length ? starts[i + 1] : total;
+        parts[i].mesh = { vao: vao, n: v1 - v0, off: (v0 / 4) * 24 };
+      }
+      r.models[CULT.key] = { parts: parts };
+      CULT.parts = parts;
+    }
+    function drawCultist(g, ip, a, env, l) {
+      var r = g.renderer;
+      if (!r || !r.drawModel || !CULT.imgReady) return;
+      if (!CULT.parts) { try { buildCultist(r); } catch (e) { return; } }
+      if (!CULT.parts) return;
+      if (!r.entityTex[CULT.key]) r.entityTex[CULT.key] = r.tex2D(CULT.img, false);
+      var by = this.bodyYaw || 0;
+      if (this.prevBodyYaw !== undefined) {
+        var d = (this.bodyYaw || 0) - this.prevBodyYaw;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        by = this.prevBodyYaw + d * a;
+      }
+      var m = M4.create();
+      M4.translate(m, ip[0], ip[1], ip[2]);
+      M4.rotY(m, by);
+      M4.scale(m, 0.9375, 0.9375, 0.9375);
+      var moving = this.vel && (Math.abs(this.vel[0]) + Math.abs(this.vel[2]) > 0.02);
+      var swing = moving ? Math.cos((this.age || 0) * 0.4) * 40 * Math.PI / 180 : 0;
+      r.drawModel(CULT.key, CULT.key, m, {
+        arms: { rx: -42.97 * Math.PI / 180, t: [0, -1 / 16, -1 / 16] },
+        leg0: { rx: swing }, leg1: { rx: -swing }
+      }, l, env, {});
+    }
+    loadCultistAssets();
+
     // 原版交易表 trading/cultist_pntmc.json（引擎的 TRADES 级别经验 0/10/70/150/250 与原版一致）
     function registerCultistTrades() {
       if (typeof TRADES === 'undefined') return;
@@ -688,19 +788,46 @@
       ];
       try { if (typeof PROFESSION_CN !== 'undefined') PROFESSION_CN.cultist = '邪教徒'; } catch (e) { }
     }
+    function addLootStack(be, key, n) {
+      if (!be || !be.slots || typeof ITEM_KEY === 'undefined' || ITEM_KEY[key] === undefined) return;
+      if (typeof makeStack !== 'function') return;
+      var id = ITEM_KEY[key], st = makeStack(id, n), i;
+      for (i = 0; i < be.slots.length; i++) if (!be.slots[i]) { be.slots[i] = st; return; }
+    }
+    // V3 loot_tables/chests/loot.json：每个池各掷一次
+    function fillLootChest(g, x, yWorld, z) {
+      try {
+        var be = g.getBlockEntity(x, yWorld - oy(g), z, 'chest');
+        if (!be || !be.slots) return;
+        addLootStack(be, TEAR_KEY, randInt(0, 1));
+        addLootStack(be, 'glass_bottle', randInt(0, 1));
+        addLootStack(be, 'phantom_membrane', randInt(0, 2));
+        addLootStack(be, 'brown_mushroom', randInt(0, 2));
+        addLootStack(be, 'book', randInt(0, 4));
+        var pots = randInt(1, 2), k, s, placed;
+        for (k = 0; k < pots; k++) {
+          placed = false;
+          for (s = 0; s < be.slots.length; s++) if (!be.slots[s]) { be.slots[s] = { id: ITEM_KEY.potion, count: 1, dmg: 0, pot: 'strong_healing' }; placed = true; break; }
+          if (!placed) break;
+        }
+        addLootStack(be, 'cobweb', randInt(3, 10));
+      } catch (e) { }
+    }
     function placeHouseAt(g, bx, byWorld, bz) {
       if (!HOUSE || !g.world) return false;
-      var W = g.world, o = oy(g), spawner = null, stand = null;
+      var W = g.world, o = oy(g), spawner = null, stand = null, chests = [];
       for (var i = 0; i < HOUSE.b.length; i++) {
         var e = HOUSE.b[i], key = HOUSE.names[e[3]];
         if (key === 'spawner') spawner = [bx + e[0], byWorld + e[1], bz + e[2]];
         else if (key === 'red_bed' && !stand) stand = [bx + e[0], byWorld + e[1] + 1, bz + e[2]];
+        else if (key === 'chest') chests.push([bx + e[0], byWorld + e[1], bz + e[2]]);
         var id = BID[key];
         if (id === undefined) continue;
         try { W.setBlock(bx + e[0], byWorld + e[1] - o, bz + e[2], id, e[4] | 0); } catch (er) { }
       }
       try { g.flushMesh && g.flushMesh(); } catch (e2) { }
       spawnerPos.push({ sp: spawner, bx: bx, by: byWorld, bz: bz });
+      for (var ci = 0; ci < chests.length; ci++) fillLootChest(g, chests[ci][0], chests[ci][1], chests[ci][2]);
       if (stand) makeCultist(g, stand[0] + 0.5, stand[1], stand[2] + 0.5);
       return true;
     }
@@ -942,6 +1069,7 @@
       loadLongAssets();
       registerCultistTrades();
       loadHouseAssets();
+      loadCultistAssets();
       try { api.image('cultist_villager.png'); } catch (e) { }
       try { housesDone = api.store.fogman_houses || {}; } catch (e) { housesDone = {}; }
       spawnerPos = []; cultistT = 0; houseScanT = 0;
