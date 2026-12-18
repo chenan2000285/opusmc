@@ -961,6 +961,6 @@
     api.on('worldLoad', function () { setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领取全套武器；右键或按 R 释放技能', '#FFD46E'); }, 2500); });
   
     // 调试/自检钩子（不参与游戏逻辑）
-    try { const rg = api.raw.game; if (rg) rg.av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey }; } catch (e) { }
+    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey }; } catch (e) { }
   });
 })();
