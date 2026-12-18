@@ -10,9 +10,36 @@ const Skins = (() => {
   const canv = new Map();   // id -> 64 x 64 canvas
   const loading = new Map();
   let presetsP = null;
+  // ---- 皮肤下载包：默认只有史蒂夫；用户在皮肤界面点「下载皮肤包」后一次性解锁全部 ----
+  const PACK_KEY = 'mcjs-skin-pack-v1';
+  let pack = null;
+  function packInstalled() {
+    if (pack) return true;
+    try { const raw = localStorage.getItem(PACK_KEY); if (raw) { const a = JSON.parse(raw); if (Array.isArray(a) && a.length) { pack = a; return true; } } } catch (e) { }
+    return false;
+  }
+  function packList() { return packInstalled() ? pack : null; }
+  function downloadPack() {
+    if (packInstalled()) return Promise.resolve(pack);
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'js/skins_pack.js?v=1';
+      s.onload = () => {
+        const all = self.SKIN_PACK;
+        if (!Array.isArray(all) || !all.length) { rej(new Error('皮肤包是空的')); return; }
+        pack = all;
+        try { localStorage.setItem(PACK_KEY, JSON.stringify(all)); } catch (e) { /* 空间不够就只在这次打开期间可用 */ }
+        presetsP = null;
+        res(all);
+      };
+      s.onerror = () => rej(new Error('皮肤包下载失败，请检查网络后重试'));
+      document.head.appendChild(s);
+    });
+  }
   function presets() {
+    if (packInstalled()) return Promise.resolve(pack);
     if (self.SKIN_PRESETS) return Promise.resolve(self.SKIN_PRESETS);
-    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js'; s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
+    if (!presetsP) presetsP = new Promise((res) => { const s = document.createElement('script'); s.src = 'js/skins_data.js?v=2'; s.onload = () => res(self.SKIN_PRESETS || []); s.onerror = () => res([]); document.head.appendChild(s); });
     return presetsP;
   }
   // an image -> a 64 x 64 skin canvas (vanilla SkinTextureDownloader.processLegacySkin for 64 x 32 ones)
@@ -91,7 +118,7 @@ const Skins = (() => {
     r.models.arm_left_slim = P([{ name: 'arm', pivot: [0, 0, 0], boxes: [[32, 48, -1.5, -10, -2, 3, 12, 4], [48, 48, -1.5, -10, -2, 3, 12, 4, 0.25]] }]);
   }
   const api = {
-    presets, load, normalize,
+    presets, load, normalize, packInstalled, downloadPack, packList,
     modelOf(g, e) { const l = lookOf(g, e); if (l && l.slim) { initModels(g.renderer); return 'steve_slim'; } return 'steve'; },
     texOf(g, e) { const l = lookOf(g, e); return tex(g.renderer, l && l.skin); },
     armOf(g, left) { const l = lookOf(g, g.player); if (l && l.slim) { initModels(g.renderer); return left ? 'arm_left_slim' : 'arm_slim'; } return left ? 'arm_left' : 'arm'; },
@@ -176,7 +203,7 @@ class WardrobeScreen extends FormScreen {
       color: this.tab === k ? '#FFFF55' : undefined, onClick: () => { this.tab = k; this.page = 0; this.layout(); } }));
     const cell = 30, cols = Math.max(3, Math.floor(W / cell)), y0 = 48;
     if (this.tab === 'skin') {
-      const all = [{ id: null, name: '默认（史蒂夫）' }, ...this.list];   // 预设皮肤全部免费可用
+      const all = [{ id: null, name: '默认（史蒂夫）' }, ...this.list.filter((p) => p.id !== 'steve_wide')];   // 默认只有史蒂夫；下载皮肤包后全部免费可用
       // 68 款皮肤一屏放不下：按能放下的行数分页
       const rowsFit = Math.max(2, Math.floor((u.h - y0 - 92) / (cell + 2)));
       const per = cols * rowsFit, pages = Math.max(1, Math.ceil(all.length / per));
@@ -188,6 +215,11 @@ class WardrobeScreen extends FormScreen {
           onClick: () => { this.look.skin = p.id ? 'p:' + p.id : null; this.look.slim = !!p.slim; this.layout(); } });
       });
       let yy = y0 + Math.ceil(items.length / cols) * (cell + 2) + 2;
+      if (!Skins.packInstalled()) {
+        this.widgets.push({ x: x0, y: yy, w: W, h: 20, gold: true, label: () => (this.packBusy ? '正在下载皮肤包…' : '下载皮肤包（173 款）'), enabled: !this.packBusy,
+          tip: ['下载后一次性解锁全部 173 款皮肤（原有皮肤 + 100 款热门玩家皮肤）'], onClick: () => this.downloadPack() });
+        yy += 23;
+      }
       if (pages > 1) {
         this.widgets.push({ x: x0, y: yy, w: 26, h: 16, label: '\u25c0', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } });
         this.widgets.push({ x: x0 + W - 26, y: yy, w: 26, h: 16, label: '\u25b6', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } });
@@ -228,6 +260,18 @@ class WardrobeScreen extends FormScreen {
       { x: P.x, y: u.h - 28, w: 110, h: 20, label: () => (this.busy ? '正在保存…' : this.dirty ? '保存' : '已保存'), gold: this.dirty, enabled: !this.busy && this.dirty, onClick: () => this.saveLook() },
       { x: P.x + 116, y: u.h - 28, w: 110, h: 20, label: '返回', onClick: () => this.back() },
     );
+  }
+  async downloadPack() {
+    if (this.packBusy) return;
+    this.packBusy = true; this.say('正在下载皮肤包…'); this.layout();
+    try {
+      const l = await Skins.downloadPack();
+      this.list = l;
+      this.say('皮肤包下载完成，已解锁全部 ' + l.length + ' 款皮肤');
+      for (const p of l) Skins.load('p:' + p.id).catch(() => { });
+    } catch (e) { this.say(e.message || '皮肤包下载失败', true); }
+    this.packBusy = false;
+    if (this.game.ui.screen === this) this.layout();
   }
   async useMojang() {
     const n = nameOnly(this.mojang || '');

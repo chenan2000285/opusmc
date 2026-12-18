@@ -1198,8 +1198,8 @@
       c.drawImage(brain, tier * 33, 24, 33, 24, ix, iy, iw, ih);
       c.globalAlpha = 1;
       if (fill > 0) {
-        var sh = Math.max(1, Math.round(24 * fill));
-        c.drawImage(brain, tier * 33, 48 - sh, 33, sh, ix, iy + ih * (1 - fill), iw, ih * fill);
+        var shH = Math.max(1, Math.round(24 * fill));
+        c.drawImage(brain, tier * 33, 48 - shH, 33, shH, ix, iy + ih * (1 - fill), iw, ih * fill);
       }
       var col = v <= 20 ? '#FF5555' : v <= 40 ? '#FFCC44' : '#FFFFFF';
       h.text('精神 ' + v + ' / ' + mx, ix + iw + 6, iy + 2, col);

@@ -44,6 +44,10 @@
         super(game, null, 256, 220, '');
         this.page = 0;
         this.grid = [null]; // 火焰格里没 EMC 的物品：存档时也算进背包，不会丢
+        this.sel = null;    // 选中的商店物品（买 64 个 / 自定义数量 用）
+        this.qtyText = '';  // 自定义数量输入（只留数字）
+        this.inputOpen = false;
+        this.note = ''; this.noteAt = 0;
         const inv = game.player.inv;
         for (let r = 0; r < 3; r++) for (let c = 0; c < 9; c++) {
           const i = 9 + r * 9 + c;
@@ -52,6 +56,16 @@
         for (let c = 0; c < 9; c++) this.slots.push({ x: 32 + c * 18, y: 170, group: 'hotbar', idx: c, get: () => inv.slots[c], set: (s) => { inv.slots[c] = s; } });
         this.slots.push({ x: 106, y: 96, group: 'burn', get: () => this.grid[0], set: (s) => { this.grid[0] = s; } });
       }
+      // 底部控制条（相对界面左上角的坐标）
+      ctrlRects() {
+        return {
+          b64:  { x: 4,   y: 189, w: 36, h: 14, label: '买64个' },
+          sell: { x: 42,  y: 189, w: 42, h: 14, label: '全卖背包' },
+          qty:  { x: 86,  y: 189, w: 42, h: 14 },
+          buyq: { x: 130, y: 189, w: 44, h: 14, label: '按数量买' },
+        };
+      }
+      say(t, good) { this.note = t; this.noteAt = Date.now(); this.noteGood = !!good; }
       listItems() { const m = knownMap(); return SHOP.filter((it) => m[it.key]); }
       pageCount() { return Math.max(1, Math.ceil(this.listItems().length / PER_PAGE)); }
       shopAt(lx, ly) {
@@ -79,14 +93,43 @@
           ui.drawItem({ id: it.id, count: 1, dmg: 0 }, x0 + 20 + (i % 12) * 18, y0 + 4 + Math.floor(i / 12) * 18);
         }
         if (!list.length) Font.center(c, '把物品放进火焰格卖掉，解锁后才能购买', x0 + 128, y0 + 40, '#3F3F3F', false);
+        this.drawControls(ui);
+      }
+      drawControls(ui) {
+        const c = ui.ctx, x0 = this.x, y0 = this.y, R = this.ctrlRects();
+        const btn = (r, on) => {
+          c.fillStyle = on ? '#6f6f6f' : '#8b8b8b'; c.fillRect(x0 + r.x, y0 + r.y, r.w, r.h);
+          c.strokeStyle = '#373737'; c.lineWidth = 1; c.strokeRect(x0 + r.x + 0.5, y0 + r.y + 0.5, r.w - 1, r.h - 1);
+          Font.center(c, r.label, x0 + r.x + r.w / 2, y0 + r.y + 3, '#FFFFFF');
+        };
+        btn(R.b64, !!this.sel); btn(R.sell, true); btn(R.buyq, !!this.sel);
+        // 数量输入框
+        const q = R.qty, f = this.inputOpen ? 'text_field_hl' : 'text_field';
+        if (ui.nine) ui.nine(f, x0 + q.x, y0 + q.y, q.w, q.h, 1);
+        else { c.fillStyle = '#000'; c.fillRect(x0 + q.x, y0 + q.y, q.w, q.h); }
+        if (!this.inputOpen) {
+          const t = this.qtyText || '数量';
+          Font.center(c, t, x0 + q.x + q.w / 2, y0 + q.y + 3, this.qtyText ? '#FFFFFF' : '#808080');
+        }
+        // 第二行：当前选中的物品、价格、操作提示
+        const line = this.note && Date.now() - this.noteAt < 3500 ? this.note
+          : (this.sel ? ('选中：' + this.sel.name + '  单价 ' + fmt(this.sel.emc) + ' EMC') : '点击商店物品选中它，再用下面的按钮批量买 / 卖');
+        Font.draw(c, fitText ? fitText(line, 248) : line, x0 + 5, y0 + 206, (this.note && Date.now() - this.noteAt < 3500) ? (this.noteGood ? '#008000' : '#AA0000') : '#404040', false);
       }
       draw(ui) {
         this.drawBase(ui);
         this.drawSlots(ui);
+        // 选中框
+        const list = this.listItems(), idx = this.sel ? list.indexOf(this.sel) : -1;
+        if (idx >= this.page * PER_PAGE && idx < (this.page + 1) * PER_PAGE) {
+          const k = idx - this.page * PER_PAGE, c = ui.ctx;
+          c.strokeStyle = '#FFFFFF'; c.lineWidth = 1;
+          c.strokeRect(this.x + 19.5 + (k % 12) * 18, this.y + 3.5 + Math.floor(k / 12) * 18, 18, 18);
+        }
         // 悬停提示
         const mx = ui.mouse.x, my = ui.mouse.y, lx = mx - this.x, ly = my - this.y;
         const it = this.shopAt(lx, ly);
-        if (it && !ui.cursor) ui.tooltip([{ text: it.name, color: '#FFFFFF' }, { text: 'EMC: ' + fmt(it.emc), color: '#FFFF55' }, { text: '左键买 1 个 / 右键买 8 个', color: '#AAAAAA' }], mx, my);
+        if (it && !ui.cursor) ui.tooltip([{ text: it.name, color: '#FFFFFF' }, { text: 'EMC: ' + fmt(it.emc), color: '#FFFF55' }, { text: '左键买 1 个 / 右键买 8 个（点击即选中，可用底部按钮买 64 或按数量买）', color: '#AAAAAA' }], mx, my);
         else {
           if (!this.grid[0] && lx >= 106 && lx < 124 && ly >= 96 && ly < 112) ui.tooltip([{ text: '火焰格', color: '#FFFFFF' }, { text: '把有 EMC 的物品放进来卖掉：获得 EMC，并解锁这种物品的购买', color: '#AAAAAA' }], mx, my);
         }
@@ -103,26 +146,67 @@
         }
       }
       buy(it, n) {
+        if (!it) { api.message('先在商店里点选一个物品。', '#FF5555'); return; }
         if (!isKnown(it.key)) { api.message('还没解锁这件物品：先在火焰格卖掉一个。', '#FF5555'); return; }
         const can = Math.min(n, Math.floor(getEmc() / it.emc));
         if (can <= 0) { api.message('EMC 不足，需要 ' + fmt(it.emc) + ' EMC。', '#FF5555'); return; }
         if (!takeEmc(it.emc * can)) return;
         api.player.give(it.key, can);
         snd();
+        return can;
+      }
+      // 背包一键全卖：把背包（快捷栏 + 主背包，0..35）里所有有 EMC 的物品都换成 EMC，并解锁购买
+      sellAll() {
+        const g = this.game, inv = g.player.inv, slots = inv.slots;
+        let stacks = 0, total = 0, kinds = 0;
+        for (let i = 0; i < 36; i++) {
+          const st = slots[i]; if (!st) continue;
+          const it = ITEMS[st.id], v = it && EMC[it.key];
+          if (!v) continue;
+          addEmc(v * st.count); total += v * st.count; stacks++; kinds++;
+          learn(it.key);
+          slots[i] = null;
+        }
+        if (!stacks) { this.say('背包里没有可以卖（有 EMC）的物品', false); api.message('背包里没有可以卖（有 EMC）的物品。', '#FF5555'); return; }
+        snd();
+        this.say('已卖 ' + stacks + ' 组，获得 ' + fmt(total) + ' EMC', true);
+        api.message('已一键卖出 ' + stacks + ' 组物品，获得 ' + fmt(total) + ' EMC。', '#55FFFF');
+      }
+      focusQty() {
+        const u = this.game.ui, q = this.ctrlRects().qty;
+        this.inputOpen = true;
+        u.showInput(this.x + q.x + 2, this.y + q.y + 2, q.w - 4, q.h - 4, this.qtyText, () => { this.buyQty(); },
+          { onInput: (v) => { this.qtyText = String(v).replace(/[^0-9]/g, '').slice(0, 5); }, onEsc: () => { this.blurQty(); }, max: 5, enter: 'done' });
+      }
+      blurQty() { this.inputOpen = false; this.game.ui.hideInput(); }
+      buyQty() {
+        const n = parseInt(this.qtyText, 10);
+        if (!this.sel) { this.say('先点选一个商店物品', false); return; }
+        if (!isFinite(n) || n < 1) { this.say('输入要购买的数量（1-99999）', false); return; }
+        if (maxStack(this.sel.id) <= 1) { this.say('这件物品不能堆叠，只能用买 1/8/64', false); api.message('「' + this.sel.name + '」不可堆叠，自定义数量只对可堆叠物品生效。', '#FF5555'); return; }
+        const got = this.buy(this.sel, Math.min(n, 99999));
+        if (got) this.say('买了 ' + got + ' 个 ' + this.sel.name, true);
       }
       mouseDown(ui, mx, my, button, shift) {
-        const lx = mx - this.x, ly = my - this.y;
+        const lx = mx - this.x, ly = my - this.y, R = this.ctrlRects();
+        const inRect = (r) => lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h;
         if (ly >= 76 && ly <= 94) {
           const pages = this.pageCount();
           if (lx >= 0 && lx <= 26) { this.page = (this.page - 1 + pages) % pages; return; }
           if (lx >= 226 && lx <= 256) { this.page = (this.page + 1) % pages; return; }
         }
+        if (inRect(R.qty)) { this.focusQty(); return; }
+        if (inRect(R.b64)) { if (this.inputOpen) this.blurQty(); this.buy(this.sel, 64); return; }
+        if (inRect(R.sell)) { if (this.inputOpen) this.blurQty(); this.sellAll(); return; }
+        if (inRect(R.buyq)) { this.buyQty(); return; }
+        if (this.inputOpen) this.blurQty();
         const it = this.shopAt(lx, ly);
-        if (it) { if (button === 0) this.buy(it, 1); else if (button === 2) this.buy(it, 8); return; }
+        if (it) { this.sel = it; if (button === 0) this.buy(it, 1); else if (button === 2) this.buy(it, 8); return; }
         return super.mouseDown(ui, mx, my, button, shift);
       }
       wheel(ui, dy) { const pages = this.pageCount(); this.page = (this.page + (dy > 0 ? 1 : -1) + pages) % pages; }
       close() {
+        this.blurQty();
         const st = this.grid[0];
         if (st) { this.grid[0] = null; const left = this.game.player.inv.add(st); if (left) this.game.dropFromPlayer({ ...st, count: left }); }
       }
@@ -212,11 +296,23 @@
       return wst(key).c;
     });
 
-    // ---- 红物质/黑物质 锤子 + 拳剑：挖掘速度按「效率 III 的金镐」算 ----
-    // 金镐 speed 12；效率 III 再加 3*3+1 = 10 → 22（game.breakSpeed 的公式）。
-    // modapi 会把 sword 的 speed 写死成 1.5，所以这里在运行期直接改 ITEMS 上的 tool.speed；
-    // 同时这几件要能像镐一样挖矿、像斧一样砍树（原来 type=sword 只对树叶/仙人掌/南瓜/西瓜有 1.5 的加成）。
-    const DIG_ANY = { pe_rm_katar: 22, pe_rm_morning_star: 22, pe_rm_hammer: 22, pe_dm_hammer: 22 };
+    // ---- 暗物质锤 / 红物质锤：默认就是镐子 ----
+    // 原版挖掘速度 = 工具速度 + 效率等级² + 1；金镐 12，效率 III 再加 10 → 22。
+    // 所以直接给 tool.type = 'pickaxe'、tool.speed = 22，走原版 breakSpeed（只对镐类方块吃速度，含时运/耐久等附魔也照常生效）。
+    const HAMMERS = ['pe_dm_hammer', 'pe_rm_hammer'];
+    function applyHammerTools() {
+      for (const key of HAMMERS) {
+        const id = typeof ITEM_KEY !== 'undefined' ? ITEM_KEY[key] : undefined;
+        const it = id !== undefined && ITEMS ? ITEMS[id] : null;
+        if (!it) continue;
+        if (!it.tool) it.tool = { type: 'pickaxe', level: key === 'pe_rm_hammer' ? 5 : 4, speed: 22 };
+        it.tool.type = 'pickaxe';
+        it.tool.speed = 22;
+        delete it.tool.digAny;
+      }
+    }
+    // ---- 红物质拳剑 / 红物质钉头锤：保留原有的「万能挖掘 22」行为（不在本次锤子改动范围内，避免回归）----
+    const DIG_ANY = { pe_rm_katar: 22, pe_rm_morning_star: 22 };
     function applyDigAny() {
       for (const key in DIG_ANY) {
         const id = typeof ITEM_KEY !== 'undefined' ? ITEM_KEY[key] : undefined;
@@ -226,8 +322,6 @@
         it.tool.digAny = true;
       }
     }
-    // game.breakSpeed 只在 tool.type === 方块 tool 时才吃 speed；
-    // 这里包一层：手持这四件挖「镐类方块」或「木头类方块」时，按 22 的速度算（与金镐+效率III 等效）。
     function hookBreakSpeed(g) {
       if (!g || g.__peDigHooked) return;
       const proto = Object.getPrototypeOf(g);
@@ -246,15 +340,16 @@
           const isDig = b.tool === 'pickaxe' || b.tool === 'axe' || /(_log|_wood|_stem|_hyphae)$/.test(b.key || '');
           if (!isDig) return r;
           const canHarvest = b.tool === 'axe' ? true : (!b.needsTool || (def.tool && def.tool.level >= b.level));
-          let s = DIG_ANY[key] / b.hardness / (canHarvest ? 30 : 100);
-          if (p.eyeInWater) s /= 5;
-          if (!p.onGround && !p.flying) s /= 5;
-          return Math.max(r, s);
+          let sp = DIG_ANY[key] / b.hardness / (canHarvest ? 30 : 100);
+          if (p.eyeInWater) sp /= 5;
+          if (!p.onGround && !p.flying) sp /= 5;
+          return Math.max(r, sp);
         } catch (e) { return r; }
       };
     }
     api.on('tick', function () {
       const g = liveGame(); if (!g) return;
+      applyHammerTools();
       applyDigAny();
       hookBreakSpeed(g);
     });

@@ -6786,7 +6786,15 @@ else (function () {
   function itemIdsSafe(tag) {
     if (blockTags.has(tag)) return blockTags.get(tag);
     let s = new Set();
-    try { s = new Set((typeof blockIds === 'function' ? blockIds(tag) : []) || []); } catch (e) { }
+    try {
+      // 游戏里没有 blockIds()：方块标签在 self.BLOCK_TAGS（标签 -> 方块 key 列表）里
+      const t = String(tag).replace(/^#/, '');
+      for (const k of ((self.BLOCK_TAGS || {})[t] || [])) {
+        if (k === 'air' || k === 'cave_air' || k === 'void_air') { s.add(0); continue; }
+        const id = BID[k] !== undefined ? BID[k] : ITEM_KEY[k];
+        if (id !== undefined) s.add(id);
+      }
+    } catch (e) { }
     blockTags.set(tag, s);
     return s;
   }
