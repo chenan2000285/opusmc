@@ -589,7 +589,7 @@
     var REC_KEY = 'fogman_cassette_recorder';
     var recAudio = null, recPos = null;
     function startTape(x, y, z) {
-      stopTape(false);
+      stopTape(true);
       try {
         var a = new Audio(api.assetUrl('sounds/safety_instructions_1.ogg'));
         a.volume = Math.max(0, Math.min(1, (typeof Sound !== 'undefined' && Sound.volume != null) ? Sound.volume : 1));
@@ -604,7 +604,11 @@
         var ps = recPos.split(','), px = +ps[0], py = +ps[1], pz = +ps[2];
         recPos = null;
         if (giveBack) {
-          try { if (api.world.isLoaded(px, pz)) api.world.dropItem(px + 0.5, py + 1, pz + 0.5, TAPE_KEY, 1); } catch (e) { }
+          try {
+            var G = api.raw.game;
+            if (G && G.player) api.player.give(TAPE_KEY, 1);
+            else if (api.world.isLoaded(px, pz)) api.world.dropItem(px + 0.5, py + 1, pz + 0.5, TAPE_KEY, 1);
+          } catch (e) { }
         }
       }
     }
@@ -750,7 +754,7 @@
         if (hi - lo > 5) { housesDone[k] = 1; continue; }
         housesDone[k] = 1;
         try { api.store.fogman_houses = housesDone; } catch (e) { }
-        placeHouseAt(g, x0, sy, z0);
+        placeHouseAt(g, x0, sy - 8, z0);
         api.message('附近生成了一座房子。', '#AAAAAA');
         return;
       }
@@ -963,7 +967,7 @@
         var hp = g.player, hx0 = Math.floor(hp.pos[0]) - 9, hz0 = Math.floor(hp.pos[2]) - 22;
         var hsy = api.world.surfaceY(Math.floor(hp.pos[0]), Math.floor(hp.pos[2]));
         if (hsy === null || hsy === undefined) return '找不到地面。';
-        placeHouseAt(g, hx0, hsy, hz0);
+        placeHouseAt(g, hx0, hsy - 8, hz0);
         return '房子已生成。';
       }
       if (sub === 'cultist') {
