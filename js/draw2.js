@@ -216,5 +216,17 @@ Game.prototype.drawAvDragon = function (e, ip, a, env) {
       if (r.entityTex['av_dragon_glow']) { r.gl.enable(r.gl.BLEND); r.gl.blendFunc(r.gl.SRC_ALPHA, r.gl.ONE); r.drawModel('av_dragon', 'av_dragon_glow', m, poses, [1, 1], env, { overlay: opts.overlay, bright: true }); r.gl.disable(r.gl.BLEND); }
     } catch (err) { }
   }
+  // 原版 dissolve.png 溶解层：死亡阶段逐渐显现并消融
+  if (e.deathTime > 0 && e.avDragonDisImg && e.avDragonDisImg.complete && e.avDragonDisImg.naturalWidth) {
+    try {
+      if (!r.entityTex['av_dragon_dissolve'] && r.tex2D) r.entityTex['av_dragon_dissolve'] = r.tex2D(e.avDragonDisImg, false);
+      if (r.entityTex['av_dragon_dissolve']) {
+        const dk = Math.min(1, (e.deathTime + (this.frameA || 0)) / 200);
+        r.gl.enable(r.gl.BLEND); r.gl.blendFunc(r.gl.SRC_ALPHA, r.gl.ONE);
+        r.drawModel('av_dragon', 'av_dragon_dissolve', m, poses, L, env, { alpha: 1 - dk * 0.6, bright: true });
+        r.gl.disable(r.gl.BLEND);
+      }
+    } catch (err) { }
+  }
   r.gl.enable(r.gl.CULL_FACE);
 };
