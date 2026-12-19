@@ -965,7 +965,7 @@
           if (npcId !== 'villager') { this.avRig = true; // 使用引擎 av_rig 分段骨架 + 各 Boss 专属部件模型
             var VM = { aegis: 'aegis', sledge: 'sledge', glaive: 'glaive', reaper: 'reaper', swordsman: 'swordsman', null: 'swordsman', warden: 'warden', avwarden: 'warden', colossus: 'colossus', colossus2: 'colossus', elite: 'elite', eliteform: 'elite', armored: 'aegis', armoredform: 'aegis', shadow: 'shadow', watcher: 'shadow', watcher2: 'shadow', herobrine7: 'shadow', herobrine: 'elite', clone: 'clone', shadowclone: 'clone', lowclone: 'clone', greg: 'greg', gregform: 'greg', transporter: 'glaive', reaper: 'reaper', infected: 'infected', infectedplayer: 'infected', moIsburrit0: 'infected', nullskeleton: 'clone', nullskeleton2: 'clone' };
             var mk = D.model || VM[npcId] || VM[D.ability] || 'swordsman';
-            this.avModel = (D.model && D.model.indexOf('av_model_') === 0) ? D.model : ('av_rig_' + mk);
+            this.avModel = (D.model && D.model.indexOf('av_model_') === 0) ? D.model : 'av_rig';
           }
         }
         pose(a) {
