@@ -93,7 +93,7 @@ const Mods = {
     for (const id of list) {
       const m = (this.index.mods || []).find((x) => x.id === id);
       if (!m) continue;
-      try { await this.download(m, null, false); changed = true; } catch (e) { }
+      try { await this.download(m, null, true); changed = true; } catch (e) { }
     }
     return changed;
   },
@@ -176,7 +176,7 @@ const Mods = {
         for (let k = 0; k < running.length; k++) await running[k];
         if (failed) throw failed;
         const s = this.state();
-        if (dl.background) { const p = (s.partial || (s.partial = {}))[mod.id] || { version: mod.version, files: [], bytes: 0 }; p.complete = true; s.partial[mod.id] = p; }
+        if (dl.background && !this.needsUpdate(mod.id)) { const p = (s.partial || (s.partial = {}))[mod.id] || { version: mod.version, files: [], bytes: 0 }; p.complete = true; s.partial[mod.id] = p; }
         else {
           (s.downloaded || (s.downloaded = {}))[mod.id] = String(mod.version) + (mod.fingerprint ? '#' + mod.fingerprint : ''); if (s.partial) delete s.partial[mod.id]; if (s.removed) s.removed = s.removed.filter((x) => x !== mod.id);
           // (its tutorial map - a hidden mod of a few scripts - comes with it: index.json "tutorial")
@@ -196,7 +196,7 @@ const Mods = {
       if (c && (c.saveData || /2g/.test(c.effectiveType || ''))) return;
       const ix = await this.loadIndex(), s = this.state();
       for (const m of ix.mods || []) {
-        if (m.hidden || this.dl || this.isDownloaded(m.id) || (s.removed || []).includes(m.id)) continue;
+        if (m.hidden || this.dl || this.isDownloaded(m.id) || this.needsUpdate(m.id) || (s.removed || []).includes(m.id)) continue;
         const p = s.partial && s.partial[m.id];
         if (p && p.version === m.version && p.complete) continue;
         await this.download(m, null, true).catch(() => { });

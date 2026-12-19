@@ -268,7 +268,11 @@ class ModsScreen extends ModListScreen {
     const d = Mods.dl, real = d && !d.background ? (d.total ? Math.min(1, d.done / d.total) : 0) : 1;
     return this.anim ? Math.min(real, (performance.now() - this.anim.t0) / 1500) : real;
   }
-  download(m) { this.anim = { id: m.id, t0: performance.now() }; Mods.download(m).catch(() => { }); this.layout(); this.follow(m); }
+  download(m) {
+    this.anim = { id: m.id, t0: performance.now() }; this.note = ''; this.noteColor = '#FF5555';
+    Mods.download(m).then(() => { this.anim = null; this.layout(); }).catch((e) => { this.anim = null; this.note = '下载失败：' + ((e && e.message) || e); this.layout(); });
+    this.layout(); this.follow(m);
+  }
   // the end of a download (started here or before): its note, the buttons again
   async follow(m) {
     if (!m || !Mods.dl) { this.anim = null; return; }
