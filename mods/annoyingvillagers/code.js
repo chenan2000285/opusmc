@@ -625,6 +625,7 @@
       avwarden:  { cn: 'Av Warden', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 650, atk: 20, speed: 0.25, skin: 'warden', scale: 1.5, ability: 'sledge', model: 'av_model_warden' },
       vesselspike: { cn: '容器尖刺', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 12, speed: 0.3, skin: 'vesselspike', scale: 1.4, ability: 'sledge', model: 'av_model_spike1' },
       vesselspike2: { cn: '容器尖刺·二形态', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 420, atk: 16, speed: 0.3, skin: 'vesselspike', scale: 1.7, ability: 'sledge', model: 'av_model_spike2' },
+      snakeblade: { cn: '蛇刃', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 220, atk: 13, speed: 0.34, skin: 'snakeblade', scale: 1.2, ability: 'glaive', model: 'av_model_snake_blade' },
       colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'colossus2', scale: 2.0, ability: 'sledge', model: 'av_model_colossus' },
       watcher2:  { cn: '监视者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 320, atk: 14, speed: 0.28, skin: 'shadow', scale: 1.2, ability: 'shadow' },
       shadowclone: { cn: '暗影分身', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 180, atk: 11, speed: 0.31, skin: 'clone', ability: 'shadow' },
