@@ -1222,9 +1222,8 @@
         else { lines.push('技能「' + sk.name + '」' + (sk.cd ? ' 冷却 ' + sk.cd + ' 秒' : '') + '：右键 / R / 屏幕按钮'); }
       } else lines.push('手里没有拿烦人的村民武器（右侧圆钮只在持武器时出现）');
       lines.push('触屏：右侧【技能】= 右键技能，【特殊】= R 键终极技');
-      lines.push('领取全套 / 重置冷却 / 图鉴都可以点下面按钮');
+      lines.push('重置冷却 / 图鉴可以点下面按钮；武器装备需要自己合成或击败 Herobrine 掉落获得');
       api.menu({ title: '烦人的村民 · 模组菜单', lines: lines, buttons: [
-        { label: '一键领取全套装备', onClick: function () { const gg = live(); if (gg) { const msg = giveKit(gg); api.closeMenu(); say(msg, '#FFD46E'); } } },
         { label: '重置技能冷却与充能', onClick: function () { api.closeMenu(); say(resetCds(), '#7FE8FF'); } },
         { label: '武器图鉴 / 技能说明', onClick: function () { openSkillBook(); } },
         { label: '关闭', onClick: function () { api.closeMenu(); } }
@@ -1265,21 +1264,11 @@
 
     // ================= 命令 =================
     function itName(key) { for (const k in ITEMS) if (ITEMS[k].key === key) return ITEMS[k].cn || k; return key; }
-    function giveKit(g) {
-      let n = 0;
-      for (const k in ITEMS) {
-        const it = ITEMS[k], key = it && it.key;
-        if (!key || (key.indexOf('annoyingvillagers_av_') !== 0 && key.indexOf('annoyingvillagers_hv_') !== 0)) continue;
-        if (it.tab !== 'annoyingvillagers') continue;
-        try { api.player.give(key, it.stack > 1 ? 16 : 1); n++; } catch (e) { }
-      }
-      return '已发放烦人的村民全套装备共 ' + n + ' 种（背包满的话会掉在脚下）。';
-    }
     function resetCds() { const s = ST(); s.cd = {}; s.nullCharge = 0; s.aegisCharge = 0; s.awakenUntil = 0; s.secondUntil = 0; s.guardUntil = 0; return '所有技能冷却与充能已重置。'; }
-    api.command('av', { usage: '/av <kit|skills|cd>', description: '烦人的村民：一键领取武器 / 查看技能 / 重置冷却' }, function (args) {
+    api.command('av', { usage: '/av <skills|cd>', description: '烦人的村民：查看技能 / 重置冷却' }, function (args) {
       const g = live(); if (!g) return '只能在单人世界里用。';
       const sub = String((args && args[0]) || 'skills').toLowerCase();
-      if (sub === 'kit') return giveKit(g);
+      if (sub === 'kit') return '已移除免费领取装备：武器和护甲需要在生存模式里按配方合成，或击败 Herobrine 相关怪物掉落获得。';
       if (sub === 'cd') return resetCds();
       const names = [];
       for (const k in SK) names.push(itName(k) + '·' + SK[k].name);
@@ -1289,7 +1278,7 @@
     // 首次进入世界提示
     api.on('worldLoad', function () {
       try { const s = ST(); s.cd = {}; s.awakenUntil = 0; s.secondUntil = 0; s.dragonUntil = 0; s.dragonNext = 0; s.guardUntil = 0; } catch (e) { }
-      setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领全套；右键或 R 放技能（触屏点右侧圆钮，右上角有「模组」按钮）', '#FFD46E'); }, 2500);
+      setTimeout(function () { say('烦人的村民 模组已加载：右键或 R 放技能（触屏点右侧圆钮，右上角有「模组」按钮）；装备请按配方合成或击败怪物获得', '#FFD46E'); }, 2500);
     });
   
     // 调试/自检钩子（不参与游戏逻辑）

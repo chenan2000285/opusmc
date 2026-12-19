@@ -1893,7 +1893,7 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
   // from (buildIcons, 11-13)
   flatInto(buf, bw, layer, x, y, S, tint) {
     // 32× 材质包启用时从 32px 贴图数据取像素（图标保持 32× 细节），否则照旧用 16px 的 tileData
-    const td = this.tileDataHi || this.tileData, TSn = td === this.tileDataHi ? 32 : 16, PPn = TSn * TSn;
+    const td = this.tileDataHi || this.tileData, TSn = td === this.tileDataHi ? 32 : 16, PPn = TSn * TSn * 4;
     if (!td || !(layer >= 0 && (layer + 1) * PPn <= td.length)) return;
     const D = S - 8, o = layer * PPn, bh = buf.length / 4 / bw;
     for (let dy = 0; dy < D; dy++) {
@@ -1916,7 +1916,7 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
   // read back of it for a tint, 11-10; drawn straight from the strip the scaled pixels fell a column off here and there)
   drawFlatIcon(ctx, layer, x, y, S, tint) {
     ctx.imageSmoothingEnabled = false;
-    const hiN = this.tileDataHi, td = hiN || this.tileData, TSn = hiN ? 32 : 16, PPh = TSn * TSn;
+    const hiN = this.tileDataHi, td = hiN || this.tileData, TSn = hiN ? 32 : 16, PPh = TSn * TSn * 4;
     if (!td || !(layer >= 0 && (layer + 1) * PPh <= td.length)) {
       const c = document.createElement('canvas'); c.width = 16; c.height = 16;
       const cx = c.getContext('2d');
@@ -1932,6 +1932,7 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
     const k = this._flatTile || (this._flatTile = { c: document.createElement('canvas'), d: new ImageData(TSn, TSn) });
     if (k.c.width !== TSn || k.d.width !== TSn) { k.c.width = k.c.height = TSn; k.d = new ImageData(TSn, TSn); }
     const o = layer * PPh, s = td, dd = k.d.data;
+    if (o + PPh > s.length) return;
     if (tint) for (let i = 0; i < PPh; i += 4) {
       dd[i] = s[o + i] * tint[0] / 255; dd[i + 1] = s[o + i + 1] * tint[1] / 255; dd[i + 2] = s[o + i + 2] * tint[2] / 255; dd[i + 3] = s[o + i + 3];
     }
