@@ -926,7 +926,11 @@
           this.avSkinId = sid;
           this.skin = (function (self) { return function (r) { return avSkinTex(r, self.avSkinId); }; })(this);
           this.isAvNpc = true;
-          if (npcId !== 'villager') this.avRig = true; // 使用引擎 av_rig 分段骨架（标准 64×64 UV + 肘/膝两段）
+          if (npcId !== 'villager') { this.avRig = true; // 使用引擎 av_rig 分段骨架 + 各 Boss 专属部件模型
+            var VM = { aegis: 'aegis', sledge: 'sledge', glaive: 'glaive', reaper: 'reaper', swordsman: 'swordsman', null: 'swordsman', warden: 'warden', avwarden: 'warden', colossus: 'colossus', colossus2: 'colossus', elite: 'elite', eliteform: 'elite', armored: 'aegis', armoredform: 'aegis', shadow: 'shadow', watcher: 'shadow', watcher2: 'shadow', herobrine7: 'shadow', herobrine: 'elite', clone: 'clone', shadowclone: 'clone', lowclone: 'clone', greg: 'greg', gregform: 'greg', transporter: 'glaive', reaper: 'reaper', infected: 'infected', infectedplayer: 'infected', moIsburrit0: 'infected', nullskeleton: 'clone', nullskeleton2: 'clone' };
+            var mk = D.model || VM[npcId] || VM[D.ability] || 'swordsman';
+            this.avModel = 'av_rig_' + mk;
+          }
         }
         pose(a) {
           var P = { head: { ry: this.headYaw || 0, rx: this.pitch || 0 }, body: { ry: 0, rx: 0 }, rarm: { rx: 0, ry: 0, rz: 0 }, larm: { rx: 0, ry: 0, rz: 0 }, rleg: { rx: 0 }, lleg: { rx: 0 } };
@@ -1012,8 +1016,52 @@
           super.tick();
           // 施法前摇 + 蓄力特效 + HUD 进度条；前摇结束才真正放出技能
           try {
-            // Boss 二阶段：血量低于一半时进入狂暴（速度/攻击提升、一次转阶段演出与语音）
-            if (!this._avPhase2 && this.npcId !== 'villager' && this.npcId !== 'infected' && this.maxHealth > 150 && this.health < this.maxHealth * 0.5) {
+            // 逐 Boss 阶段脚本：不同血量阈值触发不同演出/技能/强化
+            var AV_PHASE_SCRIPTS = {
+              herobrine: [{ at: 0.7, say: '感受神之力吧。', ev: 'nova', boost: 1.1 }, { at: 0.4, say: '这座城市将化为焦土。', ev: 'meteor', boost: 1.2 }, { at: 0.15, say: '你无法杀死神。', ev: 'summon_minions', boost: 1.35 }],
+              shadow: [{ at: 0.66, say: '暗影无处不在。', ev: 'summon_clones', boost: 1.1 }, { at: 0.33, say: '成为暗影的一部分。', ev: 'nova', boost: 1.25 }],
+              elite: [{ at: 0.7, say: '不够，还不够！', ev: 'dash_strike', boost: 1.12 }, { at: 0.35, say: '让你看看我的全力！', ev: 'summon_clones', boost: 1.3 }],
+              greg: [{ at: 0.65, say: '别小看 Greg！', ev: 'quake_ring', boost: 1.12 }, { at: 0.3, say: '我要把你碾碎！', ev: 'meteor', boost: 1.3 }],
+              transporter: [{ at: 0.66, say: '你追得上我吗？', ev: 'teleport_portal', boost: 1.12 }, { at: 0.33, say: '传送门为我敞开。', ev: 'summon_minions', boost: 1.25 }],
+              herobrine7: [{ at: 0.66, say: '七重神罚。', ev: 'meteor', boost: 1.15 }, { at: 0.33, say: '终结之时。', ev: 'summon_clones', boost: 1.32 }],
+              colossus: [{ at: 0.5, say: '巨像不可阻挡。', ev: 'quake_ring', boost: 1.25 }],
+              colossus2: [{ at: 0.6, say: '容器正在崩解！', ev: 'quake_ring', boost: 1.15 }, { at: 0.3, say: '一切归于虚无。', ev: 'meteor', boost: 1.35 }],
+              avwarden: [{ at: 0.66, say: '入侵者必须被清除。', ev: 'quake_ring', boost: 1.12 }, { at: 0.33, say: '深渊震怒。', ev: 'summon_minions', boost: 1.3 }],
+              warden: [{ at: 0.5, say: '守卫不会退让。', ev: 'guard_burst', boost: 1.25 }],
+              watcher: [{ at: 0.5, say: '我一直都在看着你。', ev: 'summon_clones', boost: 1.2 }],
+              watcher2: [{ at: 0.6, say: '注视深渊。', ev: 'nova', boost: 1.15 }, { at: 0.3, say: '深渊回望。', ev: 'dash_strike', boost: 1.3 }],
+              swordsman: [{ at: 0.5, say: '剑，即是我的意志。', ev: 'dash_strike', boost: 1.22 }],
+              aegis: [{ at: 0.5, say: '神盾不可破。', ev: 'guard_burst', boost: 1.2 }],
+              armored: [{ at: 0.6, say: '盔甲之下仍是神。', ev: 'guard_burst', boost: 1.12 }, { at: 0.3, say: '盾光永存！', ev: 'summon_shield', boost: 1.28 }],
+              armoredform: [{ at: 0.5, say: '重甲，粉碎一切。', ev: 'quake_ring', boost: 1.25 }],
+              glaive: [{ at: 0.5, say: '贯穿吧，末影长戟。', ev: 'glaive_volley', boost: 1.22 }],
+              reaper: [{ at: 0.7, say: '欢迎来到死神的花园。', ev: 'meteor', boost: 1.12 }, { at: 0.5, say: '黑龙，降临！', ev: 'reaper', boost: 1.2 }],
+              sledge: [{ at: 0.5, say: '尝尝重锤的滋味。', ev: 'quake_ring', boost: 1.25 }],
+              null: [{ at: 0.5, say: 'Null 即终结。', ev: 'nova', boost: 1.25 }]
+            };
+            if (!this._avPhaseDone) this._avPhaseDone = {};
+            if (AV_PHASE_SCRIPTS[this.npcId] && this.maxHealth > 0 && this.health < this.maxHealth) {
+              for (var pi = 0; pi < AV_PHASE_SCRIPTS[this.npcId].length; pi++) {
+                var ph = AV_PHASE_SCRIPTS[this.npcId][pi];
+                if (!this._avPhaseDone[pi] && this.health / this.maxHealth <= ph.at) {
+                  this._avPhaseDone[pi] = true; this._avPhase2 = true;
+                  try { api.message(((this.npc && this.npc.cn) || 'Boss') + '：' + ph.say, '#FF465A'); } catch (e) { }
+                  try { sndHv('elite_phase_release.ogg', 0.9); } catch (e) { }
+                  burst(this.game, this.pos[0], this.pos[1] + 1.2, this.pos[2], [255, 70, 90], 36, 0.42, 'portal');
+                  vfx({ type: 'flash', col: [255, 70, 90], dur: 600, a: 0.32 });
+                  if ((typeof pt === 'undefined' || !pt) && this.game.player) pt = this.game.player;
+                  var ptt = this.game.player;
+                  if (ptt && this.game.entities) {
+                    if (ph.ev === 'reaper' || ph.ev === 'summon_shield' || ph.ev === 'dragon') avBossAbility(this.game, this, ptt);
+                    else avBossExtra(this.game, this, ph.ev, ptt);
+                  }
+                  if (ph.boost && !this._avBoosted) { this._avBoosted = {}; }
+                  if (ph.boost && !(this._avBoosted && this._avBoosted[pi])) { if (!this._avBoosted) this._avBoosted = {}; this._avBoosted[pi] = true; this.T.speed = (this.T.speed || 0.26) * (ph.boost / (this._lastBoost || 1)); this.T.attack = (this.T.attack || 10) + 2; this._lastBoost = ph.boost; }
+                }
+              }
+            }
+            // Boss 二阶段：血量低于一半时进入狂暴（通用兜底）
+            if (!this._avPhase2 && this.npcId !== 'villager' && this.npcId !== 'infected' && this.maxHealth > 150 && !AV_PHASE_SCRIPTS[this.npcId] && this.health < this.maxHealth * 0.5) {
               this._avPhase2 = true;
               this.T.speed = (this.T.speed || 0.26) * 1.2; this.T.attack = (this.T.attack || 10) + 4;
               var phc = this.npcId === 'herobrine' ? [255, 70, 90] : [200, 120, 255];
