@@ -1122,12 +1122,16 @@ ${body}`;
           P.lleg_l = { rx: Math.max(0, -P.lleg.rx) * 0.9 + 0.04 };
           // 攻击时使用从 Java 原版逐动画曲线抽出的肘/膝数值
           // 状态动画优先：受击/翻滚/踢击/步行动画使用原版对应曲线
-          var stateCurve = null, stateT = 0, stateDur = 1;
-          if ((this.deathTime || 0) > 0 && AV_MOTION_CURVES.DEATH) { stateCurve = AV_MOTION_CURVES.DEATH; stateDur = stateCurve[0] || 1.5; stateT = Math.min(1, (this.deathTime || 0) / 20 / stateDur); }
-          else if (this._avHurt > 0 && AV_MOTION_CURVES.HIT_BACKWARD) { stateCurve = AV_MOTION_CURVES.HIT_BACKWARD; stateDur = stateCurve[0] || 0.5; stateT = 1 - this._avHurt / 6; }
-          else if (this._avRoll > 0 && AV_MOTION_CURVES.ROLL_FORWARD) { stateCurve = AV_MOTION_CURVES.ROLL_FORWARD; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avRoll / 9; }
-          else if (this._avKick > 0 && AV_MOTION_CURVES.KICK_COMBO_ATTACK) { stateCurve = AV_MOTION_CURVES.KICK_COMBO_ATTACK; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avKick / 10; }
-          else if (this._avStep > 0 && AV_MOTION_CURVES.STEP_FORWARD) { stateCurve = AV_MOTION_CURVES.STEP_FORWARD; stateDur = stateCurve[0] || 0.5; stateT = 1 - this._avStep / 6; }
+          var stateCurve = null, stateT = 0, stateDur = 1, rawState = null;
+          if ((this.deathTime || 0) > 0) { rawState = (this.deathTime || 0) > 40 ? 'LAYING_DEATH' : 'DEATH'; if (AV_MOTION_CURVES.DEATH) { stateCurve = AV_MOTION_CURVES.DEATH; stateDur = stateCurve[0] || 1.5; stateT = Math.min(1, (this.deathTime || 0) / 20 / stateDur); } stateT = stateT || Math.min(1, (this.deathTime || 0) / 40); }
+          else if (this._avKnock > 0) { rawState = (this._avKnockAnim || 'KNOCKDOWN_BACKWARD'); stateT = 1 - this._avKnock / 12; }
+          else if (this._avStun > 0) { rawState = 'STUN_BACK'; stateT = 1 - this._avStun / 10; }
+          else if (this._avRoll > 0) { rawState = this._avRollBack ? 'ROLL_BACKWARD' : 'ROLL_FORWARD'; if (AV_MOTION_CURVES.ROLL_FORWARD) { stateCurve = AV_MOTION_CURVES.ROLL_FORWARD; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avRoll / 9; } }
+          else if (this._avKick > 0) { rawState = this._avKickAnim || (this._avKickN ? 'KICK_ATTACK' + (((this._avKickN - 1) % 4) + 1) : 'KICK_COMBO_ATTACK'); if (AV_MOTION_CURVES.KICK_COMBO_ATTACK) { stateCurve = AV_MOTION_CURVES.KICK_COMBO_ATTACK; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avKick / 10; } }
+          else if (this._avStep > 0) { rawState = 'STEP_' + (this._avStepDir || 'FORWARD'); if (AV_MOTION_CURVES.STEP_FORWARD) { stateCurve = AV_MOTION_CURVES.STEP_FORWARD; stateDur = stateCurve[0] || 0.5; stateT = 1 - this._avStep / 6; } }
+          else if (this._avLand > 0) { rawState = 'LANDING'; stateT = 1 - this._avLand / 8; }
+          else if (this._avGuard > 0) { rawState = this._avShieldBlock ? 'BLOCK_SHIELD_MAINHAND' : 'AEGIS_HEROBRINE_GUARD'; stateT = 1 - this._avGuard / 10; }
+          else if (this._avWake > 0) { rawState = (this._avWakeDir === 'left' ? 'KNOCKDOWN_WAKEUP_LEFT' : 'KNOCKDOWN_WAKEUP_RIGHT'); stateT = 1 - this._avWake / 8; }
           if (stateCurve) {
             var sfi = clamp(stateT, 0, 1) * 20, si0 = Math.floor(sfi), si1 = Math.min(20, si0 + 1), sfu = sfi - si0;
             var ssmp = function (arr) { return arr ? (arr[si0] + (arr[si1] - arr[si0]) * sfu) * Math.PI / 180 : 0; };
@@ -1141,6 +1145,11 @@ ${body}`;
             else if (this._avRoll > 0) avApplyRaw(P, 'ROLL_FORWARD', 1 - this._avRoll / 9);
             else if (this._avKick > 0) avApplyRaw(P, 'KICK_COMBO_ATTACK', 1 - this._avKick / 10);
             else if (this._avStep > 0) avApplyRaw(P, 'STEP_FORWARD', 1 - this._avStep / 6);
+            return P;
+          }
+          if (rawState && AV_RAW_CURVES[rawState]) {
+            var rr0 = AV_RAW_CURVES[rawState], rtt = clamp(stateT, 0, 1) / ((rr0 && rr0.d) || 1);
+            avApplyRaw(P, rawState, rtt);
             return P;
           }
           if (this.swingT > 0 && this.swingDur > 0) {
@@ -1205,7 +1214,12 @@ ${body}`;
           if (this._lastHp === undefined) this._lastHp = this.health;
           if (this.health < this._lastHp - 0.01) { this._avHurt = 6; try { sndAv('hurt.ogg', 0.5); } catch (e) { } }
           this._lastHp = this.health;
-          if (this._avHurt > 0) this._avHurt--;
+          if (this._avHurt > 0) { this._avHurt--; if (!this._avHurt) { this._avKnock = 12; this._avKnockAnim = (Math.random() < 0.5 ? 'KNOCKDOWN_BACKWARD' : (Math.random() < 0.5 ? 'KNOCKDOWN_LEFT' : 'KNOCKDOWN_RIGHT')); } }
+          if (this._avKnock > 0) { this._avKnock--; if (!this._avKnock) { this._avWake = 8; this._avWakeDir = Math.random() < 0.5 ? 'left' : 'right'; } }
+          if (this._avWake > 0) this._avWake--;
+          if (this._avStun > 0) this._avStun--;
+          if (this._avLand > 0) this._avLand--;
+          if (this._avGuard > 0) this._avGuard--;
           if (this._avRoll > 0) this._avRoll--;
           if (this._avKick > 0) this._avKick--;
           if (this._avStep > 0) this._avStep--;
