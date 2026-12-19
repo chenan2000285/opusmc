@@ -110,7 +110,7 @@
   // 小地图实时采样（32x32 格）
   let miniCv = null, miniT = 0;
   function drawMini(ui, g, p, c) {
-    const now = performance.now(); const mmSize = 96, mx = ui.w - mmSize - 10, my = 34;
+    const now = performance.now(); const mmSize = 96, mx = ui.w - mmSize - 10, my = 54;
     ui.__mmRect = { x: mx, y: my, w: mmSize, h: mmSize };
     c.save();
     if (!miniCv) miniCv = document.createElement('canvas'); miniCv.width = 32; miniCv.height = 32;
