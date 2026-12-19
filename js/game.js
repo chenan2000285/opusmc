@@ -3186,7 +3186,8 @@ class Game {
     const r = this.renderer, gl = r.gl;
     const isPlayer = e === this.player;
     const pl0 = isPlayer || e.type === 'player';
-    const model = pl0 && typeof Skins !== 'undefined' ? Skins.modelOf(this, e) : isPlayer ? 'steve' : e.T.model; // (skins.js: the skin's arms)
+    let model = pl0 && typeof Skins !== 'undefined' ? Skins.modelOf(this, e) : isPlayer ? 'steve' : e.T.model; // (skins.js: the skin's arms)
+    if (!pl0 && e.avRig) model = 'av_rig'; // 烦人的村民 NPC：Java ModelRig 分段骨架（肘/膝两段）
     let m = M4.create();
     if (e.displayMatrix) m = M4.copy(e.displayMatrix); // e.g. the little mob spinning inside a spawner
     else {

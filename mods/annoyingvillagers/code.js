@@ -779,6 +779,7 @@
           this.avSkinId = sid;
           this.skin = (function (self) { return function (r) { return avSkinTex(r, self.avSkinId); }; })(this);
           this.isAvNpc = true;
+          if (npcId !== 'villager') this.avRig = true; // 使用引擎 av_rig 分段骨架（标准 64×64 UV + 肘/膝两段）
         }
         pose(a) {
           var P = { head: { ry: this.headYaw || 0, rx: this.pitch || 0 }, body: { ry: 0, rx: 0 }, rarm: { rx: 0, ry: 0, rz: 0 }, larm: { rx: 0, ry: 0, rz: 0 }, rleg: { rx: 0 }, lleg: { rx: 0 } };
@@ -806,6 +807,11 @@
             P.larm.rx = -1.15 - 1.25 * t - shake; P.larm.ry = -0.25; P.larm.rz = -0.18;
             P.head.rx = -0.18 * t; P.body.rx = -0.06 * t;
           }
+          // 分段骨架：前臂/小腿独立关节（Java ModelRig 的 right_hand/left_hand/lower_leg）
+          P.rarm_l = { rx: 0.18 + Math.max(0, P.rarm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) + (this.swingT > 0 ? Math.sin((this.swingDur - this.swingT) / (this.swingDur || 6) * Math.PI) * 0.45 : 0) };
+          P.larm_l = { rx: 0.18 + Math.max(0, P.larm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) };
+          P.rleg_l = { rx: Math.max(0, -P.rleg.rx) * 0.9 + 0.04 };
+          P.lleg_l = { rx: Math.max(0, -P.lleg.rx) * 0.9 + 0.04 };
           return P;
         }
         tick() {
