@@ -583,10 +583,10 @@
       shadow:    { cn: '暗影 Herobrine', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 340, atk: 13, speed: 0.28 },
       clone:     { cn: 'Herobrine 分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 160, atk: 10, speed: 0.3 },
       infected:  { cn: '被感染的村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 80, atk: 6, speed: 0.28 },
-      elite:     { cn: '精英 Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 520, atk: 16, speed: 0.29, skin: 'herobrine', ability: 'swordsman' },
+      elite:     { cn: '精英 Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 520, atk: 16, speed: 0.29, ability: 'swordsman' },
       armored:   { cn: '重甲 Herobrine', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_aegis', hp: 420, atk: 14, speed: 0.23, skin: 'herobrine', ability: 'aegis' },
-      greg:      { cn: 'Herobrine Greg', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 300, atk: 12, speed: 0.27, skin: 'herobrine', ability: 'sledge' },
-      transporter: { cn: '传送者 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 320, atk: 12, speed: 0.28, skin: 'herobrine', ability: 'glaive' },
+      greg:      { cn: 'Herobrine Greg', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 300, atk: 12, speed: 0.27, ability: 'sledge' },
+      transporter: { cn: '传送者 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 320, atk: 12, speed: 0.28, ability: 'glaive' },
       herobrine7: { cn: 'Herobrine 7', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 480, atk: 17, speed: 0.29, skin: 'herobrine', ability: 'reaper' },
       colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'herobrine', scale: 1.8, ability: 'sledge' },
       watcher:   { cn: '观察者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 11, speed: 0.27, skin: 'shadow', scale: 1.12, ability: 'shadow' },
@@ -620,7 +620,8 @@
           case 0: { // 黑曜石立方困住目标
             for (var dx = -1; dx <= 1; dx++) for (var dz = -1; dz <= 1; dz++) for (var dy = 0; dy <= 2; dy++) if (!(dx === 0 && dz === 0 && dy < 2)) avObsidianAt(g, px + dx, py + dy, pz + dz);
             burst(g, px, py + 1, pz, C, 24, 0.3, 'poof'); vfx({ type: 'flash', col: C, dur: 400, a: 0.35 }); sndAv('ground_slam1.ogg', 0.8); break; }
-          case 1: { // 陨石雨
+          case 1: { // 陨石雨：真实下落的火球弹射物
+            for (var mi = 0; mi < 4; mi++) { try { var ma = Math.random() * 6.283, mr = Math.random() * 4, mxx = px + Math.cos(ma) * mr, mzz = pz + Math.sin(ma) * mr; var mvx = (px - mxx) * 0.05, mvy = -1.05, mvz = (pz - mzz) * 0.05; g.addEntity(new AvProjectile(g, mxx, py + 11 + mi * 1.5, mzz, [mvx, mvy, mvz], self, 'annoyingvillagers_hv_herobrine_ender_eye', { dmg: 4, aoe: 8, r: 2.4, burn: true, trail: [255, 130, 40], col: [255, 130, 40], ptype: 'flame', tp: 'flame', snd: 'avlib/ground_slam1.ogg', vfx: { type: 'flash', col: [255, 130, 40], dur: 380 } })); } catch (e) { } }
             for (var i = 0; i < 10; i++) { var a = Math.random() * 6.283, r = Math.random() * 5; var mx = px + Math.cos(a) * r, mz = pz + Math.sin(a) * r; burst(g, mx, py + 4 + Math.random() * 3, mz, [255, 130, 40], 18, 0.4, 'flame'); burst(g, mx, py + 0.3, mz, [255, 90, 30], 16, 0.35, 'explosion'); }
             hurtP(8); vfx({ type: 'flash', col: [255, 120, 40], dur: 600, a: 0.45 }); sndAv('ground_slam1.ogg', 0.9); break; }
           case 2: { // 黑曜石十字架
@@ -642,8 +643,8 @@
           case 6: { // 暗影黑曜石十字
             for (var d2 = -3; d2 <= 3; d2++) { avObsidianAt(g, px + d2, py, pz); avObsidianAt(g, px, py + 1, pz + d2); }
             burst(g, px, py + 1, pz, K, 30, 0.35, 'portal'); sndAv('ob_place2.ogg', 0.85); break; }
-          case 7: case 14: { // 黑曜石连射
-            for (var k = 0; k < 5; k++) { burst(g, self.pos[0], self.pos[1] + 1.4, self.pos[2], K, 8, 0.2, 'poof'); hurtP(3); }
+          case 7: case 14: { // 黑曜石连射：真实弹射物
+            for (var k = 0; k < 3; k++) { try { avShoot(g, self, 'annoyingvillagers_hv_obsidian_weapon', { dmg: 3, aoe: 4, r: 1.6, speed: 1.1 + k * 0.1, trail: K, col: K, ptype: 'poof', snd: 'avlib/electric_shoot.ogg', vfx: { type: 'flash', col: K, dur: 360 } }); } catch (e) { } }
             vfx({ type: 'flash', col: K, dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.8); break; }
           case 8: { // 万剑齐发
             for (var w = 0; w < 6; w++) { burst(g, px, py + 1 + Math.random(), pz, [200, 220, 255], 10, 0.25, 'critical'); hurtP(3); }
@@ -668,6 +669,50 @@
             burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
         }
       }
+      // 真实弹射物：继承引擎 Arrow 的实体（会飞行、命中实体/方块、可被格挡），贴图用对应物品的原版贴图
+      class AvProjectile extends Arrow {
+        constructor(g, x, y, z, vel, owner, itemId, opt) {
+          super(g, x, y, z, vel, owner);
+          opt = opt || {};
+          this.avProj = true; this.avOpt = opt; this.avItem = itemId;
+          this.snowball = undefined; this.noPickup = true; this.fromPlayer = false;
+          this.baseDmg = opt.dmg || 4;
+          try { var it = ITEMS[itemId]; if (it) this.spriteLayer = it.tex; } catch (e) { }
+        }
+        burstAt(x, y, z) {
+          var o = this.avOpt, g = this.game, r = o.r || 2.4;
+          burst(g, x, y + 0.5, z, o.col || [200, 120, 255], 28, 0.35, o.ptype || 'portal');
+          if (o.vfx) vfx(o.vfx); if (o.snd) try { snd(o.snd, 0.9); } catch (e) { }
+          if (o.aoe) {
+            var src = { type: 'mob', attacker: this.shooter };
+            try { var p = g.player; if (p && p.pos && Math.hypot(p.pos[0] - x, p.pos[2] - z) <= r && Math.abs(p.pos[1] - y) < 4) { p.hurt(o.aoe, src); if (o.kb) { p.vel[1] = 0.4; } } } catch (e) { }
+            if (o.burn) try { g.player.fire = Math.max(g.player.fire || 0, 80); } catch (e) { }
+            try { if (this.shooter && this.shooter.npcId !== 'villager') for (var i = 0; i < g.entities.length; i++) { var v = g.entities[i]; if (v && v.isAvNpc && v.npcId === 'villager' && Math.hypot(v.pos[0] - x, v.pos[2] - z) <= r) v.hurt(o.aoe, src); } } catch (e) { }
+          }
+          if (o.obsidian) { try { avPlaceObsidian(g, Math.floor(x), Math.floor(y), Math.floor(z)); } catch (e) { } }
+        }
+        tick() {
+          if (!this.avProj) return super.tick();
+          try {
+            if (!this.dead && (++this._t || (this._t = 1)) % 2 === 0) { var c = this.avOpt.trail || [200, 120, 255]; burst(this.game, this.pos[0], this.pos[1], this.pos[2], c, 4, 0.08, this.avOpt.tp || 'portal'); }
+            super.tick();
+            if ((this.stuck || this.dead) && !this._avBoom) {
+              this._avBoom = true; this.burstAt(this.pos[0], this.pos[1], this.pos[2]);
+              if (this.avOpt.dieOnHit !== false) { var g = this.game; setTimeout(function () { }, 0); this.dead = true; }
+            }
+          } catch (e) { try { super.tick(); } catch (e2) { } }
+        }
+      }
+      function avShoot(g, self, itemId, opt) {
+        try {
+          var p = g.player.pos, sx = self.pos[0], sy = self.pos[1] + 1.6, sz = self.pos[2];
+          var tx = p[0], ty = p[1] + 1.2, tz = p[2];
+          var dx = tx - sx, dy = ty - sy, dz = tz - sz, l = Math.hypot(dx, dy, dz) || 1, sp = opt.speed || 0.9;
+          var a = new AvProjectile(g, sx, sy, sz, [dx / l * sp, dy / l * sp, dz / l * sp], self, itemId, opt);
+          g.addEntity ? g.addEntity(a) : g.entities.push(a);
+          return a;
+        } catch (e) { return null; }
+      }
       // Boss 专属技能（剑士/神盾/长戟/死神/重锤/暗影/Null），与原版各实体武器能力对应的简化版实体效果
       function avBossAbility(g, self, target) {
         var px = target.pos[0], py = target.pos[1], pz = target.pos[2];
@@ -687,16 +732,22 @@
             vfx({ type: 'flash', col: G, dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.8); break; }
           case 'glaive': { // 末影长戟投掷：贯穿直线
             var dx = px - self.pos[0], dz = pz - self.pos[2], dl = Math.hypot(dx, dz) || 1;
-            for (var k = 1; k <= 7; k++) burst(g, self.pos[0] + dx / dl * k, py + 1, self.pos[2] + dz / dl * k, V, 9, 0.22, 'portal');
-            if (dist < 18) hurtP(9); vfx({ type: 'slash', col: V, dur: 340 }); vfxImg('vfx/entities/void_slash.png', { dur: 340, size: 0.46, angle: -0.35, a: 0.85 }); sndAv('teleport.ogg', 0.55); break; }
+            avShoot(g, self, 'annoyingvillagers_hv_ender_glaive', { dmg: 4, aoe: 9, r: 2.6, speed: 1.05, trail: V, col: V, ptype: 'portal', snd: 'avlib/ender_shot.ogg', vfx: { type: 'slash', col: V, dur: 340 }, vt: 1 });
+            vfxImg('vfx/entities/void_slash.png', { dur: 340, size: 0.46, angle: -0.35, a: 0.85 }); sndAv('teleport.ogg', 0.55); break; }
           case 'reaper': { // 死神镰刀：横扫 / 半血召唤末影龙阶段
             if (self.health < self.maxHealth * 0.5) {
+              if (!self._dragonSpawned) {
+                self._dragonSpawned = true;
+                try { if (typeof EnderDragon !== 'undefined') { var dr = new EnderDragon(g, self.pos[0] + 5, self.pos[1] + 16, self.pos[2] + 5); g.addEntity(dr); burst(g, dr.pos[0], dr.pos[1], dr.pos[2], [255, 220, 80], 40, 0.5, 'portal'); vfxImg('vfx/entities/dragon_thunder.png', { dur: 700, size: 0.9, a: 0.85 }); sndAv('ground_slam1.ogg', 1.0); } } catch (e) { }
+              }
+              for (var pd = 0; pd < 3; pd++) avShoot(g, self, 'annoyingvillagers_hv_herobrine_ender_eye', { dmg: 4, aoe: 9, r: 3.2, speed: 0.95 + pd * 0.12, burn: true, trail: [255, 220, 80], col: [255, 220, 80], ptype: 'flame', snd: 'avlib/ender_shot.ogg', vfx: { type: 'flash', col: [255, 220, 80], dur: 500 } });
               for (var r = 0; r < 5; r++) { var rx = px + (Math.random() - 0.5) * 7, rz = pz + (Math.random() - 0.5) * 7; burst(g, rx, py + 5, rz, [255, 220, 80], 20, 0.35, 'flame'); burst(g, rx, py + 4.5, rz, V, 12, 0.3, 'dragon_breath'); }
               if (dist < 16) hurtP(10); vfx({ type: 'flash', col: [255, 220, 80], dur: 600, a: 0.3 }); vfxImg('vfx/entities/dragon_thunder.png', { dur: 560, size: 0.7, angle: 0, a: 0.8 }); sndAv('ground_slam1.ogg', 0.9);
             } else { if (dist < 8) hurtP(8); vfx({ type: 'slash', col: [120, 90, 160], dur: 380 }); sndAv('heavy_hit.ogg', 0.8); }
             break; }
           case 'sledge': { // 重力重砸：跳跃落地冲击波
             if (dist < 9) { hurtP(13, true); try { target.vel[1] = 0.4; } catch (e) { } }
+            avShoot(g, self, 'annoyingvillagers_hv_obsidian_sledgehammer', { dmg: 5, aoe: 12, r: 3.2, speed: 0.72, kb: true, trail: [150, 140, 130], col: [150, 140, 130], ptype: 'poof', snd: 'avlib/ground_slam1.ogg', vfx: { type: 'crack', col: [150, 140, 130], dur: 650 }, obsidian: false });
             for (var j = 0; j < 20; j++) { var aj = j * 0.314, rj = 2.5; burst(g, self.pos[0] + Math.cos(aj) * rj, self.pos[1] + 0.2, self.pos[2] + Math.sin(aj) * rj, [150, 140, 130], 8, 0.35, 'poof'); }
             vfx({ type: 'crack', col: [150, 140, 130], dur: 700 }); sndAv('ground_slam1.ogg', 1.0); break; }
           case 'shadow': { // 暗影十字 + 暗影分身
@@ -707,6 +758,7 @@
           case 'null': { // 虚空突袭
             self.pos[0] += (px - self.pos[0]) * 0.75; self.pos[2] += (pz - self.pos[2]) * 0.75;
             burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], K, 18, 0.25, 'portal');
+            avShoot(g, self, 'annoyingvillagers_hv_null_sword', { dmg: 4, aoe: 8, r: 2.2, speed: 1.1, trail: K, col: K, ptype: 'portal', snd: 'avlib/heavy_hit.ogg', vfx: { type: 'slash', col: K, dur: 300 } });
             if (dist < 10) hurtP(8); vfx({ type: 'slash', col: K, dur: 300 }); vfxImg('vfx/entities/void_slash.png', { dur: 300, size: 0.4, angle: 0.2, a: 0.85 }); sndAv('heavy_hit.ogg', 0.75); break; }
         }
       }
@@ -722,7 +774,7 @@
           this.w = 0.6; this.h = 1.95; this.persistent = true;
           this.heldId = (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[D.weapon] !== undefined) ? ITEM_KEY[D.weapon] : null;
           this.avStyle = D.style; this.avCombo = 0; this.avIdx = 0; this.swingT = 0; this.swingDur = 6;
-          this.attackCd = 10; this.pitch = 0; this.headYaw = 0; this.castCd = 70; this.castIdx = 0;
+          this.attackCd = 10; this.pitch = 0; this.headYaw = 0; this.castCd = 60 + Math.floor(Math.random() * 50); this.castIdx = 0; this.castT = 0; this.castTotal = 0; this.castKind = null;
           var sid = isVillager ? 'villager' : (D.skin || npcId); if (!AV_SKINS[sid] && sid === 'villager') sid = 'villager'; if (!AV_SKINS[sid] && !AV_SKINS.steve) avLoadSkin('steve'); avLoadSkin(sid);
           this.avSkinId = sid;
           this.skin = (function (self) { return function (r) { return avSkinTex(r, self.avSkinId); }; })(this);
@@ -736,7 +788,7 @@
             var v = ANIM.findFrames(st.list[this.avIdx % st.list.length], t);
             ANIM.applyPose(P, v, this);
             P.head.ry = (this.headYaw || 0) + (v[9] || 0) * (Math.PI / 180);
-            return P;
+            return this.avCastPose(P);
           }
           // 待机战斗架势 + 行走摆腿摆臂
           var sw = Math.sin((this.limbSwing || 0) * 0.6662) * 0.9 * (this.limbAmt || 0);
@@ -744,6 +796,16 @@
           P.rarm.rx += sw * 0.35; P.larm.rx -= sw * 0.25;
           P.rleg.rx = sw; P.lleg.rx = -sw;
           P.head.ry = (this.headYaw || 0);
+          return this.avCastPose(P);
+        }
+        avCastPose(P) {
+          if (this.castT > 0 && this.castTotal > 0) {
+            var t = clamp(1 - this.castT / this.castTotal, 0, 1), shake = Math.sin(now() * 0.03) * 0.04;
+            // 原版施法前摇：双臂抬起蓄力，头微仰，随进度抬高
+            P.rarm.rx = -1.15 - 1.25 * t + shake; P.rarm.ry = 0.25; P.rarm.rz = 0.18;
+            P.larm.rx = -1.15 - 1.25 * t - shake; P.larm.ry = -0.25; P.larm.rz = -0.18;
+            P.head.rx = -0.18 * t; P.body.rx = -0.06 * t;
+          }
           return P;
         }
         tick() {
@@ -764,20 +826,32 @@
             }
           } catch (e) { }
           super.tick();
-          // Herobrine 本体每 6 秒轮流释放 Java 的 15 种神之能力；其他 Boss 释放各自专属技能
+          // 施法前摇 + 蓄力特效 + HUD 进度条；前摇结束才真正放出技能
           try {
-            if (this.castCd > 0) this.castCd--;
-            var pt = this.game.player;
-            if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
-              if (this.npcId === 'herobrine') {
-                this.castCd = 120;
-                avGodAbility(this.game, this, this.castIdx % 15, pt);
-                this.castIdx = (this.castIdx + 1) % 15;
-                this.swingT = 8; this.swingDur = 8;
-              } else if (['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden'].indexOf(this.npcId) >= 0) {
-                this.castCd = this.npcId === 'reaper' ? 150 : 130;
-                avBossAbility(this.game, this, pt);
-                this.swingT = 7; this.swingDur = 7;
+            if (this.castT > 0) {
+              this.castT--;
+              if (this.castT % 3 === 0) { var cc = this.npcId === 'herobrine' ? [255, 70, 90] : [200, 120, 255]; burst(this.game, this.pos[0], this.pos[1] + 1.6, this.pos[2], cc, 6, 0.22, 'portal'); }
+              if (this.castT === 0) {
+                var pt2 = this.game.player;
+                if (pt2 && pt2.deathTime === 0) {
+                  if (this.castKind === 'god') { avGodAbility(this.game, this, this.castIdx % 15, pt2); this.castIdx = (this.castIdx + 1) % 15; }
+                  else avBossAbility(this.game, this, pt2);
+                  this.swingT = 7; this.swingDur = 7;
+                }
+                this.castKind = null; this.castTotal = 0;
+              }
+            } else {
+              if (this.castCd > 0) this.castCd--;
+              var pt = this.game.player;
+              var canGod = this.npcId === 'herobrine';
+              var canBoss = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden'].indexOf(this.npcId) >= 0;
+              if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
+                if (canGod || canBoss) {
+                  this.castKind = canGod ? 'god' : 'boss';
+                  this.castTotal = this.castT = canGod ? 32 : 24;
+                  this.castCd = canGod ? 140 : (this.npcId === 'reaper' ? 160 : 130);
+                  sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1);
+                }
               }
             }
           } catch (e) { }
@@ -1387,6 +1461,21 @@
       btnRects = [];
       talkEnt = (g.targetEntity && g.targetEntity.isAvNpc) ? g.targetEntity : null;
       if (!screen) {
+        // Boss 施法前摇进度条（顶部居中）
+        try {
+          var cb = null, cbd = 40;
+          for (var bi = 0; bi < g.entities.length; bi++) { var be = g.entities[bi]; if (be && be.isAvNpc && be.castT > 0 && be.castTotal > 0) { var bd2 = Math.hypot(be.pos[0] - g.player.pos[0], be.pos[2] - g.player.pos[2]); if (bd2 < cbd) { cbd = bd2; cb = be; } } }
+          if (cb) {
+            var bp = clamp(1 - cb.castT / cb.castTotal, 0, 1), bw = Math.min(340, W * 0.48), bx0 = (W - bw) / 2, by0 = 26, bcol = cb.npcId === 'herobrine' ? '#ff465a' : '#c878ff';
+            c.save(); c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(bx0 - 4, by0 - 4, bw + 8, 16);
+            c.fillStyle = bcol; c.fillRect(bx0, by0, bw * bp, 8);
+            c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1; c.strokeRect(bx0 - 0.5, by0 - 0.5, bw + 1, 9);
+            c.font = 'bold 13px sans-serif'; c.textAlign = 'center'; c.fillStyle = '#fff'; c.shadowColor = '#000'; c.shadowBlur = 4;
+            var bnm = (cb.npc && cb.npc.cn) || 'Boss';
+            c.fillText((cb.castKind === 'god' ? '神力蓄力 · ' : '技能蓄力 · ') + bnm + '  ' + Math.round(bp * 100) + '%', W / 2, by0 - 8);
+            c.restore();
+          }
+        } catch (e) { }
         if (s.awakenUntil > t) drawAura(c, W, H, t, COL.crimson, 0.9);
         if (s.secondUntil > t) drawAura(c, W, H, t, COL.cyan, 0.8);
         if (s.dragonUntil > t) drawAuraTop(c, W, H, t, COL.violet);
@@ -1593,6 +1682,6 @@
     });
   
     // 调试/自检钩子（不参与游戏逻辑）
-    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, spawnNpc: spawnAvNpc, NPC: AV_NPCS, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu, anim: ANIM, atkInfo: function () { try { return avAtkInfo(api.raw.game && api.raw.game.player); } catch (e) { return null; } } }; } catch (e) { }
+    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, spawnNpc: spawnAvNpc, shoot: avShoot, NPC: AV_NPCS, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu, anim: ANIM, atkInfo: function () { try { return avAtkInfo(api.raw.game && api.raw.game.player); } catch (e) { return null; } } }; } catch (e) { }
   });
 })();
