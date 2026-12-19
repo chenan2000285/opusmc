@@ -626,6 +626,7 @@
       vesselspike: { cn: '容器尖刺', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 12, speed: 0.3, skin: 'vesselspike', scale: 1.4, ability: 'sledge', model: 'av_model_spike1' },
       vesselspike2: { cn: '容器尖刺·二形态', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 420, atk: 16, speed: 0.3, skin: 'vesselspike', scale: 1.7, ability: 'sledge', model: 'av_model_spike2' },
       snakeblade: { cn: '蛇刃', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 220, atk: 13, speed: 0.34, skin: 'snakeblade', scale: 1.2, ability: 'glaive', model: 'av_model_snake_blade' },
+      snakefrag: { cn: '蛇刃碎片', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 80, atk: 7, speed: 0.36, skin: 'snakeblade', scale: 0.7, ability: 'glaive', model: 'av_model_snake_frag' },
       colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'colossus2', scale: 2.0, ability: 'sledge', model: 'av_model_colossus' },
       watcher2:  { cn: '监视者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 320, atk: 14, speed: 0.28, skin: 'shadow', scale: 1.2, ability: 'shadow' },
       shadowclone: { cn: '暗影分身', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 180, atk: 11, speed: 0.31, skin: 'clone', ability: 'shadow' },
@@ -848,7 +849,9 @@
         watcher2: ['shadow', 'nova', 'dash_strike', 'summon_clones'],
         avwarden: ['sledge', 'quake_ring', 'guard_burst', 'nova', 'summon_minions'],
         vesselspike: ['sledge', 'quake_ring', 'dash_strike'],
-        vesselspike2: ['sledge', 'quake_ring', 'nova', 'summon_minions']
+        vesselspike2: ['sledge', 'quake_ring', 'nova', 'summon_minions'],
+        snakeblade: ['glaive', 'glaive_volley', 'dash_strike'],
+        snakefrag: ['glaive', 'dash_strike']
       };
       function avHurtPlayer(target, d, knock, self) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: knock ? self.pos : undefined }); } catch (e) { } }
       function avBossExtra(g, self, kind, target) {
