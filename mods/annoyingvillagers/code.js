@@ -955,7 +955,7 @@
             if (self.health < self.maxHealth * 0.5) {
               if (!self._dragonSpawned) {
                 self._dragonSpawned = true;
-                try { if (typeof EnderDragon !== 'undefined') {
+                try { if (typeof EnderDragon !== 'undefined') { try { sndHv('entity/dragon/thunder_breath.ogg', 0.9); } catch (e) { }
                 // 龙之雷霆光束：召唤黑龙时从天而降的原版 dragon_thunder 光束劈向玩家
                 try { for (var tb = 0; tb < 4; tb++) { var ta = Math.random() * 6.283, tr2 = 1 + Math.random() * 3, tx2 = px + Math.cos(ta) * tr2, tz2 = pz + Math.sin(ta) * tr2; bolt(g, tx2, py, tz2); burst(g, tx2, py, tz2, [255, 230, 90], 22, 0.4, 'explosion'); vfxImg('vfx/entities/dragon_thunder.png', { dur: 650, size: 0.85, a: 0.9 }); } sndAv('ground_slam1.ogg', 1.0); } catch (te) { }
                 var dr = new EnderDragon(g, self.pos[0] + 5, self.pos[1] + 16, self.pos[2] + 5); try { dr.avDragonImg = new Image(); dr.avDragonImg.src = api.assetUrl('vfx/entities/body.png'); dr.avDragonTex = 'av_dragon_body'; dr.avDragonGlowImg = new Image(); dr.avDragonGlowImg.src = api.assetUrl('vfx/entities/glow.png'); dr.avDragonDisImg = new Image(); dr.avDragonDisImg.src = api.assetUrl('vfx/entities/dissolve.png'); } catch (e) { } g.addEntity(dr); burst(g, dr.pos[0], dr.pos[1], dr.pos[2], [255, 220, 80], 40, 0.5, 'portal'); vfxImg('vfx/entities/dragon_thunder.png', { dur: 700, size: 0.9, a: 0.85 }); sndAv('ground_slam1.ogg', 1.0); } } catch (e) { }
@@ -1178,7 +1178,7 @@
                 if (!this._avPhaseDone[pi] && this.health / this.maxHealth <= ph.at) {
                   this._avPhaseDone[pi] = true; this._avPhase2 = true;
                   try { api.message(((this.npc && this.npc.cn) || 'Boss') + '：' + ph.say, '#FF465A'); } catch (e) { }
-                  try { var VS = { armored: 'entity/armored_herobrine/armored_herobrine_when_fighting.ogg', armoredform: 'entity/armored_herobrine/armor_herobrine_say_lets_serve.ogg', colossus: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg', colossus2: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg' }; sndHv(VS[this.npcId] || 'elite_phase_release.ogg', 0.9); } catch (e) { }
+                  try { var VS = { armored: 'entity/armored_herobrine/armored_herobrine_when_fighting.ogg', armoredform: 'entity/armored_herobrine/armor_herobrine_say_lets_serve.ogg', colossus: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg', colossus2: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg', elite: 'entity/elite_herobrine/second_form_release.ogg', eliteform: 'entity/elite_herobrine/second_form_release.ogg', herobrine: 'entity/herobrine/arrival_voice.ogg', reaper: 'entity/elite_herobrine/reaper_summon.ogg', sledge: 'entity/elite_herobrine/sledge_hammer.ogg', swordsman: 'entity/elite_herobrine/weapon_screaming.ogg', shadow: 'entity/elite_herobrine/for_how_can.ogg' }; sndHv(VS[this.npcId] || 'elite_phase_release.ogg', 0.9); } catch (e) { }
                   burst(this.game, this.pos[0], this.pos[1] + 1.2, this.pos[2], [255, 70, 90], 36, 0.42, 'portal');
                   vfx({ type: 'flash', col: [255, 70, 90], dur: 600, a: 0.32 });
                   if ((typeof pt === 'undefined' || !pt) && this.game.player) pt = this.game.player;
@@ -1247,6 +1247,7 @@
               if (this.npcId !== 'villager') g.addXp ? g.addXp(Math.max(40, Math.round((this.maxHealth || 160) * 0.3))) : null;
             } catch (e) { }
           }
+          try { sndHv(this.npcId === 'armored' || this.npcId === 'armoredform' ? 'entity/armored_herobrine/armored_herobrine_defeated.ogg' : 'entity/armored_herobrine/armored_herobrine_defeated.ogg', 0.8); } catch (e) { }
           super.die(src);
         }
       }
