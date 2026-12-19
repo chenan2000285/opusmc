@@ -91,17 +91,18 @@
       if (!r || !JAVA.data || !r.packParts || !r.tex2D || !r.models) return;
       if (JAVA.doneFor !== r) { JAVA.doneFor = r; JAVA.done = {}; }
       for (const id of BOSS_KEYS) {
-        if (JAVA.done[id]) continue;
         const im = JAVA.imgs[id], d = JAVA.data[id];
         if (!im || !im.ok || !d) continue;
+        const key = 'titans_java_' + id, tex = 'titans_java_tex_' + id;
+        const T = MOB_TYPES[BOSSES[id].typ];
+        // 材质包切换 / 贴图缓存重建可能会删掉运行时纹理或模型；缺了就补建，不能只靠 done 标记
+        if (JAVA.done[id] && r.models[key] && r.entityTex[tex] && T && T.model === key && T.tex === tex) continue;
         try {
-          const key = 'titans_java_' + id, tex = 'titans_java_tex_' + id;
           if (!r.models[key]) r.models[key] = { parts: r.packParts(d.parts, d.tw, d.th) };
           if (!r.entityTex[tex]) r.entityTex[tex] = r.tex2D(im.img, false);
-          const T = MOB_TYPES[BOSSES[id].typ];
           if (T) { T.model = key; T.tex = tex; }
           JAVA.done[id] = 1;
-        } catch (e) { JAVA.done[id] = 1; }
+        } catch (e) { /* 失败下次 tick 继续重试 */ }
       }
     }
     api.on('tick', function () {
