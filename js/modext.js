@@ -14,8 +14,8 @@ class ModExtRuntime {
     this.texCache = new Map(); // url -> {tex, ok, w, h}
     this.shaders = new Map(); this.activeShaders = [];
     this.models = new Map(); this.modelCache = new Map();
-    this.time = 0; this._last = 0;
-    this._initParticleGL(); this._initPostGL();
+    this.time = 0; this._last = 0; this.ribbons = [];
+    this._initParticleGL(); this._initPostGL(); this._initRibbonGL();
   }
   _compile(type, src, name) {
     const gl = this.gl, s = gl.createShader(type);
@@ -68,6 +68,26 @@ uniform float u_time; uniform float u_intensity; uniform vec3 u_col; uniform vec
 in vec2 v_uv; out vec4 o;
 void main(){ o = vec4(u_col * u_intensity * 0.15, 0.0); }`, 'post_default');
     this.postVao = gl.createVertexArray();
+  }
+  _initRibbonGL() {
+    const gl = this.gl;
+    this.pRib = this._program(`#version 300 es
+layout(location=0) in vec3 a_pos; layout(location=1) in vec2 a_uv; layout(location=2) in vec4 a_col;
+uniform mat4 u_vp; out vec2 v_uv; out vec4 v_col; void main(){ v_uv = a_uv; v_col = a_col; gl_Position = u_vp * vec4(a_pos, 1.0); }`,
+`#version 300 es
+precision highp float; uniform sampler2D u_tex; in vec2 v_uv; in vec4 v_col; out vec4 o;
+void main(){ vec4 t = texture(u_tex, v_uv); float g = smoothstep(0.0, 0.25, v_uv.y) * smoothstep(1.0, 0.75, v_uv.y); vec3 c = v_col.rgb * (0.75 + 0.35 * g) * t.rgb; float a = t.a * v_col.a * (0.55 + 0.45 * g); if (a < 0.01) discard; o = vec4(c * a, a); }`, 'ribbon');
+    this.rBuf = gl.createBuffer(); this.rVao = gl.createVertexArray(); gl.bindVertexArray(this.rVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.rBuf);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 20);
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.rData = new Float32Array(6 * 9 * 128);
+  }
+  // 三维刀光拖尾：按原版 begin_pos/end_pos + 颜色，沿角色朝向/抬手生成 GPU 条带（无需贴图，白贴图即可）
+  addRibbon(trail, ox, oy, oz, yaw, pitch, side, opts) {
+    if (!trail) return null;
+    const o = opts || {}, rot = o.rot != null ? o.rot : 1, R = Math.random;
+    const rec = { begin: trail.begin_pos || [0, 0, -0.2], end: trail.end_pos || [0, 0, -1.5], col: trail.color || [255, 255, 255], ox, oy, oz, yaw, pitch, side: side || 1,
+      age: 0, life: o.life || 9, width: o.width || 0.12, sweep: o.sweep != null ? o.sweep : 1.35, rot };
+    this.ribbons.push(rec); if (this.ribbons.length > 48) this.ribbons.shift(); return rec;
   }
   // ---------- 贴图 ----------
   texture(url) {
@@ -143,6 +163,7 @@ void main(){ o = vec4(u_col * u_intensity * 0.15, 0.0); }`, 'post_default');
       L[w++] = p;
     }
     L.length = w;
+    for (let i = this.ribbons.length - 1; i >= 0; i--) { this.ribbons[i].age += dt; if (this.ribbons[i].age >= this.ribbons[i].life) this.ribbons.splice(i, 1); }
     for (let i = this.activeShaders.length - 1; i >= 0; i--) { this.activeShaders[i].t += dt / 60; if (this.activeShaders[i].t >= this.activeShaders[i].dur) this.activeShaders.splice(i, 1); }
   }
   draw(env, camPos, right, up, a) {
@@ -178,8 +199,33 @@ void main(){ o = vec4(u_col * u_intensity * 0.15, 0.0); }`, 'post_default');
       n++; if (n >= 2048) flush();
     }
     flush(); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE); curTexUrl = null; curAdd = -1;
+    this._drawRibbons();
     // 恢复离开时的 GL 状态（chunk 程序下一帧会重设）
     gl.bindVertexArray(null);
+  }
+  _drawRibbons() {
+    if (!this.ribbons.length || !this.pRib) return;
+    const gl = this.gl, R = this.r, P = this.pRib, white = this._whiteTex || (this._whiteTex = (() => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); return t;
+    })());
+    gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_vp, false, R.vp); gl.uniform1i(P.u.u_tex, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, white); gl.bindVertexArray(this.rVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.rBuf);
+    gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    for (const rb of this.ribbons) {
+      const k = rb.age / rb.life, alpha = Math.max(0, 1 - k) * 0.85, sweep = (0.25 + 0.75 * Math.min(1, k * 3)) * rb.sweep;
+      const yaw = rb.yaw + (rb.side || 1) * sweep * 0.5, cp = Math.cos(rb.pitch), sp = Math.sin(rb.pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
+      const fx = -sy * cp, fy = -sp, fz = -cy * cp, rx = cy, rz = -sy;
+      const a = rb.begin, b = rb.end, D = this.rData; let n = 0;
+      const P3 = (p, u, v) => { /* attach local point to world */ return [rb.ox + rx * (p[0] * (rb.side || 1) + 0.25) + fx * (-p[2]), rb.oy + p[1] - 0.25 + fy * (-p[2]), rb.oz + rz * (p[0] * (rb.side || 1) + 0.25) + fz * (-p[2])]; };
+      const A = P3(a), B = P3(b); const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], L = Math.hypot(dx, dy, dz) || 1;
+      const nx = cy * rb.width * 0.5, nz = -sy * rb.width * 0.5, ny = 0.06;
+      const V = (px, py, pz, u, v) => { const q = n * 9; D[q] = px; D[q + 1] = py; D[q + 2] = pz; D[q + 3] = u; D[q + 4] = v; D[q + 5] = rb.col[0] / 255; D[q + 6] = rb.col[1] / 255; D[q + 7] = rb.col[2] / 255; D[q + 8] = alpha; n++; };
+      V(A[0] - nx, A[1] - ny, A[2] - nz, 0, 0); V(A[0] + nx, A[1] + ny, A[2] + nz, 0, 1); V(B[0] + nx, B[1] + ny, B[2] + nz, 1, 1);
+      V(A[0] - nx, A[1] - ny, A[2] - nz, 0, 0); V(B[0] + nx, B[1] + ny, B[2] + nz, 1, 1); V(B[0] - nx, B[1] - ny, B[2] - nz, 1, 0);
+      gl.bufferData(gl.ARRAY_BUFFER, D.subarray(0, n * 9), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, n);
+    }
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
   }
   // ---------- 后处理 Shader 特效（全屏叠加，注册自己的 GLSL ES 300 es 片段） ----------
   registerShader(name, def) {

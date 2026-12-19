@@ -574,6 +574,13 @@ ${body}`;
                 var tr = td && td.trail, a0 = tr ? tr.begin_pos : [0, 0, -0.2], b0 = tr ? tr.end_pos : [0, 0, -1.5];
                 if (tr && tr.color) tcol = tr.color;
                 var g0 = this.game || (typeof game !== 'undefined' ? game : null);
+                if (typeof ModExt !== 'undefined' && ModExt && ModExt.addRibbon) {
+                  try {
+                    var gs = (typeof AV_SWORD_TRAILS !== 'undefined') ? AV_SWORD_TRAILS[tname] : null;
+                    var tl = gs && gs.trail ? gs.trail : { color: tcol, begin_pos: a0, end_pos: b0 };
+                    ModExt.addRibbon(tl, this.pos[0], this.pos[1] + (this.eyeH || 1.62) * 0.62, this.pos[2], this.yaw || 0, this.pitch || 0, this.swingHand === 'off' ? -1 : 1, { life: 10, width: 0.14, sweep: 1.5 });
+                  } catch (e) { }
+                }
                 if (g0 && g0.particles) {
                   var px0 = this.pos[0], py0 = this.pos[1] + (this.eyeH || 1.62) * 0.7, pz0 = this.pos[2];
                   var yaw = this.yaw || 0, pitch = this.pitch || 0, cp = Math.cos(pitch), sp = Math.sin(pitch);
