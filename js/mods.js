@@ -62,7 +62,7 @@ const Mods = {
   // while the page is read: a stage's script of every active mod, right where the asking tag is (document.write keeps
   // the order: they run before the next tag)
   // (each one counted for the loading bar, index.html: self.BOOT_EXTRA)
-  stage(name) { for (const id of this.active) { self.BOOT_EXTRA = (self.BOOT_EXTRA || 0) + 1; document.write('<script src="' + this.dir(id) + name + '.js"><\/script>'); } },
+  stage(name) { const v = self.OPUS_MOD_V || '20261219-5'; for (const id of this.active) { self.BOOT_EXTRA = (self.BOOT_EXTRA || 0) + 1; document.write('<script src="' + this.dir(id) + name + '.js?v=' + v + '"><\/script>'); } },
   // for a worker: which mods it loads (it imports their data.js after blockdata.js)
   workerQuery() { return this.active.length ? '?mods=' + this.active.join(',') : ''; },
   has(id) { return this.active.includes(id); },
