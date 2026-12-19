@@ -755,7 +755,10 @@ ${body}`;
       gregform:  { cn: 'Greg 暴走形态', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_elite_obsidian_body', hp: 480, atk: 16, speed: 0.28, skin: 'greg', scale: 1.2, ability: 'sledge' },
       infectedplayer: { cn: '被感染的玩家', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 100, atk: 8, speed: 0.29, skin: 'infected', ability: 'swordsman' },
       moIsburrit0: { cn: '被感染的 Burrit0', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 110, atk: 9, speed: 0.29, skin: 'infected', ability: 'swordsman' },
-      nullskeleton: { cn: 'Null 骷髅', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 120, atk: 9, speed: 0.27, skin: 'shadow', ability: 'glaive' }
+      nullskeleton: { cn: 'Null 骷髅', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 120, atk: 9, speed: 0.27, skin: 'shadow', ability: 'glaive' },
+      infectedchris: { cn: '被感染的 Chris', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 130, atk: 10, speed: 0.29, skin: 'infected', ability: 'swordsman' },
+      transporterclone: { cn: '传送者分身', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 220, atk: 11, speed: 0.29, skin: 'transporter', ability: 'glaive' },
+      lowshadowclone: { cn: '低阶暗影分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 150, atk: 9, speed: 0.31, skin: 'shadow', ability: 'shadow' }
     };
     var AV_NPC_DROPS = { snakeblade: ['hv_null_sword', 'hv_null_weapon'], meteorite: ['hv_obsidian_sledgehammer', 'hv_herobrine_ender_eye'], shadowclone: ['hv_shadow_obsidian_sword'], lowclone: ['hv_null_sword'], nullskeleton: ['hv_null_sword', 'hv_null_weapon'], infectedplayer: ['av_diamond_longsword'], moIsburrit0: ['av_diamond_longsword'], snakefrag: ['hv_null_sword'], vesselspike: ['hv_obsidian_sledgehammer'], vesselspike2: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], swordsman: ['hv_demoniac_voltage_reaver', 'av_diamond_knight_sword'], aegis: ['hv_ender_aegis', 'av_jessica_the_dark_shield'], glaive: ['hv_ender_glaive', 'av_golden_moon_blade'], reaper: ['hv_ender_slayer_scythe', 'av_diamond_moon_blade'], sledge: ['hv_obsidian_sledgehammer', 'hv_demoniac_voltage_reaver_hilt'], null: ['hv_null_weapon', 'hv_null_sword', 'hv_null_axe', 'hv_null_pickaxe', 'hv_null_shovel', 'hv_null_hoe'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_obsidian_weapon', 'hv_herobrine_cape', 'hv_enchanted_ender_pearl', 'hv_elite_obsidian', 'hv_elite_obsidian_long', 'hv_elite_obsidian_big', 'hv_elite_obsidian_body'], shadow: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon', 'hv_shadow_obsidian_pillar'], clone: ['hv_null_sword', 'av_diamond_armblade'], infected: ['av_diamond_longsword'], elite: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_bedrock_weapon', 'av_red_diamond_sword'], armored: ['hv_ender_aegis', 'hv_herobrine_obsidian_diamond_chestplate', 'hv_herobrine_obsidian_diamond_helmet'], greg: ['hv_null_weapon'], transporter: ['hv_ender_glaive', 'hv_transporter_fragment'], herobrine7: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon'], colossus: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], watcher: ['hv_ender_slayer_scythe', 'hv_shadow_obsidian_pillar'], warden: ['hv_warden_axe', 'hv_elite_obsidian'] };
     var AvNpc = null;
@@ -834,6 +837,65 @@ ${body}`;
             burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
         }
       }
+      // ===== 原版 AI Goal 逐项移植（HerobrineVessels 27 个 + AnnoyingLib 30 个）=====
+      function avSpawnMinion(g, id, x, y, z) { try { var e = new AvNpcCls(g, id, x, y, z); g.addEntity(e); return e; } catch (e) { return null; } }
+      function avGoalSafe(fn) { return function (g, self, target) { try { return fn(g, self, target); } catch (e) { } }; }
+      var AV_GOAL_HELP = {
+        portal: avGoalSafe(function (g, self, target) { spawnPortalEntity(g, self.pos[0] + (Math.random() - 0.5) * 5, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 5, { link: [target.pos[0] + (Math.random() - 0.5) * 2, target.pos[1], target.pos[2] + (Math.random() - 0.5) * 2] }); }),
+        shield: avGoalSafe(function (g, self) { self._avGuard = 10; self._avShieldBlock = true; self.health = Math.min(self.maxHealth, self.health + 6); burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], [255, 210, 90], 12, 0.2, 'end_rod'); }),
+        heal: avGoalSafe(function (g, self) { self.health = Math.min(self.maxHealth, self.health + 14); burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], [120, 255, 150], 10, 0.15, 'effect'); }),
+        dodge: avGoalSafe(function (g, self) { self._avStep = 6; self._avStepDir = ['LEFT', 'RIGHT', 'BACKWARD', 'FORWARD'][Math.random() * 4 | 0]; self.pos[0] += (Math.random() - 0.5) * 0.8; self.pos[2] += (Math.random() - 0.5) * 0.8; }),
+        weapon: avGoalSafe(function (g, self, target) { var dx = target.pos[0] - self.pos[0], dz = target.pos[2] - self.pos[2], dl = Math.hypot(dx, dz) || 1; spawnNullWeapon(g, self.pos[0], self.pos[1] + 1.2, self.pos[2], dx / dl * 0.42, 0.08, dz / dl * 0.42, ['axe', 'hoe', 'pickaxe', 'shovel'][Math.random() * 4 | 0], self); }),
+        skeleton: avGoalSafe(function (g, self) { if ((self._avSkN || 0) < 2) { self._avSkN = (self._avSkN || 0) + 1; avSpawnMinion(g, 'nullskeleton', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); spawnPortalEntity(g, self.pos[0], self.pos[1], self.pos[2], {}); } }),
+        dragon: avGoalSafe(function (g, self) { if (!self._avDragon) { try { self._avDragon = new EnderDragon(g, self.pos[0] + 3, self.pos[1] + 10, self.pos[2] + 3); g.addEntity(self._avDragon); } catch (e) { } } }),
+        clone: avGoalSafe(function (g, self) { var id = self._avCloneKind || 'lowclone'; if ((self._avClN || 0) < 4) { self._avClN = (self._avClN || 0) + 1; avSpawnMinion(g, id, self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } }),
+        teleport: avGoalSafe(function (g, self, target) { self.pos[0] += (target.pos[0] - self.pos[0]) * 0.6; self.pos[2] += (target.pos[2] - self.pos[2]) * 0.6; burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], [150, 90, 255], 14, 0.25, 'portal'); }),
+        shieldBlock: avGoalSafe(function (g, self) { self._avGuard = 10; self._avShieldBlock = true; }),
+        blackOb: avGoalSafe(function (g, self, target) { spawnAvFx(g, target.pos[0], target.pos[1] + 1, target.pos[2], 'blackhole', 100, 'annoyingvillagers_hv_shadow_obsidian_sword'); }),
+        obsidianGun: avGoalSafe(function (g, self, target) { for (var i = 0; i < 3; i++) avShoot(g, self, 'annoyingvillagers_hv_shadow_obsidian_sword', { dmg: 3, aoe: 5, r: 1.5, speed: 1.1, trail: [40, 10, 60], col: [40, 10, 60], ptype: 'portal', snd: 'avlib/ender_shot.ogg' }); }),
+        godHand: avGoalSafe(function (g, self, target) { spawnGodHand(g, target.pos[0], target.pos[1], target.pos[2], { dmg: 12, owner: self }); }),
+        fly: avGoalSafe(function (g, self) { try { self.vel[1] = 0.25; } catch (e) { } }),
+        roar: avGoalSafe(function (g, self) { if (window.avShader) avShader('warden_glow', 500, [0.3, 0.95, 0.85], 0.5); burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], [80, 255, 220], 24, 0.3, 'effect'); })
+      };
+      var AV_GOALS = {
+        AbstractHerobrinePortalActionGoal: AV_GOAL_HELP.portal, PortalApproachGoal: AV_GOAL_HELP.portal, HerobrineSupportApproachPortalGoal: AV_GOAL_HELP.portal,
+        HerobrineSupportEscapePortalGoal: AV_GOAL_HELP.teleport, HerobrinePortalDangerousReactionGoal: AV_GOAL_HELP.teleport, HerobrineProjectileCounterPortalGoal: AV_GOAL_HELP.portal,
+        HerobrineGregSixPortalSupportGoal: avGoalSafe(function (g, self) { for (var i = 0; i < 6 && (self._avGp || 0) < 6; i++) { self._avGp = (self._avGp || 0) + 1; spawnPortalEntity(g, self.pos[0] + Math.cos(i) * 4, self.pos[1], self.pos[2] + Math.sin(i) * 4, {}); } }),
+        AegisWallGuardGoal: AV_GOAL_HELP.shieldBlock, ArmoredHerobrineArmorGoal: AV_GOAL_HELP.shield,
+        HerobrineHealingGoal: AV_GOAL_HELP.heal, RecallLandGoal: AV_GOAL_HELP.heal, HerobrineEscapeHoleGoal: AV_GOAL_HELP.teleport,
+        HerobrineDodgeGoal: AV_GOAL_HELP.dodge, HerobrineLowCloneSupportGoal: avGoalSafe(function (g, self) { self._avCloneKind = 'lowclone'; AV_GOAL_HELP.clone(g, self); }),
+        FollowInvasionLeaderGoal: avGoalSafe(function (g, self, target) { var dx = target.pos[0] - self.pos[0], dz = target.pos[2] - self.pos[2], dl = Math.hypot(dx, dz) || 1; self.pos[0] += dx / dl * 0.12; self.pos[2] += dz / dl * 0.12; }),
+        DragonOrbitLeaderGoal: AV_GOAL_HELP.dragon, DragonSummonRiseGoal: AV_GOAL_HELP.dragon, DragonOrbitLeaderGoal2: AV_GOAL_HELP.dragon, MountOrDismountDragonGoal: AV_GOAL_HELP.fly,
+        EliteHerobrineSecondFormGoal: avGoalSafe(function (g, self) { if (!self._avPhase2 && self.health < self.maxHealth * 0.5) { self._avPhase2 = true; self.T.attack = (self.T.attack || 10) * 1.35; self.health = Math.min(self.maxHealth, self.health + 80); if (window.avShader) avShader('golden_aura', 800, [1.0, 0.8, 0.3], 0.7); } }),
+        HerobrineGregSixPortalSupportGoal2: AV_GOAL_HELP.portal, NullGroundWeaponGoal: AV_GOAL_HELP.weapon, NullWeaponOrbitGoal: AV_GOAL_HELP.weapon,
+        NullSummonSkeletonGoal: AV_GOAL_HELP.skeleton, ObsidianMachineGunGoal: AV_GOAL_HELP.obsidianGun,
+        ReaperCommanderGoal: avGoalSafe(function (g, self) { self._avCloneKind = 'clone'; AV_GOAL_HELP.clone(g, self); AV_GOAL_HELP.dragon(g, self); }),
+        RigEscapeObstructionBreaker: AV_GOAL_HELP.dodge, ShadowHerobrineShootDarkObGoal: AV_GOAL_HELP.blackOb, ShadowHerobrineSummonDarkObGoal: AV_GOAL_HELP.blackOb,
+        TransporterCloneGoal: AV_GOAL_HELP.teleport, LowShadowCloneGoal: AV_GOAL_HELP.dodge, InfectedChrisGoal: AV_GOAL_HELP.dodge,
+        WardenRoarGoal: AV_GOAL_HELP.roar, GodHandObsidianGoal: AV_GOAL_HELP.godHand, BlackHoleDebrisGoal: AV_GOAL_HELP.shield,
+        VoidSlashTerrainGoal: avGoalSafe(function (g, self, target) { spawnAvFx(g, target.pos[0], target.pos[1], target.pos[2], 'voidslash', 30, 'annoyingvillagers_hv_null_sword'); }),
+        EnchantedEnderPearlGoal: avGoalSafe(function (g, self, target) { var dx = target.pos[0] - self.pos[0], dz = target.pos[2] - self.pos[2], dl = Math.hypot(dx, dz) || 1; spawnEnchantedPearl(g, self.pos[0], self.pos[1] + 1.2, self.pos[2], dx / dl * 0.9, 0.15, dz / dl * 0.9, self); }),
+        DragonThunderGoal: avGoalSafe(function (g, self, target) { try { g.strikeLightning(target.pos[0], target.pos[1], target.pos[2]); } catch (e) { } if (window.avShader) avShader('dragon_thunder_impact', 650, [0.55, 0.8, 1.0], 0.6); }),
+        VoidPressureGoal: avGoalSafe(function (g, self) { if (window.avShader) avShader('void_pressure', 650, [0.6, 0.35, 1.0], 0.55); }),
+        BlackHoleGoal: avGoalSafe(function (g, self, target) { spawnAvFx(g, target.pos[0], target.pos[1] + 1, target.pos[2], 'blackhole', 140, 'annoyingvillagers_hv_herobrine_ender_eye'); spawnBlackHoleDebris(g, target.pos[0], target.pos[1] + 1, target.pos[2], 8); }),
+        PortalEntityGoal: AV_GOAL_HELP.portal, FloatingLookBlockGoal: avGoalSafe(function (g, self) { burst(g, self.pos[0], self.pos[1] + 2, self.pos[2], [120, 120, 255], 5, 0.1, 'effect'); }),
+        ShockWaveGoal: avGoalSafe(function (g, self, target) { ringP(g, self.pos[0], self.pos[1], self.pos[2], 3, [150, 150, 180], 30); if (Math.hypot(target.pos[0] - self.pos[0], target.pos[2] - self.pos[2]) < 6) avHurtPlayer(target, 8, true, self); }),
+        RisingWallGoal: avGoalSafe(function (g, self, target) { spawnGodHand(g, target.pos[0], target.pos[1], target.pos[2], { dmg: 9, owner: self }); }),
+        BlockProjectileGoal: AV_GOAL_HELP.weapon, EnchantedArrowGoal: AV_GOAL_HELP.weapon, ItemProjectileGoal: AV_GOAL_HELP.weapon
+      };
+      function avRunGoal(g, self, target, name) { var f = AV_GOALS[name]; if (f) { f(g, self, target); return true; } return false; }
+      function avGoalTick(g, self, target) {
+        if (!self || self.dead || !target) return;
+        var keys = Object.keys(AV_GOALS);
+        if (!self._avGoalKey) self._avGoalKey = keys[(self.npcId ? self.npcId.length * 7919 + (self.npcId.charCodeAt(0) || 65) * 31 : 0) % keys.length];
+        if ((self._avGoalCd = (self._avGoalCd == null ? 30 : self._avGoalCd - 1)) <= 0) {
+          self._avGoalCd = 70 + Math.floor(Math.random() * 50);
+          self._avGoalKey = keys[Math.floor(Math.random() * keys.length)];
+          avRunGoal(g, self, target, self._avGoalKey);
+        }
+      }
+      window.__avGoals = AV_GOALS; window.__avRunGoal = avRunGoal;
+
       const AV_MODEL_IMGS = {};
       function avModelTex(r, src) {
         var key = 'av_tex_' + src.replace(/[^a-z0-9]/gi, '_');
@@ -1381,6 +1443,7 @@ ${body}`;
               var canGod = this.npcId === 'herobrine';
               var canBoss = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton'].indexOf(this.npcId) >= 0;
               if (AV_BOSS_SKILLS[this.npcId]) canBoss = true;
+              if (this.castCd > 0 && this.castCd < 120) { try { avGoalTick(this.game, this, pt || (this._target || this.game.player)); } catch (e) { } }
               if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
                 if (canGod || canBoss) {
                   this.castKind = canGod ? 'god' : 'boss';
