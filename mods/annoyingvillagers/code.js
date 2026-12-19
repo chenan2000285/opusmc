@@ -758,7 +758,7 @@
             if (self.health < self.maxHealth * 0.5) {
               if (!self._dragonSpawned) {
                 self._dragonSpawned = true;
-                try { if (typeof EnderDragon !== 'undefined') { var dr = new EnderDragon(g, self.pos[0] + 5, self.pos[1] + 16, self.pos[2] + 5); g.addEntity(dr); burst(g, dr.pos[0], dr.pos[1], dr.pos[2], [255, 220, 80], 40, 0.5, 'portal'); vfxImg('vfx/entities/dragon_thunder.png', { dur: 700, size: 0.9, a: 0.85 }); sndAv('ground_slam1.ogg', 1.0); } } catch (e) { }
+                try { if (typeof EnderDragon !== 'undefined') { var dr = new EnderDragon(g, self.pos[0] + 5, self.pos[1] + 16, self.pos[2] + 5); try { dr.avDragonImg = new Image(); dr.avDragonImg.src = api.assetUrl('vfx/entities/body.png'); dr.avDragonTex = 'av_dragon_body'; } catch (e) { } g.addEntity(dr); burst(g, dr.pos[0], dr.pos[1], dr.pos[2], [255, 220, 80], 40, 0.5, 'portal'); vfxImg('vfx/entities/dragon_thunder.png', { dur: 700, size: 0.9, a: 0.85 }); sndAv('ground_slam1.ogg', 1.0); } } catch (e) { }
               }
               for (var pd = 0; pd < 3; pd++) avShoot(g, self, 'annoyingvillagers_hv_herobrine_ender_eye', { dmg: 4, aoe: 9, r: 3.2, speed: 0.95 + pd * 0.12, burn: true, trail: [255, 220, 80], col: [255, 220, 80], ptype: 'flame', snd: 'avlib/ender_shot.ogg', vfx: { type: 'flash', col: [255, 220, 80], dur: 500 } });
               for (var r = 0; r < 5; r++) { var rx = px + (Math.random() - 0.5) * 7, rz = pz + (Math.random() - 0.5) * 7; burst(g, rx, py + 5, rz, [255, 220, 80], 20, 0.35, 'flame'); burst(g, rx, py + 4.5, rz, V, 12, 0.3, 'dragon_breath'); }

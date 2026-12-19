@@ -37,7 +37,13 @@ Game.prototype.drawDragon = function (e, ip, a, env) {
   const body = M4.copy(base);
   M4.translate(body, 0, 1, 0); M4.rotZ(body, clamp(turn * 1.5, -0.8, 0.8)); M4.translate(body, 0, -1, 0);
   const at = (m, x, y, z) => { const c = M4.copy(m); M4.translate(c, x / 16, y / 16, z / 16); return c; };
-  const draw = (mesh, m) => r.drawPart(mesh, 'dragon', m, L, env, opts);
+  // 模组黑龙：支持实体自带的原版贴图（herobrine_dragon/body.png）
+  let dragonTex = 'dragon';
+  if (e.avDragonTex) {
+    if (!r.entityTex[e.avDragonTex] && e.avDragonImg && e.avDragonImg.complete && e.avDragonImg.naturalWidth) { try { r.entityTex[e.avDragonTex] = r.tex2D(e.avDragonImg, false); } catch (err) { } }
+    if (r.entityTex[e.avDragonTex]) dragonTex = e.avDragonTex;
+  }
+  const draw = (mesh, m) => r.drawPart(mesh, dragonTex, m, L, env, opts);
   gl.disable(gl.CULL_FACE);
   // pitch of a neck part: height difference along the path, or bowed down while perched
   const partPitch = (i, hp) => {
