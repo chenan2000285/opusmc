@@ -1076,6 +1076,8 @@ class Renderer {
       { name: 'leg_br', pivot: [-9, 10, 22], boxes: [[0, 152, -2, -8, -2, 4, 8, 4], [0, 160, -3, -10, -3, 6, 2, 6]] },
     ]);
     // 烦人的村民/HerobrineVessels 原版风格自定义弹射物与特效模型
+    // 原版 ModelVoidSlash: 1.0×0.02×1.0 上下双面薄片（8 帧 UV 滚动贴图 void_slash.png）
+    M.av_model_voidslash = P(64, 64, [{ name: 'p', pivot: [0, 0, 0], boxes: [[0, 0, -8, -0.16, -8, 16, 0.32, 16]] }]);
     M.av_proj_blade = P(256, 256, [{ name: 'p', pivot: [0, 0, 0], boxes: [[0, 0, -1, -8, -1, 2, 2, 32], [0, 0, -1, -1, -8, 2, 32, 2]] }]);
     M.av_proj_spike = P(64, 64, [{ name: 'p', pivot: [0, 0, 0], boxes: [[0, 0, -2, -10, -2, 4, 20, 4]] }]);
     M.av_proj_meteor = P(64, 64, [{ name: 'p', pivot: [0, 0, 0], boxes: [[0, 0, -5, -5, -5, 10, 10, 10], [0, 16, -3, 5, -3, 6, 3, 6]] }]);

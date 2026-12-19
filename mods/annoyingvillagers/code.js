@@ -772,7 +772,7 @@
           try {
             var r = g.renderer; if (!r) return;
             var opt = this.avOpt || {}, mdl = opt.model, msrc = opt.modelSrc;
-            if (!mdl) { var item = this.avItem || ''; if (/glaive|scythe|null_sword|shadow/.test(item)) { mdl = 'av_proj_blade'; msrc = 'vfx/entities/void_slash.png'; } else if (/herobrine_ender_eye/.test(item)) { mdl = 'av_proj_meteor'; msrc = 'vfx/entities/dragon_thunder.png'; } else if (/sledgehammer/.test(item)) { mdl = 'av_proj_spike'; msrc = 'vfx/entities/body.png'; } }
+            if (!mdl) { var item = this.avItem || ''; if (/glaive|scythe|null_sword|shadow/.test(item)) { mdl = 'av_model_voidslash'; msrc = 'vfx/entities/void_slash.png'; } else if (/herobrine_ender_eye/.test(item)) { mdl = 'av_model_meteorite'; msrc = 'vfx/entities/herobrine_meteorite.png'; } else if (/sledgehammer/.test(item)) { mdl = 'av_proj_spike'; msrc = 'vfx/entities/body.png'; } }
             if (mdl) {
               var t = avModelTex(r, msrc || 'vfx/entities/void_slash.png');
               if (t) {
