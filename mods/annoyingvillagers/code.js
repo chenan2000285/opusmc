@@ -674,7 +674,7 @@
       moIsburrit0: { cn: '被感染的 Burrit0', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 110, atk: 9, speed: 0.29, skin: 'infected', ability: 'swordsman' },
       nullskeleton: { cn: 'Null 骷髅', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 120, atk: 9, speed: 0.27, skin: 'shadow', ability: 'glaive' }
     };
-    var AV_NPC_DROPS = { snakeblade: ['hv_null_sword', 'hv_null_weapon'], meteorite: ['hv_obsidian_sledgehammer', 'hv_herobrine_ender_eye'], snakefrag: ['hv_null_sword'], vesselspike: ['hv_obsidian_sledgehammer'], vesselspike2: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], swordsman: ['hv_demoniac_voltage_reaver', 'av_diamond_knight_sword'], aegis: ['hv_ender_aegis', 'av_jessica_the_dark_shield'], glaive: ['hv_ender_glaive', 'av_golden_moon_blade'], reaper: ['hv_ender_slayer_scythe', 'av_diamond_moon_blade'], sledge: ['hv_obsidian_sledgehammer', 'hv_demoniac_voltage_reaver_hilt'], null: ['hv_null_weapon', 'hv_null_sword', 'hv_null_axe', 'hv_null_pickaxe', 'hv_null_shovel', 'hv_null_hoe'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_obsidian_weapon', 'hv_herobrine_cape', 'hv_enchanted_ender_pearl', 'hv_elite_obsidian', 'hv_elite_obsidian_long', 'hv_elite_obsidian_big', 'hv_elite_obsidian_body'], shadow: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon', 'hv_shadow_obsidian_pillar'], clone: ['hv_null_sword', 'av_diamond_armblade'], infected: ['av_diamond_longsword'], elite: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_bedrock_weapon', 'av_red_diamond_sword'], armored: ['hv_ender_aegis', 'hv_herobrine_obsidian_diamond_chestplate', 'hv_herobrine_obsidian_diamond_helmet'], greg: ['hv_null_weapon'], transporter: ['hv_ender_glaive', 'hv_transporter_fragment'], herobrine7: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon'], colossus: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], watcher: ['hv_ender_slayer_scythe', 'hv_shadow_obsidian_pillar'], warden: ['hv_warden_axe', 'hv_elite_obsidian'] };
+    var AV_NPC_DROPS = { snakeblade: ['hv_null_sword', 'hv_null_weapon'], meteorite: ['hv_obsidian_sledgehammer', 'hv_herobrine_ender_eye'], shadowclone: ['hv_shadow_obsidian_sword'], lowclone: ['hv_null_sword'], nullskeleton: ['hv_null_sword', 'hv_null_weapon'], infectedplayer: ['av_diamond_longsword'], moIsburrit0: ['av_diamond_longsword'], snakefrag: ['hv_null_sword'], vesselspike: ['hv_obsidian_sledgehammer'], vesselspike2: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], swordsman: ['hv_demoniac_voltage_reaver', 'av_diamond_knight_sword'], aegis: ['hv_ender_aegis', 'av_jessica_the_dark_shield'], glaive: ['hv_ender_glaive', 'av_golden_moon_blade'], reaper: ['hv_ender_slayer_scythe', 'av_diamond_moon_blade'], sledge: ['hv_obsidian_sledgehammer', 'hv_demoniac_voltage_reaver_hilt'], null: ['hv_null_weapon', 'hv_null_sword', 'hv_null_axe', 'hv_null_pickaxe', 'hv_null_shovel', 'hv_null_hoe'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_obsidian_weapon', 'hv_herobrine_cape', 'hv_enchanted_ender_pearl', 'hv_elite_obsidian', 'hv_elite_obsidian_long', 'hv_elite_obsidian_big', 'hv_elite_obsidian_body'], shadow: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon', 'hv_shadow_obsidian_pillar'], clone: ['hv_null_sword', 'av_diamond_armblade'], infected: ['av_diamond_longsword'], elite: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_bedrock_weapon', 'av_red_diamond_sword'], armored: ['hv_ender_aegis', 'hv_herobrine_obsidian_diamond_chestplate', 'hv_herobrine_obsidian_diamond_helmet'], greg: ['hv_null_weapon'], transporter: ['hv_ender_glaive', 'hv_transporter_fragment'], herobrine7: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon'], colossus: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], watcher: ['hv_ender_slayer_scythe', 'hv_shadow_obsidian_pillar'], warden: ['hv_warden_axe', 'hv_elite_obsidian'] };
     var AvNpc = null;
     var AV_SKINS = {};
     function avLoadSkin(id) {
@@ -888,7 +888,12 @@
         vesselspike2: ['sledge', 'quake_ring', 'nova', 'summon_minions'],
         snakeblade: ['glaive', 'glaive_volley', 'dash_strike'],
         snakefrag: ['glaive', 'dash_strike'],
-        meteorite: ['meteor', 'quake_ring', 'sledge']
+        meteorite: ['meteor', 'quake_ring', 'sledge'],
+        shadowclone: ['shadow', 'dash_strike', 'nova'],
+        lowclone: ['dash_strike', 'glaive'],
+        nullskeleton: ['glaive', 'dash_strike', 'meteor'],
+        infectedplayer: ['dash_strike', 'swordsman'],
+        moIsburrit0: ['dash_strike', 'swordsman', 'nova']
       };
       function avHurtPlayer(target, d, knock, self) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: knock ? self.pos : undefined }); } catch (e) { } }
       function avBossExtra(g, self, kind, target) {
@@ -1224,7 +1229,7 @@
                   this.castKind = canGod ? 'god' : 'boss';
                   this.castTotal = this.castT = canGod ? 32 : 24;
                   this.castCd = canGod ? 140 : ((this.npcId === 'reaper' ? 160 : 130) * (this._avPhase2 ? 0.7 : 1) | 0);
-                  sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1); if (rnd() < 0.35) { try { sndHv(pick(['herobrine_arrive.ogg', 'greg_requesting_assistance.ogg', 'self_requesting_assistance.ogg']), 0.5, 1.0); } catch (e) { } }
+                  sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1); if (rnd() < 0.35) { try { sndHv(pick(['herobrine_arrive.ogg', 'greg_requesting_assistance.ogg', 'self_requesting_assistance.ogg', 'entity/herobrine/arrival_voice.ogg', 'entity/elite_herobrine/you_can_not_stop_me.ogg', 'entity/elite_herobrine/many_worthy_vessels.ogg', 'entity/elite_herobrine/reaper_fire.ogg', 'entity/elite_herobrine/you_know_i_am_a_creator.ogg']), 0.5, 1.0); } catch (e) { } }
                 }
               }
             }
