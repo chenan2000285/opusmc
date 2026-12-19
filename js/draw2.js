@@ -201,10 +201,20 @@ Game.prototype.drawAvDragon = function (e, ip, a, env) {
   const m = M4.create();
   M4.translate(m, ip[0], ip[1] + 1.5, ip[2]); M4.rotY(m, e.yaw || 0); M4.rotX(m, (e.pitch || 0) * 0.5); M4.scale(m, 1.1, 1.1, 1.1);
   const f = Math.sin(((e.age || 0) + a) * 0.35), poses = {
-    wing_r: { rz: -0.35 - f * 0.55 }, wing_l: { rz: 0.35 + f * 0.55 },
+    wing_r: { rz: -0.35 - f * 0.55 }, wing_r_fore: { rz: -0.15 - f * 0.22, ry: f * 0.08 }, wing_r_tip: { rz: -0.12 - f * 0.3, ry: f * 0.14 },
+    wing_l: { rz: 0.35 + f * 0.55 }, wing_l_fore: { rz: 0.15 + f * 0.22, ry: -f * 0.08 }, wing_l_tip: { rz: 0.12 + f * 0.3, ry: -f * 0.14 },
     head: { rx: 0.15 + f * 0.05 }, jaw: { rx: 0.15 + (f + 1) * 0.12 },
     neck: { rx: -0.1 + f * 0.05 }, tail: { ry: f * 0.18 }, body: { rx: f * 0.04 },
+    leg_fl: { rx: f * 0.25 }, leg_br: { rx: -f * 0.25 }, leg_fr: { rx: -f * 0.12 }, leg_bl: { rx: f * 0.12 },
   };
   const opts = { overlay: e.hurtTime > 0 ? [1, 0, 0, 0.35] : null };
-  r.gl.disable(r.gl.CULL_FACE); r.drawModel('av_dragon', tex, m, poses, L, env, opts); r.gl.enable(r.gl.CULL_FACE);
+  r.gl.disable(r.gl.CULL_FACE); r.drawModel('av_dragon', tex, m, poses, L, env, opts);
+  // 原版 glow.png 自发光层：加色混合叠加
+  if (e.avDragonGlowImg && e.avDragonGlowImg.complete && e.avDragonGlowImg.naturalWidth) {
+    try {
+      if (!r.entityTex['av_dragon_glow'] && r.tex2D) r.entityTex['av_dragon_glow'] = r.tex2D(e.avDragonGlowImg, false);
+      if (r.entityTex['av_dragon_glow']) { r.gl.enable(r.gl.BLEND); r.gl.blendFunc(r.gl.SRC_ALPHA, r.gl.ONE); r.drawModel('av_dragon', 'av_dragon_glow', m, poses, [1, 1], env, { overlay: opts.overlay, bright: true }); r.gl.disable(r.gl.BLEND); }
+    } catch (err) { }
+  }
+  r.gl.enable(r.gl.CULL_FACE);
 };
