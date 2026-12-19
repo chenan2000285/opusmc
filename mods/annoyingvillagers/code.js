@@ -1131,7 +1131,7 @@
                 if (!this._avPhaseDone[pi] && this.health / this.maxHealth <= ph.at) {
                   this._avPhaseDone[pi] = true; this._avPhase2 = true;
                   try { api.message(((this.npc && this.npc.cn) || 'Boss') + '：' + ph.say, '#FF465A'); } catch (e) { }
-                  try { sndHv('elite_phase_release.ogg', 0.9); } catch (e) { }
+                  try { var VS = { armored: 'entity/armored_herobrine/armored_herobrine_when_fighting.ogg', armoredform: 'entity/armored_herobrine/armor_herobrine_say_lets_serve.ogg', colossus: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg', colossus2: 'entity/armored_herobrine/this_vessel_this_vessel_is_too_weak.ogg' }; sndHv(VS[this.npcId] || 'elite_phase_release.ogg', 0.9); } catch (e) { }
                   burst(this.game, this.pos[0], this.pos[1] + 1.2, this.pos[2], [255, 70, 90], 36, 0.42, 'portal');
                   vfx({ type: 'flash', col: [255, 70, 90], dur: 600, a: 0.32 });
                   if ((typeof pt === 'undefined' || !pt) && this.game.player) pt = this.game.player;
