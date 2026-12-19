@@ -86,6 +86,9 @@
     const fx = [];
     let uiRef = null;
     function vfx(o) { o.t0 = now(); o.dur = o.dur || 450; fx.push(o); if (fx.length > 48) fx.shift(); }
+    const AV_VFX_IMG = {};
+    function avVfxImg(src) { var im = AV_VFX_IMG[src]; if (!im) { im = new Image(); im.src = api.assetUrl(src); AV_VFX_IMG[src] = im; } return (im.complete && im.naturalWidth) ? im : null; }
+    function vfxImg(src, o) { o = o || {}; o.type = 'img'; o.src = src; o.dur = o.dur || 420; vfx(o); }
     const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + clamp(a, 0, 1).toFixed(3) + ')';
     const COL = {
       cyan: [90, 220, 255], white: [235, 245, 255], purple: [175, 90, 255], violet: [135, 70, 255], crimson: [255, 45, 70],
@@ -282,6 +285,14 @@
           c.beginPath(); c.moveTo(ox - sz * 0.2, oy); c.quadraticCurveTo(ox - sz * 1.2, oy - sz * (1.3 + flap), ox - sz * 2.8, oy - sz * (1.0 + flap)); c.quadraticCurveTo(ox - sz * 1.4, oy - sz * 0.25, ox - sz * 0.2, oy + sz * 0.1); c.stroke();
           c.beginPath(); c.moveTo(ox + sz * 0.3, oy - sz * 0.05); c.quadraticCurveTo(ox + sz * 0.9, oy - sz * (1.5 + flap), ox + sz * 2.6, oy - sz * (1.2 + flap)); c.quadraticCurveTo(ox + sz * 1.2, oy - sz * 0.35, ox + sz * 0.3, oy + sz * 0.05); c.stroke();
           for (let i = 0; i < 16; i++) { const px = ox - sz * (0.5 + i * 0.2) + (rnd() - 0.5) * sz * 0.5, py = oy + (rnd() - 0.5) * sz * 0.9; c.fillStyle = rgba(i % 3 ? COL.violet : COL.pink, al * 0.55); c.beginPath(); c.arc(px, py, S0 * 0.007 * (1 + rnd()), 0, TAU); c.fill(); }
+          break;
+        }
+        case 'img': {
+          const im = avVfxImg(f.src); if (!im) break;
+          const sz = S0 * (f.size || 0.5) * (0.7 + e * 0.5), ang = (f.angle || 0) + (f.spin || 0) * e;
+          c.translate(cx + (f.ox || 0), cy + (f.oy || 0)); c.rotate(ang);
+          if (f.tint) { try { c.filter = 'brightness(0) saturate(100%)'; } catch (err) { } }
+          c.globalAlpha = al * (f.a || 1); c.drawImage(im, -sz, -sz * (f.aspect || 1), sz * 2, sz * 2 * (f.aspect || 1));
           break;
         }
         default: break;
@@ -571,9 +582,17 @@
       herobrine: { cn: 'Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 420, atk: 15, speed: 0.28 },
       shadow:    { cn: '暗影 Herobrine', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 340, atk: 13, speed: 0.28 },
       clone:     { cn: 'Herobrine 分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 160, atk: 10, speed: 0.3 },
-      infected:  { cn: '被感染的村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 80, atk: 6, speed: 0.28 }
+      infected:  { cn: '被感染的村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 80, atk: 6, speed: 0.28 },
+      elite:     { cn: '精英 Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 520, atk: 16, speed: 0.29, skin: 'herobrine', ability: 'swordsman' },
+      armored:   { cn: '重甲 Herobrine', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_aegis', hp: 420, atk: 14, speed: 0.23, skin: 'herobrine', ability: 'aegis' },
+      greg:      { cn: 'Herobrine Greg', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 300, atk: 12, speed: 0.27, skin: 'herobrine', ability: 'sledge' },
+      transporter: { cn: '传送者 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 320, atk: 12, speed: 0.28, skin: 'herobrine', ability: 'glaive' },
+      herobrine7: { cn: 'Herobrine 7', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 480, atk: 17, speed: 0.29, skin: 'herobrine', ability: 'reaper' },
+      colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'herobrine', scale: 1.8, ability: 'sledge' },
+      watcher:   { cn: '观察者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 11, speed: 0.27, skin: 'shadow', scale: 1.12, ability: 'shadow' },
+      warden:    { cn: '深渊守卫', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 500, atk: 18, speed: 0.24, skin: 'shadow', scale: 1.35, ability: 'sledge' }
     };
-    var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye'], shadow: ['hv_shadow_obsidian_sword'], clone: ['hv_null_sword'], infected: ['av_diamond_longsword'] };
+    var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye'], shadow: ['hv_shadow_obsidian_sword'], clone: ['hv_null_sword'], infected: ['av_diamond_longsword'], elite: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye'], armored: ['hv_ender_aegis', 'hv_herobrine_obsidian_diamond_chestplate'], greg: ['hv_null_weapon'], transporter: ['hv_ender_glaive', 'hv_transporter_fragment'], herobrine7: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon'], colossus: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], watcher: ['hv_ender_slayer_scythe', 'hv_shadow_obsidian_pillar'], warden: ['hv_warden_axe', 'hv_elite_obsidian'] };
     var AvNpc = null;
     var AV_SKINS = {};
     function avLoadSkin(id) {
@@ -633,7 +652,7 @@
             var dx = self.pos[0] - px, dz = self.pos[2] - pz, dl = Math.hypot(dx, dz) || 1;
             try { target.vel[0] += dx / dl * 0.55; target.vel[2] += dz / dl * 0.55; target.vel[1] += 0.12; } catch (e) { }
             for (var q = 0; q < 12; q++) burst(g, px + (Math.random() - 0.5) * 4, py + 1 + Math.random() * 2, pz + (Math.random() - 0.5) * 4, K, 6, 0.15, 'portal');
-            hurtP(5); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); sndAv('teleport.ogg', 0.9); break; }
+            hurtP(5); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); vfxImg('vfx/entities/black_hole/centre.png', { dur: 700, size: 0.45, spin: 2.4, a: 0.9 }); sndAv('teleport.ogg', 0.9); break; }
           case 10: { // 召唤分身
             var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
             if (cnt < 6) for (var c = 0; c < 2; c++) { try { spawnAvNpc(g, 'clone', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } catch (e) { } }
@@ -649,6 +668,48 @@
             burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
         }
       }
+      // Boss 专属技能（剑士/神盾/长戟/死神/重锤/暗影/Null），与原版各实体武器能力对应的简化版实体效果
+      function avBossAbility(g, self, target) {
+        var px = target.pos[0], py = target.pos[1], pz = target.pos[2];
+        var V = COL.violet || [190, 120, 255], K = COL.dark || [20, 20, 26], G = [255, 210, 90];
+        var hurtP = function (d, k) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: k ? self.pos : undefined }); } catch (e) { } };
+        var dist = Math.hypot(target.pos[0] - self.pos[0], target.pos[2] - self.pos[2]);
+        switch (self.npc.ability || self.npcId) {
+          case 'swordsman': { // 恶魔伏特斩：瞬斩到玩家身侧并放电
+            var yaw = target.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+            self.pos[0] = px - fx * 1.8; self.pos[2] = pz - fz * 1.8;
+            burst(g, px, py + 1, pz, [255, 90, 70], 22, 0.3, 'critical');
+            hurtP(11); vfx({ type: 'slash', col: [255, 90, 70], dur: 320 }); vfxImg('vfx/entities/void_slash.png', { dur: 360, size: 0.42, angle: 0.4, a: 0.9 }); sndAv('teleport.ogg', 0.85); break; }
+          case 'aegis': { // 神盾格挡：回复护盾并震退
+            self.health = Math.min(self.maxHealth, (self.health || 0) + 18);
+            if (dist < 7) { hurtP(6, true); try { target.vel[1] = 0.35; } catch (e) { } }
+            for (var i = 0; i < 16; i++) { var a = i * 0.3927; burst(g, self.pos[0] + Math.cos(a) * 1.6, self.pos[1] + 1, self.pos[2] + Math.sin(a) * 1.6, G, 6, 0.25, 'end_rod'); }
+            vfx({ type: 'flash', col: G, dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.8); break; }
+          case 'glaive': { // 末影长戟投掷：贯穿直线
+            var dx = px - self.pos[0], dz = pz - self.pos[2], dl = Math.hypot(dx, dz) || 1;
+            for (var k = 1; k <= 7; k++) burst(g, self.pos[0] + dx / dl * k, py + 1, self.pos[2] + dz / dl * k, V, 9, 0.22, 'portal');
+            if (dist < 18) hurtP(9); vfx({ type: 'slash', col: V, dur: 340 }); vfxImg('vfx/entities/void_slash.png', { dur: 340, size: 0.46, angle: -0.35, a: 0.85 }); sndAv('teleport.ogg', 0.55); break; }
+          case 'reaper': { // 死神镰刀：横扫 / 半血召唤末影龙阶段
+            if (self.health < self.maxHealth * 0.5) {
+              for (var r = 0; r < 5; r++) { var rx = px + (Math.random() - 0.5) * 7, rz = pz + (Math.random() - 0.5) * 7; burst(g, rx, py + 5, rz, [255, 220, 80], 20, 0.35, 'flame'); burst(g, rx, py + 4.5, rz, V, 12, 0.3, 'dragon_breath'); }
+              if (dist < 16) hurtP(10); vfx({ type: 'flash', col: [255, 220, 80], dur: 600, a: 0.3 }); vfxImg('vfx/entities/dragon_thunder.png', { dur: 560, size: 0.7, angle: 0, a: 0.8 }); sndAv('ground_slam1.ogg', 0.9);
+            } else { if (dist < 8) hurtP(8); vfx({ type: 'slash', col: [120, 90, 160], dur: 380 }); sndAv('heavy_hit.ogg', 0.8); }
+            break; }
+          case 'sledge': { // 重力重砸：跳跃落地冲击波
+            if (dist < 9) { hurtP(13, true); try { target.vel[1] = 0.4; } catch (e) { } }
+            for (var j = 0; j < 20; j++) { var aj = j * 0.314, rj = 2.5; burst(g, self.pos[0] + Math.cos(aj) * rj, self.pos[1] + 0.2, self.pos[2] + Math.sin(aj) * rj, [150, 140, 130], 8, 0.35, 'poof'); }
+            vfx({ type: 'crack', col: [150, 140, 130], dur: 700 }); sndAv('ground_slam1.ogg', 1.0); break; }
+          case 'shadow': { // 暗影十字 + 暗影分身
+            for (var d = -2; d <= 2; d++) { avPlaceObsidian(g, px + d, py, pz); avPlaceObsidian(g, px, py + d, pz); }
+            var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
+            if (cnt < 4) for (var c = 0; c < 2; c++) { try { spawnAvNpc(g, 'clone', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } catch (e) { } }
+            burst(g, px, py + 1, pz, K, 26, 0.3, 'portal'); vfxImg('vfx/entities/portal.png', { dur: 520, size: 0.5, angle: 0, spin: 0.5, a: 0.7 }); sndAv('teleport.ogg', 0.8); break; }
+          case 'null': { // 虚空突袭
+            self.pos[0] += (px - self.pos[0]) * 0.75; self.pos[2] += (pz - self.pos[2]) * 0.75;
+            burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], K, 18, 0.25, 'portal');
+            if (dist < 10) hurtP(8); vfx({ type: 'slash', col: K, dur: 300 }); vfxImg('vfx/entities/void_slash.png', { dur: 300, size: 0.4, angle: 0.2, a: 0.85 }); sndAv('heavy_hit.ogg', 0.75); break; }
+        }
+      }
       class AvNpcCls extends Mob {
         constructor(g, npcId, x, y, z) {
           var isVillager = npcId === 'villager';
@@ -656,13 +717,13 @@
           var D = isVillager ? { cn: '战斗村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 60, atk: 5, speed: 0.28 } : AV_NPCS[npcId];
           if (!D) D = AV_NPCS.swordsman;
           this.npcId = npcId; this.npc = D;
-          this.T = Object.assign({}, this.T, { hp: D.hp, attack: D.atk, speed: D.speed, hostile: true, model: 'steve', drops: [] });
+          this.T = Object.assign({}, this.T, { hp: D.hp, attack: D.atk, speed: D.speed, hostile: true, model: 'steve', drops: [], scale: D.scale || 0.9375 });
           this.maxHealth = this.health = D.hp;
           this.w = 0.6; this.h = 1.95; this.persistent = true;
           this.heldId = (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[D.weapon] !== undefined) ? ITEM_KEY[D.weapon] : null;
           this.avStyle = D.style; this.avCombo = 0; this.avIdx = 0; this.swingT = 0; this.swingDur = 6;
           this.attackCd = 10; this.pitch = 0; this.headYaw = 0; this.castCd = 70; this.castIdx = 0;
-          var sid = isVillager ? 'villager' : npcId; if (!AV_SKINS[sid] && sid === 'villager') sid = 'villager'; if (!AV_SKINS[sid] && !AV_SKINS.steve) avLoadSkin('steve'); avLoadSkin(sid);
+          var sid = isVillager ? 'villager' : (D.skin || npcId); if (!AV_SKINS[sid] && sid === 'villager') sid = 'villager'; if (!AV_SKINS[sid] && !AV_SKINS.steve) avLoadSkin('steve'); avLoadSkin(sid);
           this.avSkinId = sid;
           this.skin = (function (self) { return function (r) { return avSkinTex(r, self.avSkinId); }; })(this);
           this.isAvNpc = true;
@@ -703,16 +764,20 @@
             }
           } catch (e) { }
           super.tick();
-          // Herobrine 本体每 6 秒轮流释放 Java 的 15 种神之能力
+          // Herobrine 本体每 6 秒轮流释放 Java 的 15 种神之能力；其他 Boss 释放各自专属技能
           try {
-            if (this.npcId === 'herobrine') {
-              if (this.castCd > 0) this.castCd--;
-              var pt = this.game.player;
-              if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 26) {
+            if (this.castCd > 0) this.castCd--;
+            var pt = this.game.player;
+            if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
+              if (this.npcId === 'herobrine') {
                 this.castCd = 120;
                 avGodAbility(this.game, this, this.castIdx % 15, pt);
                 this.castIdx = (this.castIdx + 1) % 15;
                 this.swingT = 8; this.swingDur = 8;
+              } else if (['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden'].indexOf(this.npcId) >= 0) {
+                this.castCd = this.npcId === 'reaper' ? 150 : 130;
+                avBossAbility(this.game, this, pt);
+                this.swingT = 7; this.swingDur = 7;
               }
             }
           } catch (e) { }
@@ -762,7 +827,7 @@
         var x = p.pos[0] + Math.cos(a) * r, z = p.pos[2] + Math.sin(a) * r;
         var sy; try { sy = api.world.surfaceY(x, z); } catch (e) { }
         if (sy === null || sy === undefined) sy = p.pos[1];
-        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine'];
+        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'watcher', 'warden'];
         var who = ids[Math.floor(Math.random() * ids.length)];
         spawnAvNpc(g, who, x + 0.5, sy + 1, z + 0.5);
         // 随队 1~2 名战斗村民，会与入侵者互相交战
@@ -1196,7 +1261,9 @@
       [/attractor|ender_glaive|ender_aegis|herobrine/, COL.cyan], [/ruby|red_/, COL.red], [/jade/, COL.jade], [/golden/, COL.gold],
       [/shadow|obsidian|demon|ender_slayer|devil|null/, COL.violet], [/bedrock|iron|knife/, COL.gray], [/diamond/, COL.cyan]
     ];
-    function styleOf(key) { for (const p of COLOR_BY) if (p[0].test(key.replace(/^annoyingvillagers_(av|hv)_/, ''))) return p[1]; return COL.white; }
+    var AV_TRAIL = {"demoniac_voltage_reaver":[146,82,128],"diamond_armblade":[51,235,203],"diamond_attractor_sword":[51,235,203],"diamond_battleaxe":[51,235,203],"diamond_blaster_sword":[51,235,203],"diamond_chipped_longsword":[51,235,203],"diamond_claw":[51,235,203],"diamond_durandal":[51,235,203],"diamond_falchion":[51,235,203],"diamond_great_falchion":[51,235,203],"diamond_greataxe":[51,235,203],"diamond_greatsword":[51,235,203],"diamond_halberd":[51,235,203],"diamond_knife":[51,235,203],"diamond_knight_sword":[51,235,203],"diamond_laevateinn":[51,235,203],"diamond_longsword":[51,235,203],"diamond_moon_blade":[51,235,203],"diamond_sabre":[51,235,203],"diamond_sickle":[51,235,203],"diamond_warblade":[51,235,203],"double_diamond_glaive":[51,235,203],"ender_glaive":[146,82,128],"ender_slayer_scythe":[140,130,225],"golden_longsword":[253,255,118],"golden_moon_blade":[253,255,118],"hooked_diamond_sword":[51,235,203],"hooked_golden_sword":[253,255,118],"hooked_iron_sword":[216,216,216],"iron_cleaver":[216,216,216],"iron_longsword":[216,216,216],"iron_sickle":[216,216,216],"jade_sword":[102,470,406],"knife":[210,225,255],"null_axe":[0,0,0],"null_hoe":[0,0,0],"null_pickaxe":[0,0,0],"null_shovel":[0,0,0],"null_sword":[0,0,0],"red_diamond_sword":[146,82,128],"ruby_greatsword":[146,82,128],"ruby_longsword":[146,82,128],"twin_diamond_spear":[51,235,203],"warden_axe":[65,220,190]};
+    function trailColorOf(key) { var n = key.replace(/^annoyingvillagers_(av|hv)_/, ''); var c = AV_TRAIL[n]; return (c && c.length >= 3) ? [c[0] | 0, c[1] | 0, c[2] | 0] : null; }
+    function styleOf(key) { var tc = trailColorOf(key); if (tc) return tc; for (const p of COLOR_BY) if (p[0].test(key.replace(/^annoyingvillagers_(av|hv)_/, ''))) return p[1]; return COL.white; }
     function hasItem(g, key) {
       try { const inv = g.player.inv; for (const s of inv.slots) { if (s && ITEMS[s.id] && ITEMS[s.id].key === key) return true; } } catch (e) { }
       return false;
