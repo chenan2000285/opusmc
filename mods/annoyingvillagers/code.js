@@ -825,6 +825,11 @@
               if (best && (!this._target || this._target.dead || (this._target.deathTime || 0) > 0)) this._target = best;
             }
           } catch (e) { }
+          var _lockCast = this.castT > 0;
+          if (_lockCast) {
+            if (this._baseSpeed === undefined) this._baseSpeed = this.npc.speed || 0.26;
+            this.T.speed = 0; try { this.vel[0] = 0; this.vel[2] = 0; } catch (e) { }
+          } else if (this._baseSpeed !== undefined) { this.T.speed = this._baseSpeed; this._baseSpeed = undefined; }
           super.tick();
           // 施法前摇 + 蓄力特效 + HUD 进度条；前摇结束才真正放出技能
           try {
