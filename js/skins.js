@@ -241,9 +241,7 @@ class WardrobeScreen extends FormScreen {
       this.widgets.push({ x: x0, y: yy, w: W, h: 16, label: () => '\u624b\u81c2\uff1a' + (this.look.slim ? '\u7ea4\u7ec6\uff083 \u50cf\u7d20\uff0cAlex\uff09' : '\u7ecf\u5178\uff084 \u50cf\u7d20\uff0cSteve\uff09'), onClick: () => { this.look.slim = !this.look.slim; this.layout(); } });
       // \u6b63\u7248\u73a9\u5bb6\u7684\u76ae\u80a4\uff1a\u653e\u5728\u5de6\u4fa7\u9884\u89c8\u4e0b\u65b9\uff08\u53f3\u4fa7\u7f51\u683c\u8981\u591a\u653e\u76ae\u80a4\uff09
       const fy = P.y + P.h + 16;
-      this.widgets.push({ x: P.x, y: fy, w: P.w, h: 20, gold: true, label: '自定义皮肤（上传图片）',
-        tip: ['上传 Minecraft 标准皮肤展开图（64×64 PNG）', '必须放皮肤展开图；随便放别的图片会直接裁切硬套，生成很丑的皮肤'], onClick: () => this.pickCustom() });
-      this.hintLines = ['请上传 MC 标准皮肤图片（64×64 展开图）', '乱传其他图片也会直接裁切硬套，会很丑'];
+      this.hintLines = ['自定义皮肤：请上传 MC 标准皮肤展开图（64×64 图片）', '乱传其他图片也会直接裁切硬套，会很丑'];
     } else if (this.tab === 'cape') {
       const items = [{ id: null, name: '不穿披风' }, ...Capes.list.filter((c) => !c.admin || Capes.unlocked(c.id))];
       items.forEach((c, i) => {
@@ -268,9 +266,11 @@ class WardrobeScreen extends FormScreen {
       });
     }
     this.widgets.push(
-      { x: P.x, y: u.h - 28, w: 110, h: 20, label: () => (this.busy ? '正在保存…' : this.dirty ? '保存' : '已保存'), gold: this.dirty, enabled: !this.busy && this.dirty, onClick: () => this.saveLook() },
-      { x: P.x + 116, y: u.h - 28, w: 110, h: 20, label: '返回', onClick: () => this.back() },
+      { x: P.x, y: u.h - 52, w: 110, h: 20, label: () => (this.busy ? '正在保存…' : this.dirty ? '保存' : '已保存'), gold: this.dirty, enabled: !this.busy && this.dirty, onClick: () => this.saveLook() },
+      { x: P.x + 116, y: u.h - 52, w: 110, h: 20, label: '返回', onClick: () => this.back() },
     );
+    if (this.tab === 'skin') this.widgets.push({ x: P.x, y: u.h - 28, w: 110, h: 20, gold: true, label: '自定义皮肤（上传图片）',
+      tip: ['上传 Minecraft 标准皮肤展开图（64×64 PNG）', '必须放皮肤展开图；随便放别的图片会直接裁切硬套，生成很丑的皮肤'], onClick: () => this.pickCustom() });
   }
   async downloadPack() {
     if (this.packBusy) return;
@@ -322,7 +322,7 @@ class WardrobeScreen extends FormScreen {
     for (const w of tips) { w.tip0 = w.tip; w.tip = null; }
     try { super.draw(ui); } finally { for (const w of tips) { w.tip = w.tip0; delete w.tip0; } }
     const c = ui.ctx;
-    if (this.tab === 'skin' && this.hintLines) { try { const P = this.pv(), c = ui.ctx; let hy = P.y + P.h + 62; for (const ln of this.hintLines) { Font.center(c, fitText(ln, P.w), P.x + P.w / 2, hy, '#A0A0A0'); hy += 9; } } catch (e) { } }
+    if (this.tab === 'skin' && this.hintLines) { try { const P = this.pv(), c = ui.ctx; let hy = P.y + P.h + 6; for (const ln of this.hintLines) { Font.center(c, fitText(ln, P.w), P.x + P.w / 2, hy, '#A0A0A0'); hy += 9; } } catch (e) { } }
     for (const w of pics) {
       c.strokeStyle = w.sel ? '#FFFFFF' : '#555555'; c.lineWidth = 1; c.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
       if (w.skinIcon !== undefined) {
