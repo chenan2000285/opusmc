@@ -76,12 +76,13 @@ const LanRooms = (() => {
 
   // 房间列表（给多人游戏界面用）：只留还活着的
   function list() {
+    channel();
     const now = Date.now(), out = [];
     for (const [code, r] of rooms) { if (now - r.at > TTL) rooms.delete(code); else out.push(r); }
     return out;
   }
   // 房间满 / 房主不在
-  function alive(code) { const r = rooms.get(code); return !!(r && Date.now() - r.at <= TTL); }
+  function alive(code) { channel(); const r = rooms.get(code); return !!(r && Date.now() - r.at <= TTL); }
 
   // 造一个「像 WebSocket 一样」的信令通道，p2p.js 的 LocalHost / LocalGuest 直接用它
   function socket(role, code, name) {
@@ -97,11 +98,13 @@ const LanRooms = (() => {
           setTimeout(() => { if (s.onmessage) s.onmessage({ data: JSON.stringify({ t: 'hosted', ice: { iceServers: [] } }) }); }, 0);
           hbT && clearInterval(hbT);
           hbOn = true;
-          hbT = setInterval(() => {
+          const hb = () => {
             const g = typeof game !== 'undefined' && game;
             const players = g && g.p2pHost ? g.p2pHost.peers.size + 1 : 1;
             post({ k: 'hb', code, name: s._name || s._hostName, owner: s._hostName, players, max: P2P_MAX, gamemode: (g && g.mode) || 'survival' });
-          }, 2000);
+          };
+          hb();
+          hbT = setInterval(hb, 2000);
         } else if (m.t === 'signal') {
           const uid = (s._guests.get(m.to));
           if (uid) post({ k: 'sig', to: uid, data: m.data });

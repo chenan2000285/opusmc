@@ -23,11 +23,12 @@
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000;
     touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-  #ui { pointer-events: none; }
+  #gl { z-index: 0; }
+  #ui { pointer-events: none; z-index: 2; }
   #textinput { position: absolute; display: none; background: transparent; border: none; outline: none; color: transparent;
     caret-color: transparent; font-family: monospace; padding: 0 2px; z-index: 5; }
-  #err { position: absolute; left: 10%; top: 30%; width: 80%; color: #fff; font: 18px sans-serif; white-space: pre-wrap; display: none; text-align: center; }
-  #boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font: 16px "Microsoft YaHei", sans-serif; background: #ef323d; }
+  #err { z-index: 20; position: absolute; left: 10%; top: 30%; width: 80%; color: #fff; font: 18px sans-serif; white-space: pre-wrap; display: none; text-align: center; }
+  #boot { z-index: 10; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; font: 16px "Microsoft YaHei", sans-serif; background: #ef323d; }
   #boot b { font-size: 30px; letter-spacing: 2px; margin-bottom: 18px; }
   #bootbar { width: min(320px, 70vw); height: 10px; border: 2px solid #fff; padding: 2px; box-sizing: content-box; }
   #bootbar i { display: block; height: 100%; width: 0; background: #fff; }
@@ -126,7 +127,7 @@
 <script src="js/controls.js?v=20261212-8"></script>
 <script src="js/dims.js?v=20261212-8"></script>
 <script src="js/nether_mobs.js?v=20261212-8"></script>
-<script src="js/village_mobs.js?v=20261212-8"></script>
+<script src="js/village_mobs.js?v=20261219-1"></script>
 <script src="js/merchant.js?v=20261212-8"></script>
 <script src="js/effects.js?v=20261212-8"></script>
 <script src="js/effecttimer.js?v=20261219-3"></script>
@@ -161,7 +162,7 @@
 <script src="js/touch.js?v=20261212-8"></script>
 <script src="js/perf.js?v=20261212-8"></script>
 <script src="js/netconfig.js?v=20261212-8"></script>
-<script src="js/net.js?v=20261212-8"></script>
+<script src="js/net.js?v=20261219-1"></script>
 <script src="js/beacon.js?v=20261212-8"></script>
 <script src="js/cmdblock.js?v=20261212-8"></script>
 <script src="js/telemetry.js?v=20261212-8"></script>
@@ -184,8 +185,8 @@
 <script src="js/shareholders.js?v=20261213-3"></script>
 <script src="js/live.js?v=20261212-8"></script>
 <script src="js/minigame.js?v=20261212-8"></script>
-<script src="js/lan.js?v=20261212-8"></script>
-<script src="js/p2p.js?v=20261212-8"></script>
+<script src="js/lan.js?v=20261219-1"></script>
+<script src="js/p2p.js?v=20261219-1"></script>
 <script src="js/local.js?v=20261212-8"></script>
 <script src="js/panorama_data.js?v=20261212-8"></script>
 <script src="js/panorama.js?v=20261212-8"></script>

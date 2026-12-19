@@ -1270,7 +1270,10 @@ class MultiplayerScreen extends FormScreen {
   go(Cls) { const n = this.okName(); if (!n) return; this.game.ui.hideInput(); this.game.ui.open(new Cls(this.game, this, n)); }
   join(code) {
     const n = this.okName(); if (!n) return;
-    if (!RoomService.base()) { this.game.ui.hideInput(); return joinLocalRoom(this.game, code, this); }
+    if (!RoomService.base()) {
+      if (typeof LanRooms !== 'undefined' && !LanRooms.alive(code)) { this.say('没有找到这个本地房间：本地房间只支持同一个浏览器里的页面，跨设备的朋友需要可用的联机房间服务', true); this.focus('code'); return; }
+      this.game.ui.hideInput(); return joinLocalRoom(this.game, code, this);
+    }
     this.game.ui.hideInput(); this.game.joinRoom(code, n);
   }
   submit() {

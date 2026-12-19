@@ -362,6 +362,11 @@ class LocalGuest {
       this.res = res; this.rej = rej;
       const ws = this.ws = RoomService.base() ? new WebSocket(p2pUrl()) : (typeof LanRooms !== 'undefined' ? LanRooms.guestSocket(this.code, this.name) : null);
       if (!ws) { rej(new Error('这个浏览器不支持本地房间（需要 BroadcastChannel）')); return; }
+      // 对方没在同一浏览器开房间时，BroadcastChannel 不会给任何回应；以前这里没有计时器，会一直卡在加载页
+      const local = !RoomService.base();
+      this._joinTimer = setTimeout(() => {
+        if (this.state === 'connecting') this.lost(local ? '没有找到这个本地房间：本地房间只支持同一个浏览器里的页面，跨设备的朋友需要可用的联机房间服务' : '连接超时：房主的网络可能不通');
+      }, local ? 8000 : 30000);
       ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, token: Account.token || undefined, name: this.name }));
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
@@ -372,15 +377,17 @@ class LocalGuest {
           });
           const pc = this.link.make((d) => ws.send(JSON.stringify({ t: 'signal', data: d })));
           pc.ondatachannel = (ev) => this.link.wire(ev.channel);
-          setTimeout(() => { if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通'); }, 30000);
-        } else if (m.t === 'signal') this.link && this.link.signal(m.data, (d) => ws.send(JSON.stringify({ t: 'signal', data: d }))).catch((err) => console.warn('p2p', err));
-        else if (m.t === 'error') { this.state = 'left'; rej(new Error(m.reason)); }
+        } else if (m.t === 'signal') {
+          if (!this.link) return;
+          this.link.signal(m.data, (d) => ws.send(JSON.stringify({ t: 'signal', data: d }))).catch((err) => console.warn('p2p', err));
+        } else if (m.t === 'error') { clearTimeout(this._joinTimer); this.state = 'left'; rej(new Error(m.reason)); }
         else if (m.t === 'closed') this.lost('房主关闭了房间');
       };
-      ws.onerror = () => { if (this.state === 'connecting') { this.state = 'left'; rej(new Error('游戏正在更新中…请稍后')); } };
+      ws.onerror = () => { if (this.state === 'connecting') { clearTimeout(this._joinTimer); this.state = 'left'; rej(new Error('游戏正在更新中…请稍后')); } };
     });
   }
   lost(why) {
+    clearTimeout(this._joinTimer);
     if (this.state === 'left') return;
     const was = this.state; this.state = 'left';
     try { this.link && this.link.close(); } catch (e) { } try { this.ws && this.ws.close(); } catch (e) { }
@@ -397,6 +404,7 @@ class LocalGuest {
   send(o) { return this.link && this.link.send(o); }
   // the host's world, as a world of this game: its store id makes the chunk reads go to the host
   async onWelcome(m) {
+    clearTimeout(this._joinTimer);
     const g = this.g, id = 'p2p~' + this.code;
     this.meta = {
       id, name: m.name + '（本地房间）', seed: String(m.seed), gen: m.gen || 2, mode: m.mode, flat: !!m.flat, ...(m.flatClassic ? { flatClassic: true } : {}), structures: m.structures !== false, difficulty: m.difficulty, hardcore: m.hardcore, cheats: false,

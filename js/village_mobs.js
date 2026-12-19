@@ -113,7 +113,28 @@ class Villager extends Mob {
       }
     }
   }
-  interact(p) {
+  interact(p, held) {
+    // 原版村民繁殖：喂面包 / 胡萝卜 / 马铃薯 / 甜菜根进入求偶状态，两个求偶中的成年村民靠近后生小村民
+    const g = this.game, def = held && ITEMS[held.id], key = def && def.key;
+    if (key === 'bread' || key === 'carrot' || key === 'potato' || key === 'beetroot') {
+      if (this.baby || this.loveT > 0) { this.shake = 40; Sound.ev('entity.villager.no', this.pos, 1, 1); return true; }
+      this.loveT = 600;
+      for (let i = 0; i < 6; i++) g.particles.spawn('heart', this.pos[0] + (Math.random() - 0.5), this.pos[1] + this.h + Math.random() * 0.5, this.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
+      if (g.mode !== 'creative') { held.count--; if (!held.count) p.inv.slots[p.inv.sel] = null; }
+      Sound.ev('entity.villager.yes', this.pos, 1, 1);
+      const mate = g.entities.find((o) => o !== this && o instanceof Villager && !o.baby && !o.dead && o.loveT > 0 && o.distTo(this) < 8);
+      if (mate) {
+        this.loveT = 0; mate.loveT = 0;
+        const baby = createMob(g, 'villager', (this.pos[0] + mate.pos[0]) / 2, this.pos[1], (this.pos[2] + mate.pos[2]) / 2).makeBaby();
+        baby.vtype = Math.random() < 0.5 ? this.vtype : mate.vtype;
+        baby.profession = 'none'; baby.trades = null;
+        g.entities.push(baby);
+        Sound.ev('entity.villager.celebrate', this.pos, 1, 1);
+        for (let i = 0; i < 8; i++) g.particles.spawn('heart', baby.pos[0] + (Math.random() - 0.5), baby.pos[1] + 1 + Math.random() * 0.5, baby.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
+        g.dropXp(baby.pos[0], baby.pos[1] + 0.5, baby.pos[2], 1 + ((Math.random() * 7) | 0));
+      }
+      p.swing(); return true;
+    }
     // trading arrives with the merchant screen; for now villagers shake their heads like unemployed ones
     if (typeof MerchantScreen !== 'undefined' && this.profession !== 'none' && this.profession !== 'nitwit' && !this.baby) { this.game.ui.open(new MerchantScreen(this.game, this)); Sound.ev('entity.villager.trade', this.pos, 1, 1); return true; }
     this.shake = 40; Sound.ev('entity.villager.no', this.pos, 1, 1);
