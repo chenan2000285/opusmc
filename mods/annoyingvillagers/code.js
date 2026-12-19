@@ -1252,11 +1252,14 @@
       const L0 = touch && TC && TC.L ? TC.L : null;
       const bs = touch ? Math.max(40, Math.round(((L0 && L0.B) || 40) * 1.08)) : Math.round(Math.min(W, H) * 0.09);
       let byBottom;
+      let bx = Math.round(W - bs - 10);
       if (touch) {
+        // 放在引擎自带攻击/交互/跳跃按钮组的左侧空白处，避免重叠导致看不见/点不到
+        const ax = L0 && ((L0.attack && L0.attack.x) || (L0.use && L0.use.x)) || (W - bs - 10);
+        bx = Math.max(8, Math.round(ax - bs - 12));
         const jy = (L0 && L0.jump && L0.jump.y) || Math.round(H * 0.6);
         byBottom = Math.max(Math.round(H * 0.34), Math.round(jy - bs - 14));
       } else byBottom = Math.round(H * 0.58);
-      const bx = Math.round(W - bs - 10);
       const buttons = [];
       if (held && sk && sp && sp !== sk) {
         buttons.push({ action: 'R', r: { x: bx, y: byBottom - bs - 8, w: bs, h: bs }, cdId: 'R:' + held, sk: sp, text: '特殊', col: [255, 190, 80], icon: '★' });
@@ -1285,7 +1288,7 @@
         ui.centerText(b.icon + ' ' + b.text, Math.round(cx0), Math.round(cy0 + 4), 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')');
       }
       // 右上角「模组」按钮（触屏常驻：不拿武器也能开菜单）
-      if (touch) {
+      if (touch || (typeof TouchDevice !== 'undefined' && TouchDevice && TouchDevice.touch)) {
         const ts = (L0 && L0.pause && L0.pause.h) || Math.round(Math.min(W, H) * 0.075);
         const gp = (L0 && L0.gp) || 4;
         const viewL = (L0 && L0.view && L0.view.x) || (W - 4 - 3 * ts - 2 * gp);
