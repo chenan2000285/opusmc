@@ -3282,6 +3282,22 @@ class Game {
       if (!st) return;
       const a = ITEMS[st.id].armor, mat = a && a.mat;
       if (!mat || mat === 'elytra') return;
+      // 烦人的村民：Him 黑曜石钻石盔甲使用原版自定义 90/241 部件模型 + 原版盔甲贴图，不走原版钻石盔甲贴图
+      if (st.id === 'annoyingvillagers_hv_herobrine_obsidian_diamond_helmet' || st.id === 'annoyingvillagers_hv_herobrine_obsidian_diamond_chestplate') {
+        const isHelmet = st.id.indexOf('helmet') >= 0;
+        const md = isHelmet ? 'av_model_obsidian_helmet' : 'av_model_obsidian_chestplate';
+        const tk = 'av_npc_skin_obsidian_armor_' + (isHelmet ? '1' : '1');
+        try {
+          if (!r.entityTex) r.entityTex = {};
+          if (!r.entityTex[tk] && typeof Image !== 'undefined') {
+            const im = new Image();
+            im.onload = function () { try { r.entityTex[tk] = r.tex2D(im, false); } catch (e) { } };
+            im.src = 'mods/annoyingvillagers/assets/skins/obsidian_armor_1.png';
+          }
+          if (r.entityTex[tk]) r.drawModel(md, tk, m, poses || {}, lt, env, opts);
+        } catch (e) { }
+        return;
+      }
       const legs = slot === 2, model = legs ? 'armor_inner' : 'armor_outer', tex = r.beTex('armor_' + mat + (legs ? '_legs' : ''));
       if (!tex) return;
       const ap = {}; for (const k of ['head', 'body', 'rarm', 'larm', 'rleg', 'lleg']) ap[k] = parts[slot].includes(k) ? ((poses && poses[k]) || {}) : { hidden: true };
