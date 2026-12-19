@@ -379,15 +379,7 @@
     SP.annoyingvillagers_av_jessica_the_dark_shield = SELF;
 
     // ---- AV：背包查看器（图鉴） ----
-    SK.annoyingvillagers_av_inventory_viewer = { name: '武器图鉴', cd: 1, run: function (g) {
-      api.menu({ title: '烦人的村民 · 武器图鉴', lines: [
-        '右键 = 武器技能；R = 特殊攻击（相同或独立技能）',
-        '钻石吸引剑：万象吸引 · 钻石爆破剑：排斥冲击',
-        '钩剑：夺械钩索 · 钻石爪：净蚀 · 暗黑盾：暗黑壁垒',
-        '蛇刃长枪/镰斧/黑曜石/Null/恶魔电压等各有独立技能',
-        '部分终极技（如镰斧召龙）在屏幕左上显示剩余时间'
-      ], buttons: [{ label: '关闭' }] });
-    } };
+    SK.annoyingvillagers_av_inventory_viewer = { name: '武器图鉴', cd: 1, run: function (g) { openSkillBook(); } };
     SP.annoyingvillagers_av_inventory_viewer = SELF;
 
     // ---- HV：蛇刃长枪 ----
@@ -814,7 +806,7 @@
     });
 
     // ================= HUD：技能条、充能条、终极技计时、屏幕特效、触屏按钮 =================
-    let btnRect = null;
+    let btnRects = [];
     function fmtCd(sec) { return sec >= 10 ? Math.ceil(sec) + 's' : sec.toFixed(1) + 's'; }
     function drawAura(c, W, H, t, col, strength) {
       const S0 = Math.min(W, H), cx = W / 2, cy = H / 2; c.save(); c.globalCompositeOperation = 'lighter';
@@ -849,11 +841,12 @@
     api.on('hud', function (ui) {
       uiRef = { w: ui.width, h: ui.height };
       const g = live();
-      if (!g || !g.player || !g.world) { btnRect = null; return; }
+      if (!g || !g.player || !g.world) { btnRects = []; return; }
       const c = ui.ctx, W = ui.width, H = ui.height, t = now(), s = ST();
       const screen = g.ui && g.ui.screen;
       const held = heldKey(g);
-      btnRect = null;
+      const TC = g.ui && g.ui.touch; const touch = !!(TC && TC.on && TC.on());
+      btnRects = [];
       if (!screen) {
         if (s.awakenUntil > t) drawAura(c, W, H, t, COL.crimson, 0.9);
         if (s.secondUntil > t) drawAura(c, W, H, t, COL.cyan, 0.8);
@@ -869,7 +862,7 @@
       if (screen) return;
       // ---- 技能/充能面板（左侧）----
       const sk = held && SK[held], sp = held && SP[held], spDiff = sp && sp !== sk;
-      let y = Math.round(H * 0.5), ringRatio = 0;
+      let y = Math.round(H * (touch ? 0.2 : 0.5)), ringRatio = 0;
       const px = 6, pw = Math.min(150, Math.round(W * 0.46));
       const panel = (title, col, ratio, right) => {
         ringRatio = clamp(ratio, 0, 1);
@@ -899,68 +892,148 @@
       if (s.awakenUntil > t) { const r = clamp((s.awakenUntil - t) / 30000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(60,8,16,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(255,70,90,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('恶魔电压 · 第二形态 ' + Math.ceil((s.awakenUntil - t) / 1000) + 's', px + 4, ty + 4, '#FFD0D6'); ty += 20; }
       if (s.dragonUntil > t) { const r = clamp((s.dragonUntil - t) / 90000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(30,10,50,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(190,120,255,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('末影龙 · 存在中 ' + Math.ceil((s.dragonUntil - t) / 1000) + 's', px + 4, ty + 4, '#E2C8FF'); ty += 20; }
       if (s.secondUntil > t) { const r = clamp((s.secondUntil - t) / 30000, 0, 1); c.save(); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(8,36,50,0.65)'; c.fillRect(px, ty, pw, 16); c.fillStyle = 'rgba(90,220,255,0.9)'; c.fillRect(px, ty + 14, pw * r, 2); c.restore(); ui.text('末影之盾 · 第二形态 ' + Math.ceil((s.secondUntil - t) / 1000) + 's', px + 4, ty + 4, '#C8F4FF'); ty += 20; }
-      // 右下角技能按钮（与 R 键相同）
-      if (held && (sk || sp)) {
-        const btnR = Math.round(Math.min(W, H) * 0.09), bx = W - btnR - 14, by = Math.round(H * 0.58);
-        btnRect = { x: bx, y: by, w: btnR, h: btnR };
-        const actKind = sp ? 'R' : 'use', actId = sp ? (sp === sk ? held : 'R:' + held) : held, left = cdLeft(actId), ok = left <= 0.05;
+      // ---- 屏幕操作按钮：触屏常驻右侧【技能】【特殊】圆钮 + 右上角【模组】入口；桌面端也可点击 ----
+      const L0 = touch && TC && TC.L ? TC.L : null;
+      const bs = touch ? Math.max(40, Math.round(((L0 && L0.B) || 40) * 1.08)) : Math.round(Math.min(W, H) * 0.09);
+      let byBottom;
+      if (touch) {
+        const jy = (L0 && L0.jump && L0.jump.y) || Math.round(H * 0.6);
+        byBottom = Math.max(Math.round(H * 0.34), Math.round(jy - bs - 14));
+      } else byBottom = Math.round(H * 0.58);
+      const bx = Math.round(W - bs - 10);
+      const buttons = [];
+      if (held && sk && sp && sp !== sk) {
+        buttons.push({ action: 'R', r: { x: bx, y: byBottom - bs - 8, w: bs, h: bs }, cdId: 'R:' + held, sk: sp, text: '特殊', col: [255, 190, 80], icon: '★' });
+        buttons.push({ action: 'use', r: { x: bx, y: byBottom, w: bs, h: bs }, cdId: held, sk: sk, text: '技能', col: [120, 220, 255], icon: '◆' });
+      } else if (held && (sk || sp)) {
+        const one = sp || sk;
+        buttons.push({ action: sp ? 'R' : 'use', r: { x: bx, y: byBottom, w: bs, h: bs }, cdId: (sp === sk ? held : sp ? 'R:' + held : held), sk: one, text: sp === sk ? '技能' : (sp ? '特殊' : '技能'), col: sp === sk ? [120, 220, 255] : [255, 190, 80], icon: sp === sk ? '◆' : '★' });
+      }
+      for (const b of buttons) {
+        const r = b.r, cx0 = r.x + r.w / 2, cy0 = r.y + r.h / 2, rad = r.w / 2 - 2, left = cdLeft(b.cdId), ok = left <= 0.05, col = b.col;
+        btnRects.push({ action: b.action, x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
         c.save(); c.globalCompositeOperation = 'source-over';
-        c.beginPath(); c.arc(bx + btnR / 2, by + btnR / 2, btnR / 2, 0, TAU);
-        const gr = c.createRadialGradient(bx + btnR / 2, by + btnR / 2 - btnR * 0.2, 2, bx + btnR / 2, by + btnR / 2, btnR / 2);
-        gr.addColorStop(0, ok ? 'rgba(46,60,92,0.9)' : 'rgba(28,30,40,0.9)'); gr.addColorStop(1, 'rgba(6,8,14,0.92)'); c.fillStyle = gr; c.fill();
-        c.lineWidth = 2.5; c.strokeStyle = ok ? 'rgba(130,225,255,0.95)' : 'rgba(110,116,134,0.8)'; c.shadowColor = ok ? 'rgba(90,200,255,0.9)' : 'transparent'; c.shadowBlur = ok ? 12 : 0; c.stroke();
+        c.beginPath(); c.arc(cx0, cy0, rad, 0, TAU);
+        const gr = c.createRadialGradient(cx0, cy0 - rad * 0.3, 2, cx0, cy0, rad);
+        gr.addColorStop(0, ok ? 'rgba(44,62,96,0.94)' : 'rgba(24,26,36,0.94)'); gr.addColorStop(1, 'rgba(6,8,14,0.95)'); c.fillStyle = gr; c.fill();
+        c.lineWidth = Math.max(2, rad * 0.1); c.strokeStyle = ok ? 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.95)' : 'rgba(100,106,124,0.85)';
+        c.shadowColor = ok ? 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.85)' : 'transparent'; c.shadowBlur = ok ? 12 : 0; c.stroke();
+        c.shadowBlur = 0; c.shadowColor = 'transparent';
+        if (!ok) {
+          const frac = clamp(left / (b.sk.cd || 1), 0, 1);
+          c.beginPath(); c.moveTo(cx0, cy0); c.arc(cx0, cy0, Math.max(2, rad - 3), -PI / 2, -PI / 2 + TAU * frac); c.closePath(); c.fillStyle = 'rgba(0,0,0,0.58)'; c.fill();
+        }
         c.restore();
-        const nm = sp ? sp.name : sk.name;
-        ui.centerText(ok ? nm.slice(0, 5) : fmtCd(left), Math.round(bx + btnR / 2), Math.round(by + btnR / 2 - 10), ok ? '#FFFFFF' : '#C8CCD8');
-        ui.centerText(sp ? 'R / 特殊' : '右键技能', Math.round(bx + btnR / 2), Math.round(by + btnR / 2 + 4), ok ? '#FFD46E' : '#8A8E9A');
+        const nm = b.sk.name.length > 4 ? b.sk.name.slice(0, 4) : b.sk.name;
+        ui.centerText(ok ? nm : fmtCd(left), Math.round(cx0), Math.round(cy0 - 11), ok ? '#FFFFFF' : '#D0D4E0');
+        ui.centerText(b.icon + ' ' + b.text, Math.round(cx0), Math.round(cy0 + 4), 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')');
+      }
+      // 右上角「模组」按钮（触屏常驻：不拿武器也能开菜单）
+      if (touch) {
+        const ts = (L0 && L0.pause && L0.pause.h) || Math.round(Math.min(W, H) * 0.075);
+        const gp = (L0 && L0.gp) || 4;
+        const viewL = (L0 && L0.view && L0.view.x) || (W - 4 - 3 * ts - 2 * gp);
+        const leftOf = (L0 && L0.f3 && L0.f3.x) || (L0 && L0.emote && L0.emote.x) || (viewL - 2 * ts - 2 * gp);
+        const mw = Math.max(ts, ui.textWidth('模组') + 14), mh = ts, mx = Math.round(leftOf - gp - mw), my = 4;
+        btnRects.push({ action: 'mod', x: mx - 3, y: my - 3, w: mw + 6, h: mh + 6 });
+        c.save(); c.globalCompositeOperation = 'source-over';
+        c.fillStyle = 'rgba(20,22,32,0.75)'; c.fillRect(mx, my, mw, mh);
+        c.strokeStyle = 'rgba(255,205,90,0.92)'; c.lineWidth = 1.5; c.strokeRect(mx + 0.75, my + 0.75, mw - 1.5, mh - 1.5);
+        c.restore();
+        ui.centerText('模组', Math.round(mx + mw / 2), Math.round(my + (mh - 8) / 2), '#FFD46E');
       }
     });
-    function pressSkillBtn() {
-      const g = live(); if (!g || (g.ui && g.ui.screen)) return false;
-      const key = heldKey(g); if (!key) return false;
-      return cast('R', key) || cast('use', key);
+    function openSkillBook() {
+      api.menu({ title: '烦人的村民 · 武器图鉴', lines: [
+        '右键 = 武器技能；R = 特殊攻击（相同或独立技能）',
+        '钻石吸引剑：万象吸引 · 钻石爆破剑：排斥冲击',
+        '钩剑：夺械钩索 · 钻石爪：净蚀 · 暗黑盾：暗黑壁垒',
+        '蛇刃长枪/镰斧/黑曜石/Null/恶魔电压等各有独立技能',
+        '部分终极技（如镰斧召龙）在屏幕左上显示剩余时间',
+        '触屏：右侧【技能】= 右键技能，【特殊】= R 键终极技'
+      ], buttons: [
+        { label: '返回模组菜单', onClick: function () { openModMenu(); } },
+        { label: '关闭', onClick: function () { api.closeMenu(); } }
+      ] });
     }
-    function hitSkillBtn(clientX, clientY) {
-      const g = api.raw.game; if (!g || !g.ui || !btnRect) return false;
-      const ui = g.ui, r = ui.canvas.getBoundingClientRect(); if (!r.width) return false;
-      const sx = ui.w / r.width, sy = ui.h / r.height, x = (clientX - r.left) * sx, y = (clientY - r.top) * sy;
-      return x >= btnRect.x && x <= btnRect.x + btnRect.w && y >= btnRect.y && y <= btnRect.y + btnRect.h;
+    function openModMenu() {
+      const g = live(); if (!g) return;
+      const key = heldKey(g), sk = key && SK[key], sp = key && SP[key];
+      const lines = [];
+      if (key && sk) {
+        lines.push('当前武器：' + itName(key));
+        if (sp && sp !== sk) { lines.push('右键技能「' + sk.name + '」' + (sk.cd ? ' 冷却 ' + sk.cd + ' 秒' : '')); lines.push('R 键特殊「' + sp.name + '」' + (sp.cd ? ' 冷却 ' + sp.cd + ' 秒' : '')); }
+        else { lines.push('技能「' + sk.name + '」' + (sk.cd ? ' 冷却 ' + sk.cd + ' 秒' : '') + '：右键 / R / 屏幕按钮'); }
+      } else lines.push('手里没有拿烦人的村民武器（右侧圆钮只在持武器时出现）');
+      lines.push('触屏：右侧【技能】= 右键技能，【特殊】= R 键终极技');
+      lines.push('领取全套 / 重置冷却 / 图鉴都可以点下面按钮');
+      api.menu({ title: '烦人的村民 · 模组菜单', lines: lines, buttons: [
+        { label: '一键领取全套装备', onClick: function () { const gg = live(); if (gg) { const msg = giveKit(gg); api.closeMenu(); say(msg, '#FFD46E'); } } },
+        { label: '重置技能冷却与充能', onClick: function () { api.closeMenu(); say(resetCds(), '#7FE8FF'); } },
+        { label: '武器图鉴 / 技能说明', onClick: function () { openSkillBook(); } },
+        { label: '关闭', onClick: function () { api.closeMenu(); } }
+      ] });
+    }
+    function pressBtnAt(action) {
+      const g = live(); if (!g || (g.ui && g.ui.screen)) return false;
+      if (action === 'mod') { openModMenu(); return true; }
+      const key = heldKey(g); if (!key) return false;
+      if (action === 'use') return cast('use', key);
+      if (action === 'R') return cast('R', key) || cast('use', key);
+      return false;
+    }
+    // 触屏与桌面共用：屏幕坐标 → GUI 坐标（与内核 TouchControls.gui 相同）
+    function hitBtnAt(clientX, clientY) {
+      const g = api.raw.game; if (!g || !g.ui || !btnRects.length) return null;
+      const ui = g.ui, r = ui.canvas.getBoundingClientRect(); if (!r.width) return null;
+      const k = ui.dpr / ui.scale, x = (clientX - r.left) * k, y = (clientY - r.top) * k;
+      for (const b of btnRects) if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
+      return null;
     }
     if (typeof window !== 'undefined') {
+      // 触屏：只拦截落在按钮上的手指，其他手指（摇杆/视角/跳跃）照常交给游戏
       window.addEventListener('touchstart', function (e) {
-        if (e.touches && e.touches.length > 1) return; const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]); if (!t) return;
-        if (hitSkillBtn(t.clientX, t.clientY)) { e.preventDefault(); e.stopImmediatePropagation(); pressSkillBtn(); }
+        const list = (e.changedTouches && e.changedTouches.length) ? e.changedTouches : e.touches;
+        if (!list) return;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i], b = hitBtnAt(t.clientX, t.clientY);
+          if (b) { e.preventDefault(); e.stopImmediatePropagation(); pressBtnAt(b.action); return; }
+        }
       }, { capture: true, passive: false });
       window.addEventListener('mousedown', function (e) {
         if (e.button !== 0) return;
-        if (hitSkillBtn(e.clientX, e.clientY)) { e.preventDefault(); e.stopImmediatePropagation(); pressSkillBtn(); }
+        const b = hitBtnAt(e.clientX, e.clientY);
+        if (b) { e.preventDefault(); e.stopImmediatePropagation(); pressBtnAt(b.action); }
       }, true);
     }
 
     // ================= 命令 =================
     function itName(key) { for (const k in ITEMS) if (ITEMS[k].key === key) return ITEMS[k].cn || k; return key; }
+    function giveKit(g) {
+      let n = 0;
+      for (const k in ITEMS) {
+        const it = ITEMS[k], key = it && it.key;
+        if (!key || (key.indexOf('annoyingvillagers_av_') !== 0 && key.indexOf('annoyingvillagers_hv_') !== 0)) continue;
+        if (it.tab !== 'annoyingvillagers') continue;
+        try { api.player.give(key, it.stack > 1 ? 16 : 1); n++; } catch (e) { }
+      }
+      return '已发放烦人的村民全套装备共 ' + n + ' 种（背包满的话会掉在脚下）。';
+    }
+    function resetCds() { const s = ST(); s.cd = {}; s.nullCharge = 0; s.aegisCharge = 0; s.awakenUntil = 0; s.secondUntil = 0; s.guardUntil = 0; return '所有技能冷却与充能已重置。'; }
     api.command('av', { usage: '/av <kit|skills|cd>', description: '烦人的村民：一键领取武器 / 查看技能 / 重置冷却' }, function (args) {
       const g = live(); if (!g) return '只能在单人世界里用。';
       const sub = String((args && args[0]) || 'skills').toLowerCase();
-      if (sub === 'kit') {
-        let n = 0;
-        for (const k in ITEMS) {
-          if (k.indexOf('annoyingvillagers_av_') !== 0 && k.indexOf('annoyingvillagers_hv_') !== 0) continue;
-          const it = ITEMS[k]; if (it.tab !== 'annoyingvillagers') continue;
-          try { api.player.give(k, it.stack > 1 ? 16 : 1); n++; } catch (e) { }
-        }
-        return '已发放烦人的村民全套装备共 ' + n + ' 种（背包满的话会掉在脚下）。';
-      }
-      if (sub === 'cd') { const s = ST(); s.cd = {}; s.nullCharge = 0; s.aegisCharge = 0; return '所有技能冷却与充能已重置。'; }
+      if (sub === 'kit') return giveKit(g);
+      if (sub === 'cd') return resetCds();
       const names = [];
       for (const k in SK) names.push(itName(k) + '·' + SK[k].name);
       return '技能武器（' + names.length + ' 把）：' + names.join(' / ');
     });
 
     // 首次进入世界提示
-    api.on('worldLoad', function () { setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领取全套武器；右键或按 R 释放技能', '#FFD46E'); }, 2500); });
+    api.on('worldLoad', function () { setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领全套；右键或 R 放技能（触屏点右侧圆钮，右上角有「模组」按钮）', '#FFD46E'); }, 2500); });
   
     // 调试/自检钩子（不参与游戏逻辑）
-    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey }; } catch (e) { }
+    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu }; } catch (e) { }
   });
 })();
