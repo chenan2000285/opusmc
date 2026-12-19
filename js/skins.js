@@ -285,7 +285,7 @@ class WardrobeScreen extends FormScreen {
     if (this.game.ui.screen === this) this.layout();
   }
   pickCustom() {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp'; inp.removeAttribute('capture'); inp.style.position = 'fixed'; inp.style.left = '-9999px'; inp.style.opacity = '0';
     inp.onchange = () => {
       const f = inp.files && inp.files[0]; try { inp.remove(); } catch (e) { }
       if (!f) return;
