@@ -136,8 +136,9 @@ function drawModIcon(ui, m, x, y, s) {
   c.fillStyle = '#373737'; c.fillRect(x, y, s + 2, s + 2);
   c.fillStyle = '#FFFFFF'; c.fillRect(x + 1, y + 1, s + 1, s + 1);
   c.fillStyle = '#8B8B8B'; c.fillRect(x + 1, y + 1, s, s);
-  let im = m.icon ? modIconImgs.get(m.id) : null;
-  if (m.icon && !im) { im = new Image(); im.src = m.icon; modIconImgs.set(m.id, im); }
+  const src = m.cover || m.icon;
+  let im = src ? modIconImgs.get(m.id) : null;
+  if (src && !im) { im = new Image(); im.src = src; modIconImgs.set(m.id, im); }
   if (im && im.complete && im.naturalWidth) {
     c.imageSmoothingEnabled = im.naturalWidth > 16; c.imageSmoothingQuality = 'high';
     const iw = im.naturalWidth, ih = im.naturalHeight;
