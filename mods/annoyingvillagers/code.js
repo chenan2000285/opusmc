@@ -846,8 +846,8 @@
             P.head.rx = -0.18 * t; P.body.rx = -0.06 * t;
           }
           // 分段骨架：前臂/小腿独立关节（Java ModelRig 的 right_hand/left_hand/lower_leg）
-          P.rarm_l = { rx: 0.18 + Math.max(0, P.rarm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) + (this.swingT > 0 ? Math.sin((this.swingDur - this.swingT) / (this.swingDur || 6) * Math.PI) * 0.45 : 0) };
-          P.larm_l = { rx: 0.18 + Math.max(0, P.larm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) };
+          P.rhand = { rx: 0.18 + Math.max(0, P.rarm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) + (this.swingT > 0 ? Math.sin((this.swingDur - this.swingT) / (this.swingDur || 6) * Math.PI) * 0.45 : 0) };
+          P.lhand = { rx: 0.18 + Math.max(0, P.larm.rx) * 0.5 + (this.castT > 0 ? -0.35 : 0) };
           P.rleg_l = { rx: Math.max(0, -P.rleg.rx) * 0.9 + 0.04 };
           P.lleg_l = { rx: Math.max(0, -P.lleg.rx) * 0.9 + 0.04 };
           // 攻击时使用从 Java 原版逐动画曲线抽出的肘/膝数值
@@ -857,7 +857,7 @@
               var row = rows[(this.avIdx || 0) % rows.length];
               var tt = clamp(1 - this.swingT / this.swingDur, 0, 1), fi = tt * 9, i0 = Math.floor(fi), i1 = Math.min(9, i0 + 1), fu = fi - i0;
               var smp = function (arr) { return (arr[i0] + (arr[i1] - arr[i0]) * fu) * Math.PI / 180; };
-              P.rarm_l.rx = smp(row[1]); P.larm_l.rx = smp(row[2]); P.rleg_l.rx = smp(row[3]); P.lleg_l.rx = smp(row[4]);
+              P.rhand.rx = smp(row[1]); P.lhand.rx = smp(row[2]); P.rleg_l.rx = smp(row[3]); P.lleg_l.rx = smp(row[4]);
             }
           }
           return P;
