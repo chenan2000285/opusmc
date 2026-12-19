@@ -2975,6 +2975,7 @@ class Game {
     r.drawSprites(this.spriteList || [], env, right, up);
     this.particles.build(r.particleBuf, a, camPos, right, up);
     r.drawDynamic(r.particleBuf, r.particleGL, env, { noCull: true });
+    if (r.modExt) { try { r.modExt.tick(1); r.modExt.draw(env, camPos, right, up, a); } catch (err) { this.reportError('modExt draw', err, true); } }
     r.drawTranslucent(env);
     if (this.dim === 'overworld' && !this.headInLava && !this.headInPowder) r.drawClouds(env, camPos[0], camPos[2]); // (inside those nothing past 1-2 blocks shows)
     if (this.state === 'play') {
@@ -2991,6 +2992,7 @@ class Game {
     if (fx) r.fx.end();
     if (this.iconAt && this.state === 'play' && !this.ui.screen && now >= this.iconAt) this.captureIcon();
     if (this.state === 'title' && this.panoAlpha > 0 && Panorama.ready()) r.drawPanorama(yaw, pitch, this.curFov, this.panoAlpha);
+    if (r.modExt) { try { r.modExt.drawPost(r.canvas.width, r.canvas.height); } catch (err) { } }
     this.ui.draw();
     if (this.wantScreenshot) { this.wantScreenshot = false; this.saveScreenshot(); }
   }

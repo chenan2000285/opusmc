@@ -351,6 +351,8 @@ class Renderer {
     this.modelCache = {};
     this.particleBuf = new MeshBuffer(4096);
     this.particleGL = this.makeDynamic();
+    this.modExt = typeof ModExtRuntime !== 'undefined' ? new ModExtRuntime(this) : null; // 通用模组渲染扩展引擎
+    if (this.modExt) window.ModExt = this.modExt;
     this.miscBuf = new MeshBuffer(1024);
     this.miscGL = this.makeDynamic();
     this.ufEpoch = 0; this.texEp = -1; this.matI = 0; // (uniform cache, matrix pool: see ufState, mat)

@@ -87,8 +87,51 @@
     }
     // 世界粒子
     function pc(g, type, x, y, z, vx, vy, vz, col) {
-      try { g.particles.spawn(type, x, y, z, vx || 0, vy || 0, vz || 0, col ? { col: col } : undefined); } catch (e) { }
+      try {
+        if (typeof type === 'string' && type.indexOf('ext:') === 0 && typeof ModExt !== 'undefined' && ModExt) {
+          ModExt.spawn(type.slice(4), x, y, z, vx || 0, vy || 0, vz || 0, col ? { col: col } : undefined); return;
+        }
+        g.particles.spawn(type, x, y, z, vx || 0, vy || 0, vz || 0, col ? { col: col } : undefined);
+      } catch (e) { }
     }
+    // ===== 把原版烦人的村民/HerobrineVessels 的粒子定义与 shader 接入通用模组渲染引擎 =====
+    try {
+      if (typeof ModExt !== 'undefined' && ModExt) {
+        if (typeof AV_PARTICLES !== 'undefined') ModExt.loadParticleDefs(AV_PARTICLES, 'mods/annoyingvillagers/assets/');
+        // 原版粒子补充参数（暖色火花/光点、加色混合、重力与生命周期）
+        const pex = {
+          spark: { textures: ['mods/annoyingvillagers/assets/textures/particle/spark.png'], life: [8, 16], size: [0.07, 0.14], speed: [0.04, 0.18], grav: 0.012, mode: 'add', fade: 1 },
+          spark2: { textures: ['mods/annoyingvillagers/assets/textures/particle/spark.png'], life: [10, 20], size: [0.06, 0.12], grav: 0.01, mode: 'add', fade: 1, col: [255, 190, 80] },
+          light: { textures: ['mods/annoyingvillagers/assets/textures/particle/light.png'], life: [12, 24], size: [0.10, 0.20], mode: 'add', fade: 1 },
+          glowing_eyes: { textures: ['mods/annoyingvillagers/assets/textures/particle/glowing_eyes.png'], life: [12, 20], size: [0.16, 0.24], mode: 'add', fade: 1 },
+          ender: { textures: ['mods/annoyingvillagers/assets/textures/particle/ender_1.png'], life: [12, 24], size: [0.08, 0.16], mode: 'add', fade: 1 },
+          smoke_wave: { textures: ['mods/annoyingvillagers/assets/textures/particle/smoke_wave.png'], life: [14, 26], size: [0.18, 0.30], grav: -0.003, fade: 1 },
+          white_afterimage: { textures: ['mods/annoyingvillagers/assets/textures/particle/white_afterimage.png'], life: [6, 12], size: [0.16, 0.26], mode: 'add', fade: 1 },
+          hit_blunt: { textures: ['mods/annoyingvillagers/assets/textures/particle/hit_blunt.png'], life: [6, 10], size: [0.14, 0.22], mode: 'add', fade: 1 },
+          meteorite_trail: { textures: ['mods/annoyingvillagers/assets/textures/particle/meteorite_trail_1.png', 'mods/annoyingvillagers/assets/textures/particle/meteorite_trail_2.png', 'mods/annoyingvillagers/assets/textures/particle/meteorite_trail_3.png', 'mods/annoyingvillagers/assets/textures/particle/meteorite_trail_4.png'], life: [8, 14], size: [0.14, 0.24], mode: 'add', fade: 1, col: [255, 140, 50] },
+          null: { textures: ['mods/annoyingvillagers/assets/textures/particle/null.png'], life: [14, 26], size: [0.12, 0.22], mode: 'add', fade: 1, col: [160, 80, 255] }
+        };
+        for (const nm in pex) ModExt.registerParticle(nm, pex[nm]);
+        // 网页版 GLSL ES 300 es 后处理特效（对应原版 shader 的视觉效果）
+        const postShader = (nx, ny, body) => `#version 300 es
+precision highp float; uniform float u_time; uniform float u_intensity; uniform vec3 u_col; uniform vec2 u_res; uniform vec2 u_center; in vec2 v_uv; out vec4 o;
+${body}`;
+        const SH = {
+          warden_glow: postShader(0, 0, `void main(){ vec2 q = (v_uv - vec2(0.5)) * vec2(u_res.x / u_res.y, 1.0); float r = length(q); float pulse = 0.65 + 0.35 * sin(u_time * 0.18); float g = exp(-r * 3.2) * pulse; o = vec4(u_col * g * u_intensity, g * u_intensity * 0.7); }`),
+          void_pressure: postShader(0, 0, `void main(){ vec2 q = v_uv - 0.5; float r = length(q); float ring = abs(sin(r * 34.0 - u_time * 0.12)) * exp(-r * 4.0); vec3 c = mix(vec3(0.22, 0.05, 0.5), vec3(0.05, 0.0, 0.12), r * 2.0); o = vec4(c * ring * u_intensity * 1.8, ring * u_intensity); }`),
+          dragon_thunder_impact: postShader(0, 0, `void main(){ vec2 q = v_uv - u_center; q.x *= u_res.x / u_res.y; float r = length(q); float ang = atan(q.y, q.x); float bolt = pow(abs(sin(ang * 9.0 + u_time * 0.31)), 14.0) + pow(abs(sin(ang * 17.0 - u_time * 0.23)), 9.0) * 0.6; float g = (bolt * 0.9 + exp(-r * 10.0) * 0.8) * exp(-r * 2.2); o = vec4(vec3(0.55, 0.8, 1.0) * g * u_intensity * 2.0, g * u_intensity); }`),
+          phase_portal: postShader(0, 0, `void main(){ vec2 q = v_uv - u_center; q.x *= u_res.x / u_res.y; float r = length(q), ang = atan(q.y, q.x); float sw = 0.5 + 0.5 * sin(ang * 5.0 + r * 22.0 - u_time * 0.22); float g = sw * exp(-r * 5.0) * 1.4; o = vec4(mix(vec3(0.2, 0.8, 1.0), vec3(0.7, 0.3, 1.0), sw) * g * u_intensity, g * u_intensity); }`),
+          realm_fire: postShader(0, 0, `void main(){ vec2 q = v_uv; float n = sin(q.x * 26.0 + u_time * 0.2) * sin(q.y * 17.0 - u_time * 0.17) * 0.5 + 0.5; float g = pow(n, 3.0) * smoothstep(0.1, 0.9, v_uv.y) * 0.8; o = vec4(vec3(1.0, 0.35, 0.1) * g * u_intensity, g * u_intensity); }`),
+          black_fire: postShader(0, 0, `void main(){ vec2 q = v_uv; float n = sin(q.x * 21.0 - u_time * 0.2) + sin(q.y * 15.0 + u_time * 0.16); float g = pow(max(0.0, n * 0.25 + 0.3), 4.0) * smoothstep(0.15, 0.9, v_uv.y); o = vec4(vec3(0.35, 0.1, 0.7) * g * u_intensity, g * u_intensity); }`),
+          golden_aura: postShader(0, 0, `void main(){ vec2 q = v_uv - 0.5; float r = length(q); float g = exp(-r * 4.5) * (0.75 + 0.25 * sin(u_time * 0.14)); o = vec4(vec3(1.0, 0.82, 0.3) * g * u_intensity, g * u_intensity); }`),
+          void_cut: postShader(0, 0, `void main(){ vec2 q = v_uv - 0.5; q.x *= u_res.x / u_res.y; float d = abs(q.y * cos(0.6) - q.x * sin(0.6)); float g = exp(-d * 90.0) * smoothstep(0.7, 0.0, length(q)); o = vec4(vec3(0.7, 0.2, 1.0) * g * u_intensity * 1.6, g * u_intensity); }`),
+          phase_strands: postShader(0, 0, `void main(){ vec2 q = v_uv * vec2(u_res.x / u_res.y, 1.0); float g = 0.0; for (int i = 0; i < 3; i++) { float y = 0.5 + 0.18 * sin(q.x * (7.0 + float(i) * 3.0) + u_time * 0.07 + float(i) * 2.1); g += exp(-abs(v_uv.y - y) * 140.0); } o = vec4(mix(vec3(0.4, 0.7, 1.0), vec3(0.8, 0.4, 1.0), v_uv.x) * g * 0.5 * u_intensity, g * 0.5 * u_intensity); }`)
+        };
+        for (const nm in SH) ModExt.registerShader(nm, { fs: SH[nm] });
+        if (typeof AV_SHADERS !== 'undefined') for (const fn in AV_SHADERS) { if (/\.fsh$/.test(fn)) { const nm = fn.split('/').pop().replace(/\.fsh$/, ''); if (!ModExt.shaders.has(nm)) ModExt.registerVanillaShader(nm, AV_SHADERS[fn]); } }
+        try { window.__avEngine = ModExt; } catch (e) { }
+      }
+    } catch (e) { }
     function burst(g, x, y, z, col, n, speed, type, up) {
       for (let i = 0; i < (n || 16); i++) {
         const a = rnd() * TAU, ph = (rnd() - 0.5) * PI, s = (speed || 0.18) * (0.4 + rnd() * 0.8);
@@ -529,7 +572,7 @@
                   for (var ti = 0; ti < 18; ti++) {
                     var tt = ti / 17, lx0 = a0[0] + (b0[0] - a0[0]) * tt + 0.35 * rx0, ly0 = a0[1] + (b0[1] - a0[1]) * tt - 0.25, lz0 = a0[2] + (b0[2] - a0[2]) * tt;
                     var wx0 = px0 + rx0 * lx0 + fx0 * (-lz0), wy0 = py0 + ly0 + fy0 * (-lz0), wz0 = pz0 + rz0 * lx0 + fz0 * (-lz0);
-                    pc(g0, 'effect', wx0, wy0, wz0, rx0 * 0.03 * side, 0.012, rz0 * 0.03 * side, tcol);
+                    pc(g0, 'ext:spark', wx0, wy0, wz0, rx0 * 0.03 * side, 0.012, rz0 * 0.03 * side, tcol);
                   }
                 }
               } catch (e) { }
