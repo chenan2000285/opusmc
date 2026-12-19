@@ -622,7 +622,8 @@
       colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'colossus1', scale: 1.8, ability: 'sledge', model: 'av_model_colossus' },
       watcher:   { cn: '观察者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 11, speed: 0.27, skin: 'shadow', scale: 1.12, ability: 'shadow' },
       warden:    { cn: '深渊守卫', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 500, atk: 18, speed: 0.24, skin: 'shadow', scale: 1.35, ability: 'sledge' },
-      avwarden:  { cn: 'Av Warden', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 650, atk: 20, speed: 0.25, skin: 'shadow', scale: 1.5, ability: 'sledge' },
+      avwarden:  { cn: 'Av Warden', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 650, atk: 20, speed: 0.25, skin: 'warden', scale: 1.5, ability: 'sledge', model: 'av_model_warden' },
+      vesselspike: { cn: '容器尖刺', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 12, speed: 0.3, skin: 'vesselspike', scale: 1.4, ability: 'sledge', model: 'av_model_spike1' },
       colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'colossus2', scale: 2.0, ability: 'sledge', model: 'av_model_colossus' },
       watcher2:  { cn: '监视者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 320, atk: 14, speed: 0.28, skin: 'shadow', scale: 1.2, ability: 'shadow' },
       shadowclone: { cn: '暗影分身', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 180, atk: 11, speed: 0.31, skin: 'clone', ability: 'shadow' },
@@ -842,7 +843,9 @@
         warden: ['sledge', 'quake_ring', 'guard_burst', 'summon_minions'],
         avwarden: ['sledge', 'quake_ring', 'guard_burst', 'nova', 'summon_minions'],
         colossus2: ['sledge', 'quake_ring', 'meteor', 'guard_burst', 'summon_minions'],
-        watcher2: ['shadow', 'nova', 'dash_strike', 'summon_clones']
+        watcher2: ['shadow', 'nova', 'dash_strike', 'summon_clones'],
+        avwarden: ['sledge', 'quake_ring', 'guard_burst', 'nova', 'summon_minions'],
+        vesselspike: ['sledge', 'quake_ring', 'dash_strike']
       };
       function avHurtPlayer(target, d, knock, self) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: knock ? self.pos : undefined }); } catch (e) { } }
       function avBossExtra(g, self, kind, target) {
@@ -851,7 +854,7 @@
         var dist = Math.hypot(px - sx, pz - sz);
         var spawnMin = function (id) { try { var a = Math.random() * 6.283, r = 2 + Math.random() * 2, mx = sx + Math.cos(a) * r, mz = sz + Math.sin(a) * r; spawnAvFx(g, mx, sy + 1, mz, 'portal', 50, 'annoyingvillagers_hv_transporter_fragment'); spawnAvNpc(g, id, mx, sy, mz); var e = g.entities[g.entities.length - 1]; if (e && e.isAvNpc) { e._target = target; e.ally = 0; } return e; } catch (e) { return null; } };
         switch (kind) {
-          case 'dash_strike': { // 瞬移突刺：闪到玩家身后+斩击+刀光
+          case 'dash_strike': { self._avRoll = 9; // 瞬移突刺：闪到玩家身后+斩击+刀光
             var yaw = target.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
             burst(g, sx, sy + 1, sz, K, 14, 0.25, 'portal');
             self.pos[0] = px - fx * 2.2; self.pos[1] = py; self.pos[2] = pz - fz * 2.2;
@@ -870,7 +873,7 @@
           case 'summon_minions': { var d2 = 0; for (var z2 = 0; z2 < g.entities.length; z2++) if (g.entities[z2] && g.entities[z2].isAvNpc && g.entities[z2] !== self && g.entities[z2].npcId !== 'villager') d2++; for (var w2 = 0; w2 < 2 && d2 < 7; w2++) { spawnMin(pick(['lowclone', 'shadowclone', 'nullskeleton', 'infectedplayer'])); d2++; } sndAv('portal_summon.ogg', 0.75); break; }
           case 'summon_shield': { self.health = Math.min(self.maxHealth, self.health + 40); for (var k = 0; k < 18; k++) { var ka = k * 0.349; burst(g, sx + Math.cos(ka) * 1.8, sy + 1, sz + Math.sin(ka) * 1.8, [255, 220, 110], 6, 0.28, 'end_rod'); } vfx({ type: 'flash', col: [255, 220, 110], dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.75); break; }
           case 'guard_burst': { if (dist < 8) avHurtPlayer(target, 10, true, self); for (var b = 0; b < 24; b++) { var ba = b * 0.2618; burst(g, sx + Math.cos(ba) * 2.2, sy + 1, sz + Math.sin(ba) * 2.2, V, 8, 0.3, 'portal'); } vfx({ type: 'crack', col: V, dur: 520 }); vfx({ type: 'flash', col: V, dur: 320, a: 0.25 }); sndAv('ground_slam1.ogg', 0.85); break; }
-          case 'quake_ring': { for (var r2 = 0; r2 < 3; r2++) avShoot(g, self, 'annoyingvillagers_hv_obsidian_sledgehammer', { dmg: 5, aoe: 11, r: 3.0, speed: 0.6 + r2 * 0.15, kb: true, trail: [150, 140, 130], col: [150, 140, 130], ptype: 'poof', snd: 'avlib/ground_slam1.ogg' }); for (var j2 = 0; j2 < 24; j2++) { var aj2 = j2 * 0.2618; burst(g, sx + Math.cos(aj2) * 3, sy + 0.2, sz + Math.sin(aj2) * 3, [150, 140, 130], 8, 0.35, 'poof'); } if (dist < 10) avHurtPlayer(target, 9, true, self); vfx({ type: 'crack', col: [150, 140, 130], dur: 650 }); sndAv('ground_slam1.ogg', 1.0); break; }
+          case 'quake_ring': { self._avKick = 10; for (var r2 = 0; r2 < 3; r2++) avShoot(g, self, 'annoyingvillagers_hv_obsidian_sledgehammer', { dmg: 5, aoe: 11, r: 3.0, speed: 0.6 + r2 * 0.15, kb: true, trail: [150, 140, 130], col: [150, 140, 130], ptype: 'poof', snd: 'avlib/ground_slam1.ogg' }); for (var j2 = 0; j2 < 24; j2++) { var aj2 = j2 * 0.2618; burst(g, sx + Math.cos(aj2) * 3, sy + 0.2, sz + Math.sin(aj2) * 3, [150, 140, 130], 8, 0.35, 'poof'); } if (dist < 10) avHurtPlayer(target, 9, true, self); vfx({ type: 'crack', col: [150, 140, 130], dur: 650 }); sndAv('ground_slam1.ogg', 1.0); break; }
           case 'glaive_volley': { for (var gv = 0; gv < 3; gv++) avShoot(g, self, 'annoyingvillagers_hv_ender_glaive', { dmg: 4, aoe: 8, r: 2.4, speed: 1.05 + gv * 0.08, trail: V, col: V, ptype: 'portal', snd: 'avlib/ender_shot.ogg', vfx: { type: 'slash', col: V, dur: 320 } }); vfxImg('vfx/entities/void_slash.png', { dur: 360, size: 0.5, angle: -0.3, a: 0.9 }); sndAv('teleport.ogg', 0.6); break; }
           case 'teleport_portal': { // 瞬移+传送门召唤
             spawnAvFx(g, px + 2, py + 1, pz + 2, 'portal', 90, 'annoyingvillagers_hv_transporter_fragment'); spawnAvFx(g, sx, sy + 1, sz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment');
@@ -991,6 +994,23 @@
           P.rleg_l = { rx: Math.max(0, -P.rleg.rx) * 0.9 + 0.04 };
           P.lleg_l = { rx: Math.max(0, -P.lleg.rx) * 0.9 + 0.04 };
           // 攻击时使用从 Java 原版逐动画曲线抽出的肘/膝数值
+          // 状态动画优先：受击/翻滚/踢击/步行动画使用原版对应曲线
+          var stateCurve = null, stateT = 0, stateDur = 1;
+          if ((this.deathTime || 0) > 0 && AV_MOTION_CURVES.DEATH) { stateCurve = AV_MOTION_CURVES.DEATH; stateDur = stateCurve[0] || 1.5; stateT = Math.min(1, (this.deathTime || 0) / 20 / stateDur); }
+          else if (this._avHurt > 0 && AV_MOTION_CURVES.HIT_BACKWARD) { stateCurve = AV_MOTION_CURVES.HIT_BACKWARD; stateDur = stateCurve[0] || 0.5; stateT = 1 - this._avHurt / 6; }
+          else if (this._avRoll > 0 && AV_MOTION_CURVES.ROLL_FORWARD) { stateCurve = AV_MOTION_CURVES.ROLL_FORWARD; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avRoll / 9; }
+          else if (this._avKick > 0 && AV_MOTION_CURVES.KICK_COMBO_ATTACK) { stateCurve = AV_MOTION_CURVES.KICK_COMBO_ATTACK; stateDur = stateCurve[0] || 0.8; stateT = 1 - this._avKick / 10; }
+          else if (this._avStep > 0 && AV_MOTION_CURVES.STEP_FORWARD) { stateCurve = AV_MOTION_CURVES.STEP_FORWARD; stateDur = stateCurve[0] || 0.5; stateT = 1 - this._avStep / 6; }
+          if (stateCurve) {
+            var sfi = clamp(stateT, 0, 1) * 20, si0 = Math.floor(sfi), si1 = Math.min(20, si0 + 1), sfu = sfi - si0;
+            var ssmp = function (arr) { return arr ? (arr[si0] + (arr[si1] - arr[si0]) * sfu) * Math.PI / 180 : 0; };
+            P.rhand = { rx: ssmp(stateCurve[1]), ry: ssmp(stateCurve[2]), rz: ssmp(stateCurve[3]) };
+            P.lhand = { rx: ssmp(stateCurve[4]), ry: ssmp(stateCurve[5]), rz: ssmp(stateCurve[6]) };
+            P.rleg_l = { rx: ssmp(stateCurve[7]), ry: ssmp(stateCurve[8]), rz: ssmp(stateCurve[9]) };
+            P.lleg_l = { rx: ssmp(stateCurve[10]), ry: ssmp(stateCurve[11]), rz: ssmp(stateCurve[12]) };
+            this.avToolRot = [[ssmp(stateCurve[13]), ssmp(stateCurve[14]), ssmp(stateCurve[15])], [ssmp(stateCurve[16]), ssmp(stateCurve[17]), ssmp(stateCurve[18])]];
+            return P;
+          }
           if (this.swingT > 0 && this.swingDur > 0) {
             var rows = AV_CURVES[this.avStyle];
             var ex = AV_EXTRA_CURVES[this.avStyle];
@@ -1044,6 +1064,14 @@
         }
         tick() {
           var prev = this.swingT;
+          // 动画状态：受击/翻滚/踢击/步行动画计时
+          if (this._lastHp === undefined) this._lastHp = this.health;
+          if (this.health < this._lastHp - 0.01) { this._avHurt = 6; try { sndAv('hurt.ogg', 0.5); } catch (e) { } }
+          this._lastHp = this.health;
+          if (this._avHurt > 0) this._avHurt--;
+          if (this._avRoll > 0) this._avRoll--;
+          if (this._avKick > 0) this._avKick--;
+          if (this._avStep > 0) this._avStep--;
           // 村民阵营 vs Herobrine 阵营：互相索敌、真正打起来（原版村民与 Herobrine 入侵者交战）
           try {
             if ((this.age || 0) % 10 === 0) {
