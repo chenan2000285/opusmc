@@ -653,10 +653,10 @@
             var dx = self.pos[0] - px, dz = self.pos[2] - pz, dl = Math.hypot(dx, dz) || 1;
             try { target.vel[0] += dx / dl * 0.55; target.vel[2] += dz / dl * 0.55; target.vel[1] += 0.12; } catch (e) { }
             for (var q = 0; q < 12; q++) burst(g, px + (Math.random() - 0.5) * 4, py + 1 + Math.random() * 2, pz + (Math.random() - 0.5) * 4, K, 6, 0.15, 'portal');
-            hurtP(5); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); vfxImg('vfx/entities/black_hole/centre.png', { dur: 700, size: 0.45, spin: 2.4, a: 0.9 }); sndAv('teleport.ogg', 0.9); break; }
+            hurtP(5); spawnAvFx(g, px, py + 1.2, pz, 'blackhole', 180, 'annoyingvillagers_hv_herobrine_ender_eye'); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); vfxImg('vfx/entities/black_hole/centre.png', { dur: 700, size: 0.45, spin: 2.4, a: 0.9 }); sndAv('teleport.ogg', 0.9); break; }
           case 10: { // 召唤分身
             var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
-            if (cnt < 6) for (var c = 0; c < 2; c++) { try { spawnAvNpc(g, 'clone', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } catch (e) { } }
+            if (cnt < 6) for (var c = 0; c < 2; c++) { try { var cxx = self.pos[0] + (Math.random() - 0.5) * 3, czz = self.pos[2] + (Math.random() - 0.5) * 3; spawnAvFx(g, cxx, self.pos[1] + 1.2, czz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment'); spawnAvNpc(g, 'clone', cxx, self.pos[1], czz); } catch (e) { } }
             burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], V, 26, 0.3, 'portal'); sndAv('teleport.ogg', 0.8); break; }
           case 11: { // 践踏
             if (Math.hypot(self.pos[0] - px, self.pos[2] - pz) < 7) { hurtP(10, true); try { target.vel[1] = 0.6; } catch (e) { } }
@@ -669,6 +669,26 @@
             burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
         }
       }
+      // 传送门 / 黑洞：独立实体（可被渲染、存在寿命、持续粒子），使用原版物品贴图作为实体精灵
+      class AvFx extends Entity {
+        constructor(g, x, y, z, kind, life, itemId) {
+          super(g, x, y, z, 2.2, 2.2);
+          this.avFx = kind; this.life = life || 160; this.age = 0; this.pull = kind === 'blackhole'; this.noGravity = true;
+          try { var it = ITEMS[itemId]; if (it) this.spriteLayer = it.tex; } catch (e) { }
+        }
+        tick() {
+          this.age++;
+          try {
+            if (this.pull) {
+              var g = this.game, p = g.player, dx = this.pos[0] - p.pos[0], dz = this.pos[2] - p.pos[2], dl = Math.hypot(dx, dz) || 1;
+              if (dl < 12) { p.vel[0] += dx / dl * 0.035; p.vel[2] += dz / dl * 0.035; }
+            }
+            if (this.age % 4 === 0) burst(this.game, this.pos[0], this.pos[1], this.pos[2], this.avFx === 'blackhole' ? [20, 10, 40] : [150, 90, 255], 3, 0.12, 'portal');
+          } catch (e) { }
+          if (this.age > this.life) this.dead = true;
+        }
+      }
+      function spawnAvFx(g, x, y, z, kind, life, itemId) { try { var e = new AvFx(g, x, y, z, kind, life, itemId); g.addEntity(e); return e; } catch (e) { return null; } }
       // 真实弹射物：继承引擎 Arrow 的实体（会飞行、命中实体/方块、可被格挡），贴图用对应物品的原版贴图
       class AvProjectile extends Arrow {
         constructor(g, x, y, z, vel, owner, itemId, opt) {
@@ -753,7 +773,7 @@
           case 'shadow': { // 暗影十字 + 暗影分身
             for (var d = -2; d <= 2; d++) { avPlaceObsidian(g, px + d, py, pz); avPlaceObsidian(g, px, py + d, pz); }
             var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
-            if (cnt < 4) for (var c = 0; c < 2; c++) { try { spawnAvNpc(g, 'clone', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } catch (e) { } }
+            if (cnt < 4) for (var c = 0; c < 2; c++) { try { var sxx = self.pos[0] + (Math.random() - 0.5) * 3, szz = self.pos[2] + (Math.random() - 0.5) * 3; spawnAvFx(g, sxx, self.pos[1] + 1.2, szz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment'); spawnAvNpc(g, 'clone', sxx, self.pos[1], szz); } catch (e) { } }
             burst(g, px, py + 1, pz, K, 26, 0.3, 'portal'); vfxImg('vfx/entities/portal.png', { dur: 520, size: 0.5, angle: 0, spin: 0.5, a: 0.7 }); sndAv('teleport.ogg', 0.8); break; }
           case 'null': { // 虚空突袭
             self.pos[0] += (px - self.pos[0]) * 0.75; self.pos[2] += (pz - self.pos[2]) * 0.75;

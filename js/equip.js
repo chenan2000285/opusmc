@@ -781,10 +781,12 @@ Game.prototype.heldAttach = function (e, model, main, off, lt, env) {
   const out = {};
   // a spyglass being looked through is drawn at the eye, not in the hand
   const scoping = (st, left) => st && e.usingItem === st.id && (e.useHand === 'off') === left && keyOfStack(st) === 'spyglass' && !(e.swingT > 0);
+  // av_rig（烦人的村民分段骨架）：手持物挂到前臂末端（对应 Java ModelRig 的 right_tool / left_tool）
+  const seg = model === 'av_rig';
   if (scoping(main, false)) out.head = (hm) => this.drawSpyglassAtEye(hm, main, false, lt, env);
-  else if (main && pivot('rarm') !== null) out.rarm = (am) => this.drawHeldItem(am, main, false, lt, env, e, -(pivot('rarm') - 5) / 16);
+  else if (main && pivot(seg ? 'rarm_l' : 'rarm') !== null) { const k = seg ? 'rarm_l' : 'rarm'; out[k] = (am) => this.drawHeldItem(am, main, false, lt, env, e, seg ? 0 : -(pivot('rarm') - 5) / 16); }
   if (scoping(off, true)) out.head = (hm) => this.drawSpyglassAtEye(hm, off, true, lt, env);
-  else if (off && pivot('larm') !== null) out.larm = (am) => this.drawHeldItem(am, off, true, lt, env, e, (pivot('larm') - 5) / 16);
+  else if (off && pivot(seg ? 'larm_l' : 'larm') !== null) { const k = seg ? 'larm_l' : 'larm'; out[k] = (am) => this.drawHeldItem(am, off, true, lt, env, e, seg ? 0 : (pivot('larm') - 5) / 16); }
   return out;
 };
 // vanilla ItemInHandLayer.renderArmWithSpyglass: from the head (back in vanilla's space), the hat position
