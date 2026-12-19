@@ -817,7 +817,7 @@ ${body}`;
             var dx = self.pos[0] - px, dz = self.pos[2] - pz, dl = Math.hypot(dx, dz) || 1;
             try { target.vel[0] += dx / dl * 0.55; target.vel[2] += dz / dl * 0.55; target.vel[1] += 0.12; } catch (e) { }
             for (var q = 0; q < 12; q++) burst(g, px + (Math.random() - 0.5) * 4, py + 1 + Math.random() * 2, pz + (Math.random() - 0.5) * 4, K, 6, 0.15, 'portal');
-            hurtP(5); spawnAvFx(g, px, py + 1.2, pz, 'blackhole', 180, 'annoyingvillagers_hv_herobrine_ender_eye'); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); vfxImg('vfx/entities/black_hole/centre.png', { dur: 700, size: 0.45, spin: 2.4, a: 0.9 }); sndAv('teleport.ogg', 0.9); break; }
+            hurtP(5); spawnAvFx(g, px, py + 1.2, pz, 'blackhole', 180, 'annoyingvillagers_hv_herobrine_ender_eye'); spawnBlackHoleDebris(g, px, py + 1.2, pz, 8); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); vfxImg('vfx/entities/black_hole/centre.png', { dur: 700, size: 0.45, spin: 2.4, a: 0.9 }); sndAv('teleport.ogg', 0.9); break; }
           case 10: { // 召唤分身
             var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
             if (cnt < 6) for (var c = 0; c < 2; c++) { try { var cxx = self.pos[0] + (Math.random() - 0.5) * 3, czz = self.pos[2] + (Math.random() - 0.5) * 3; spawnAvFx(g, cxx, self.pos[1] + 1.2, czz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment'); spawnAvNpc(g, 'clone', cxx, self.pos[1], czz); } catch (e) { } }
@@ -876,6 +876,62 @@ ${body}`;
         }
       }
       function spawnAvFx(g, x, y, z, kind, life, itemId) { try { var e = new AvFx(g, x, y, z, kind, life, itemId); g.addEntity(e); return e; } catch (e) { return null; } }
+      // ===== 原版独立实体补全：传送门实体 / 神手黑曜石柱 / 黑洞碎片 / 附魔末影珍珠 / Null 四件武器 =====
+      class AvFeatureEntity extends Entity {
+        constructor(g, x, y, z, kind, opt) {
+          super(g, x, y, z, 1.2, 2.2);
+          this.avFeature = kind; this.opt = opt || {}; this.age = 0; this.noGravity = true;
+          this.life = this.opt.life || (kind === 'god_hand' ? 50 : kind === 'blackhole_debris' ? 140 : 90);
+          this.maxLife = this.life; this._col = this.opt.col || [160, 90, 255];
+          this._src = kind === 'portal' ? 'vfx/entities/portal.png' : kind === 'blackhole_debris' ? 'vfx/entities/black_hole/ray.png' : kind === 'god_hand' ? 'vfx/entities/black_hole/ray.png' : kind === 'pearl' ? 'vfx/entities/black_hole/centre.png' : 'vfx/entities/void_slash.png';
+        }
+        drawSelf(g, ip, a, env, l) {
+          try {
+            var r = g.renderer, t = avModelTex(r, this._src);
+            if (t) {
+              var m = M4.create(); M4.translate(m, ip[0], ip[1], ip[2]); M4.rotY(m, (this.age || 0) * (this.avFeature === 'blackhole_debris' ? 0.2 : 0.04));
+              var sc = this.avFeature === 'god_hand' ? [0.35, 0.35 + (1 - this.life / this.maxLife) * 1.2, 0.35] : this.avFeature === 'portal' ? [0.9, 1.5, 0.9] : [0.3, 0.3, 0.3];
+              M4.scale(m, sc[0], sc[1], sc[2]);
+              r.drawModel(this.avFeature === 'portal' ? 'av_proj_portal' : 'av_proj_blackhole', t, m, null, [1, 1], env, { bright: true }); return true;
+            }
+          } catch (e) { }
+          g.spriteList.push({ pos: [ip[0], ip[1], ip[2]], size: this.avFeature === 'portal' ? 1.4 : 0.5, layer: 0, bright: true });
+        }
+        tick() {
+          this.age++; var g = this.game, k = this.avFeature, p = g.player;
+          try {
+            if (k === 'blackhole_debris') {
+              var bh = this.opt.center || [this.pos[0], this.pos[1], this.pos[2]], ang = this.age * 0.12 + (this.opt.phase || 0), rad = (this.opt.radius || 2.2) * (1 - this.age / this.maxLife * 0.6);
+              this.pos[0] = bh[0] + Math.cos(ang) * rad; this.pos[1] = bh[1] + Math.sin(ang * 1.7) * 0.6; this.pos[2] = bh[2] + Math.sin(ang) * rad;
+              if (this.age % 3 === 0) burst(g, this.pos[0], this.pos[1], this.pos[2], this._col, 1, 0.05, 'portal');
+            } else if (k === 'portal') {
+              if (this.age % 5 === 0) burst(g, this.pos[0], this.pos[1] + 1, this.pos[2], this._col, 3, 0.08, 'portal');
+              if (this.age === 12 && this.opt.link) {
+                p.pos[0] = this.opt.link[0]; p.pos[1] = this.opt.link[1]; p.pos[2] = this.opt.link[2];
+                try { sndAv('portal_transport.ogg', 0.8); } catch (e) { } vfx({ type: 'flash', col: this._col, dur: 320, a: 0.3 });
+              }
+            } else if (k === 'god_hand') {
+              if (this.age < 20) { this.pos[1] += 0.07; if (this.age % 4 === 0) burst(g, this.pos[0], this.pos[1], this.pos[2], [40, 20, 60], 2, 0.1, 'portal'); }
+              if (this.age === 18) { var dx = p.pos[0] - this.pos[0], dz = p.pos[2] - this.pos[2], dy = p.pos[1] - this.pos[1]; if (Math.hypot(dx, dz) < 2.2 && dy > -1 && dy < 3.2) avHurtPlayer(p, this.opt.dmg || 10, true, this.opt.owner); }
+            } else if (k === 'pearl') {
+              this.vel[1] = (this.vel[1] || 0) - 0.03; this.pos[0] += (this.vel[0] || 0); this.pos[1] += (this.vel[1] || 0); this.pos[2] += (this.vel[2] || 0);
+              if (this.age % 2 === 0) burst(g, this.pos[0], this.pos[1], this.pos[2], [180, 80, 255], 2, 0.04, 'portal');
+              if (this.age > 20 || this.pos[1] < 0) { if (this.opt.owner && this.opt.owner.pos) { this.opt.owner.pos[0] = this.pos[0]; this.opt.owner.pos[1] = Math.max(0, this.pos[1]); this.opt.owner.pos[2] = this.pos[2]; } this.dead = true; }
+            } else if (k === 'null_weapon') {
+              this.pos[0] += (this.vel[0] || 0); this.pos[1] += (this.vel[1] || 0); this.pos[2] += (this.vel[2] || 0); this.vel[1] = (this.vel[1] || 0) - 0.004;
+              if (Math.hypot(p.pos[0] - this.pos[0], p.pos[2] - this.pos[2]) < 1.1 && Math.abs(p.pos[1] - this.pos[1]) < 1.8) { if (!this.opt.owner || this.opt.owner === p || true) { avHurtPlayer(p, this.opt.dmg || 7, false, this.opt.owner); this.dead = true; } }
+              if (this.age % 2 === 0) burst(g, this.pos[0], this.pos[1], this.pos[2], [20, 10, 30], 1, 0.04, 'portal');
+            }
+          } catch (e) { }
+          if (this.age > this.life) this.dead = true;
+        }
+      }
+      function spawnAvFeature(g, x, y, z, kind, opt) { try { var e = new AvFeatureEntity(g, x, y, z, kind, opt); g.addEntity(e); return e; } catch (e) { return null; } }
+      function spawnPortalEntity(g, x, y, z, opt) { return spawnAvFeature(g, x, y, z, 'portal', Object.assign({ col: [150, 90, 255], life: 90 }, opt || {})); }
+      function spawnGodHand(g, x, y, z, opt) { return spawnAvFeature(g, x, y, z, 'god_hand', Object.assign({ col: [60, 20, 90], life: 50 }, opt || {})); }
+      function spawnBlackHoleDebris(g, x, y, z, n, opt) { var out = []; for (var i = 0; i < (n || 8); i++) out.push(spawnAvFeature(g, x, y, z, 'blackhole_debris', Object.assign({ center: [x, y, z], phase: i / (n || 8) * 6.283, radius: 1.4 + Math.random() * 1.6, life: 120 }, opt || {}))); return out; }
+      function spawnEnchantedPearl(g, x, y, z, vx, vy, vz, owner) { return spawnAvFeature(g, x, y, z, 'pearl', { vel: [vx, vy, vz], owner: owner, life: 80 }); }
+      function spawnNullWeapon(g, x, y, z, vx, vy, vz, kind, owner) { return spawnAvFeature(g, x, y, z, 'null_weapon', { vel: [vx, vy, vz], kind: kind || 'sword', owner: owner, life: 100, dmg: 7 }); }
       // 真实弹射物：继承引擎 Arrow 的实体（会飞行、命中实体/方块、可被格挡），贴图用对应物品的原版贴图
       class AvProjectile extends Arrow {
         constructor(g, x, y, z, vel, owner, itemId, opt) {
@@ -1006,7 +1062,7 @@ ${body}`;
           case 'quake_ring': { if (window.avShader) avShader('realm_fire', 600, [1.0, 0.45, 0.15], 0.5); self._avKick = 10; for (var r2 = 0; r2 < 3; r2++) avShoot(g, self, 'annoyingvillagers_hv_obsidian_sledgehammer', { dmg: 5, aoe: 11, r: 3.0, speed: 0.6 + r2 * 0.15, kb: true, trail: [150, 140, 130], col: [150, 140, 130], ptype: 'poof', snd: 'avlib/ground_slam1.ogg' }); for (var j2 = 0; j2 < 24; j2++) { var aj2 = j2 * 0.2618; burst(g, sx + Math.cos(aj2) * 3, sy + 0.2, sz + Math.sin(aj2) * 3, [150, 140, 130], 8, 0.35, 'poof'); } if (dist < 10) avHurtPlayer(target, 9, true, self); vfx({ type: 'crack', col: [150, 140, 130], dur: 650 }); sndAv('ground_slam1.ogg', 1.0); break; }
           case 'glaive_volley': { for (var gv = 0; gv < 3; gv++) avShoot(g, self, 'annoyingvillagers_hv_ender_glaive', { dmg: 4, aoe: 8, r: 2.4, speed: 1.05 + gv * 0.08, trail: V, col: V, ptype: 'portal', snd: 'avlib/ender_shot.ogg', vfx: { type: 'slash', col: V, dur: 320 } }); vfxImg('vfx/entities/void_slash.png', { dur: 360, size: 0.5, angle: -0.3, a: 0.9 }); sndAv('teleport.ogg', 0.6); break; }
           case 'teleport_portal': { // 瞬移+传送门召唤
-            spawnAvFx(g, px + 2, py + 1, pz + 2, 'portal', 90, 'annoyingvillagers_hv_transporter_fragment'); spawnAvFx(g, sx, sy + 1, sz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment');
+            spawnPortalEntity(g, px + 2, py + 1, pz + 2, { link: [self.pos[0], self.pos[1], self.pos[2]] }); spawnAvFx(g, px + 2, py + 1, pz + 2, 'portal', 90, 'annoyingvillagers_hv_transporter_fragment'); spawnAvFx(g, sx, sy + 1, sz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment');
             self.pos[0] = px + (Math.random() - 0.5) * 4; self.pos[2] = pz + (Math.random() - 0.5) * 4;
             if (Math.random() < 0.6) spawnMin('lowclone'); vfxImg('vfx/entities/portal.png', { dur: 520, size: 0.55, angle: 0, spin: 0.5, a: 0.75 }); sndAv('teleport.ogg', 0.9); break; }
         }
