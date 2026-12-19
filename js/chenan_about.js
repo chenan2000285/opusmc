@@ -1,8 +1,9 @@
 'use strict';
 // 新的「关于」页：完全替换旧的书本/永开工作室介绍，只保留本项目信息
 (function () {
-  const T = self.TitleScreen, U = self.UI;
-  if (!T || typeof MenuScreen === 'undefined') return;
+  const T = typeof TitleScreen !== 'undefined' ? TitleScreen : self.TitleScreen;
+  const U = typeof UI !== 'undefined' ? UI : self.UI;
+  if (!T || !U || typeof MenuScreen === 'undefined') return;
 
   class ChenanAboutScreen extends MenuScreen {
     constructor(game, parent) { super(game, '关于', parent); this.pauses = true; this.parent = parent; }
@@ -13,19 +14,22 @@
     }
     drawExtra(ui) {
       const c = ui.ctx, cx = ui.w / 2, w = Math.min(310, ui.w - 16), x = Math.floor(cx - w / 2);
-      const top = 30, bot = ui.h - 30;
+      const top = 24, bot = ui.h - 28;
       c.save();
       c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, top, w, bot - top);
       c.strokeStyle = 'rgba(255,255,255,0.24)'; c.lineWidth = 1; c.strokeRect(x + 0.5, top + 0.5, w - 1, bot - top - 1);
       c.restore();
-      let y = top + 12;
+      try {
+        const lg = ui.img && ui.img.logo, ed = ui.img && ui.img.edition;
+        if (lg && lg.width) { c.imageSmoothingEnabled = true; const lw = Math.min(w - 24, 200), lh = Math.round(lw * 44 / 256); c.drawImage(lg, 0, 0, lg.width, lg.height * 44 / 64, Math.floor(cx - lw / 2), top + 8, lw, lh); if (ed && ed.width) c.drawImage(ed, 0, 0, ed.width, ed.height * 14 / 16, Math.floor(cx - lw / 4), top + 8 + lh - 2, Math.round(lw / 2), Math.round(lw / 2 * 14 / 128)); c.imageSmoothingEnabled = false; }
+      } catch (e) { }
+      let y = top + 52;
       const line = (t, col) => { Font.center(c, fitText(t, w - 16), cx, y, col || '#E6E6E6'); y += 12; };
       line('OpusMC · CHENAN', '#FFD24A'); y += 2;
       line('网页版 Minecraft · 构建 1218-8', '#FFFFFF'); y += 6;
       line('非官方粉丝作品', '#FFFFFF'); y += 2;
       line('与 Mojang / Microsoft 无关', '#A0A0A0'); y += 6;
-      line('模组内容来自各自原作者与开源社区', '#FFFFFF'); y += 2;
-      line('感谢永开工作室、TinyMC 等来源', '#A0A0A0'); y += 2;
+      line('模组内容来自各自原作者与开源社区', '#FFFFFF'); y += 6;
       line('请支持《我的世界》正版', '#7FD87F'); y += 6;
       line('底部「返回」可回到主界面', '#808080');
     }

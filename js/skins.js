@@ -43,11 +43,12 @@ const Skins = (() => {
     return presetsP;
   }
   // an image -> a 64 x 64 skin canvas (vanilla SkinTextureDownloader.processLegacySkin for 64 x 32 ones)
-  function normalize(img) {
+  function normalize(img, fit) {
     const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
     const x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
-    x.drawImage(img, 0, 0);
-    if (img.height === 32) {
+    if (fit) x.drawImage(img, 0, 0, 64, 64);
+    else x.drawImage(img, 0, 0);
+    if (!fit && img.height === 32) {
       const copy = (sx, sy, dx, dy, w, h) => { const d = x.getImageData(sx, sy, w, h), o = x.createImageData(w, h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let k = 0; k < 4; k++) o.data[(j * w + i) * 4 + k] = d.data[(j * w + (w - 1 - i)) * 4 + k]; x.putImageData(o, sx + dx, sy + dy); };
       copy(4, 16, 16, 32, 4, 4); copy(8, 16, 16, 32, 4, 4); copy(0, 20, 24, 32, 4, 12); copy(4, 20, 16, 32, 4, 12); copy(8, 20, 8, 32, 4, 12); copy(12, 20, 16, 32, 4, 12);
       copy(44, 16, -8, 32, 4, 4); copy(48, 16, -8, 32, 4, 4); copy(40, 20, 0, 32, 4, 12); copy(44, 20, -8, 32, 4, 12); copy(48, 20, -16, 32, 4, 12); copy(52, 20, -8, 32, 4, 12);
@@ -73,8 +74,12 @@ const Skins = (() => {
         let v = null; try { v = JSON.parse(localStorage.getItem('mcjs-skin-' + id.slice(2).toLowerCase()) || 'null'); } catch (e) { }
         if (!v || Date.now() - v.at > 86400e3) { v = await RoomService.api('/api/skin?name=' + encodeURIComponent(id.slice(2))); v.at = Date.now(); try { localStorage.setItem('mcjs-skin-' + id.slice(2).toLowerCase(), JSON.stringify(v)); } catch (e) { } }
         src = 'data:image/png;base64,' + v.png; slim = v.slim;
+      } else if (id.startsWith('c:')) {
+        try { src = localStorage.getItem('mcjs-custom-skin-' + id.slice(2)); } catch (e) { src = null; }
+        if (!src) throw new Error('还没有上传自定义皮肤');
       } else throw new Error('皮肤编号不对');
-      const cv = normalize(await loadImg(src)); cv.slim = slim;
+      const im = await loadImg(src);
+      const cv = normalize(im, id.startsWith('c:') && !(im.width === 64 && (im.height === 64 || im.height === 32))); cv.slim = slim;
       canv.set(id, cv);
       return cv;
     })();
@@ -117,8 +122,15 @@ const Skins = (() => {
     r.models.arm_slim = P([{ name: 'arm', pivot: [0, 0, 0], boxes: [[40, 16, -1.5, -10, -2, 3, 12, 4], [40, 32, -1.5, -10, -2, 3, 12, 4, 0.25]] }]);
     r.models.arm_left_slim = P([{ name: 'arm', pivot: [0, 0, 0], boxes: [[32, 48, -1.5, -10, -2, 3, 12, 4], [48, 48, -1.5, -10, -2, 3, 12, 4, 0.25]] }]);
   }
+  async function setCustom(dataUrl, key) {
+    key = key || 'mine';
+    if (!/^data:image\//.test(String(dataUrl || ''))) throw new Error('请选择一张图片');
+    try { localStorage.setItem('mcjs-custom-skin-' + key, dataUrl); } catch (e) { throw new Error('图片太大，浏览器存不下'); }
+    const id = 'c:' + key; canv.delete(id); loading.delete(id);
+    return load(id);
+  }
   const api = {
-    presets, load, normalize, packInstalled, downloadPack, packList,
+    presets, load, normalize, packInstalled, downloadPack, packList, setCustom,
     modelOf(g, e) { const l = lookOf(g, e); if (l && l.slim) { initModels(g.renderer); return 'steve_slim'; } return 'steve'; },
     texOf(g, e) { const l = lookOf(g, e); return tex(g.renderer, l && l.skin); },
     armOf(g, left) { const l = lookOf(g, g.player); if (l && l.slim) { initModels(g.renderer); return left ? 'arm_left_slim' : 'arm_slim'; } return left ? 'arm_left' : 'arm'; },
@@ -134,7 +146,7 @@ const Skins = (() => {
 (() => {
   // (hat, pet, pre: the decorations' names, cosmetics.js - the room service checked they are owned)
   const word = (v) => !v || /^[a-z]{3,16}$/.test(String(v));
-  const ok = (l) => l && typeof l === 'object' && (l.skin === null || /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16})$/.test(l.skin || '')) && (!l.cape || Capes.info(l.cape)) && word(l.hat) && word(l.pet) && word(l.pre);
+  const ok = (l) => l && typeof l === 'object' && (l.skin === null || /^(p:[a-z_]{3,20}|m:[A-Za-z0-9_]{3,16}|c:[a-zA-Z0-9_]{1,16})$/.test(l.skin || '')) && (!l.cape || Capes.info(l.cape)) && word(l.hat) && word(l.pet) && word(l.pre);
   const om = NetClient.prototype.onMessage;
   NetClient.prototype.onMessage = function (m) {
     if (m && m.t === 'look') {
@@ -229,10 +241,9 @@ class WardrobeScreen extends FormScreen {
       this.widgets.push({ x: x0, y: yy, w: W, h: 16, label: () => '\u624b\u81c2\uff1a' + (this.look.slim ? '\u7ea4\u7ec6\uff083 \u50cf\u7d20\uff0cAlex\uff09' : '\u7ecf\u5178\uff084 \u50cf\u7d20\uff0cSteve\uff09'), onClick: () => { this.look.slim = !this.look.slim; this.layout(); } });
       // \u6b63\u7248\u73a9\u5bb6\u7684\u76ae\u80a4\uff1a\u653e\u5728\u5de6\u4fa7\u9884\u89c8\u4e0b\u65b9\uff08\u53f3\u4fa7\u7f51\u683c\u8981\u591a\u653e\u76ae\u80a4\uff09
       const fy = P.y + P.h + 16;
-      if (Account.has('skin')) {
-        this.addField('mojang', P.x, fy + 14, P.w, '\u6b63\u7248\u76ae\u80a4\uff08\u73a9\u5bb6\u540d\uff09', 16, nameOnly);
-        this.widgets.push({ x: P.x, y: fy + 40, w: P.w, h: 18, label: () => (this.busy ? '\u2026' : '\u4f7f\u7528\u8fd9\u4e2a\u76ae\u80a4'), enabled: !this.busy, onClick: () => this.useMojang() });
-      } else this.widgets.push({ x: P.x, y: fy, w: P.w, h: 18, gold: true, label: '\u4e09\u8fde\u89e3\u9501\uff1a\u6b63\u7248\u76ae\u80a4', onClick: () => g.ui.open(new UnlockScreen(g, this)) });
+      this.widgets.push({ x: P.x, y: fy, w: P.w, h: 20, gold: true, label: '自定义皮肤（上传图片）',
+        tip: ['上传 Minecraft 标准皮肤展开图（64×64 PNG）', '必须放皮肤展开图；随便放别的图片会直接裁切硬套，生成很丑的皮肤'], onClick: () => this.pickCustom() });
+      this.hintLines = ['请上传 MC 标准皮肤图片（64×64 展开图）', '乱传其他图片也会直接裁切硬套，会很丑'];
     } else if (this.tab === 'cape') {
       const items = [{ id: null, name: '不穿披风' }, ...Capes.list.filter((c) => !c.admin || Capes.unlocked(c.id))];
       items.forEach((c, i) => {
@@ -273,13 +284,24 @@ class WardrobeScreen extends FormScreen {
     this.packBusy = false;
     if (this.game.ui.screen === this) this.layout();
   }
-  async useMojang() {
-    const n = nameOnly(this.mojang || '');
-    if (n.length < 3) { this.say('输入正版玩家名（3–16 个英文字母、数字或下划线）', true); return; }
-    this.busy = true; this.say('正在查找 ' + n + ' 的皮肤…'); this.layout();
-    try { const cv = await Skins.load('m:' + n); this.look.skin = 'm:' + n; this.look.slim = !!cv.slim; this.say('找到了：' + n + (cv.slim ? '（纤细手臂）' : '（经典手臂）')); }
-    catch (e) { this.say(e.message, true); }
-    this.busy = false; this.layout();
+  pickCustom() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0]; try { inp.remove(); } catch (e) { }
+      if (!f) return;
+      const fr = new FileReader();
+      fr.onload = async () => {
+        try {
+          await Skins.setCustom(String(fr.result || ''), 'mine');
+          const g = this.game; if (g.renderer && g.renderer.entityTex) delete g.renderer.entityTex['skin_c_mine'];
+          this.look.skin = 'c:mine'; this.look.slim = false;
+          this.say('已生成自定义皮肤，点「保存」生效'); this.layout();
+        } catch (e) { this.say(e.message || '图片读不出来', true); }
+      };
+      fr.onerror = () => this.say('图片读不出来', true);
+      fr.readAsDataURL(f);
+    };
+    document.body.appendChild(inp); inp.click();
   }
   async saveLook() {
     if (!Account.loggedIn) { this.game.ui.open(new LoginScreen(this.game, () => this.game.ui.open(this))); return; }
@@ -300,6 +322,7 @@ class WardrobeScreen extends FormScreen {
     for (const w of tips) { w.tip0 = w.tip; w.tip = null; }
     try { super.draw(ui); } finally { for (const w of tips) { w.tip = w.tip0; delete w.tip0; } }
     const c = ui.ctx;
+    if (this.tab === 'skin' && this.hintLines) { try { const P = this.pv(), c = ui.ctx; let hy = P.y + P.h + 62; for (const ln of this.hintLines) { Font.center(c, fitText(ln, P.w), P.x + P.w / 2, hy, '#A0A0A0'); hy += 9; } } catch (e) { } }
     for (const w of pics) {
       c.strokeStyle = w.sel ? '#FFFFFF' : '#555555'; c.lineWidth = 1; c.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
       if (w.skinIcon !== undefined) {
