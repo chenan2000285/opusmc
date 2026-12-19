@@ -1277,6 +1277,7 @@
 
     // ================= HUD：技能条、充能条、终极技计时、屏幕特效、触屏按钮 =================
     let btnRects = [];
+    let talkEnt = null;
     function fmtCd(sec) { return sec >= 10 ? Math.ceil(sec) + 's' : sec.toFixed(1) + 's'; }
     function drawAura(c, W, H, t, col, strength) {
       const S0 = Math.min(W, H), cx = W / 2, cy = H / 2; c.save(); c.globalCompositeOperation = 'lighter';
@@ -1317,6 +1318,7 @@
       const held = heldKey(g);
       const TC = g.ui && g.ui.touch; const touch = !!(TC && TC.on && TC.on());
       btnRects = [];
+      talkEnt = (g.targetEntity && g.targetEntity.isAvNpc) ? g.targetEntity : null;
       if (!screen) {
         if (s.awakenUntil > t) drawAura(c, W, H, t, COL.crimson, 0.9);
         if (s.secondUntil > t) drawAura(c, W, H, t, COL.cyan, 0.8);
@@ -1382,6 +1384,10 @@
         const one = sp || sk;
         buttons.push({ action: sp ? 'R' : 'use', r: { x: bx, y: byBottom, w: bs, h: bs }, cdId: (sp === sk ? held : sp ? 'R:' + held : held), sk: one, text: sp === sk ? '技能' : (sp ? '特殊' : '技能'), col: sp === sk ? [120, 220, 255] : [255, 190, 80], icon: sp === sk ? '◆' : '★' });
       }
+      if (touch && talkEnt && !screen) {
+        const nmT = (talkEnt.npc && talkEnt.npc.cn) ? talkEnt.npc.cn : (talkEnt.npcId === 'villager' ? '战斗村民' : 'NPC');
+        buttons.push({ action: 'talk', r: { x: bx, y: byBottom - buttons.length * (bs + 8), w: bs, h: bs }, cdId: '__talk', sk: { name: nmT.slice(0, 4), cd: 0 }, text: '交互', col: [110, 255, 160], icon: '❖' });
+      }
       for (const b of buttons) {
         const r = b.r, cx0 = r.x + r.w / 2, cy0 = r.y + r.h / 2, rad = r.w / 2 - 2, left = cdLeft(b.cdId), ok = left <= 0.05, col = b.col;
         btnRects.push({ action: b.action, x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 });
@@ -1416,6 +1422,19 @@
         ui.centerText('模组', Math.round(mx + mw / 2), Math.round(my + (mh - 8) / 2), '#FFD46E');
       }
     });
+    function openNpcMenu(e) {
+      const nm = (e.npc && e.npc.cn) || (e.npcId === 'villager' ? '战斗村民' : 'Herobrine 战士');
+      const hp = Math.max(0, Math.ceil(e.health || 0)) + ' / ' + Math.round(e.maxHealth || e.health || 0);
+      const hostile = e.npcId !== 'villager';
+      const lines = [
+        '名称：' + nm,
+        '生命：' + hp,
+        '阵营：' + (hostile ? 'Herobrine 入侵者（敌对）' : '村民守卫（会攻击 Herobrine 阵营）'),
+        '武器：' + ((e.npc && e.npc.weapon) ? e.npc.weapon.replace('annoyingvillagers_', '') : '钻石长剑'),
+        '招式：原版 RigCombatStyle 五段连击' + (e.npcId === 'herobrine' ? ' + 15 种神之能力' : '')
+      ];
+      api.menu({ title: '查看 · ' + nm, lines: lines, buttons: [{ label: '关闭', onClick: function () { api.closeMenu(); } }] });
+    }
     function openSkillBook() {
       api.menu({ title: '烦人的村民 · 武器图鉴', lines: [
         '右键 = 武器技能；R = 特殊攻击（相同或独立技能）',
@@ -1449,6 +1468,7 @@
     function pressBtnAt(action) {
       const g = live(); if (!g || (g.ui && g.ui.screen)) return false;
       if (action === 'mod') { openModMenu(); return true; }
+      if (action === 'talk') { if (talkEnt && talkEnt.isAvNpc) openNpcMenu(talkEnt); return true; }
       const key = heldKey(g); if (!key) return false;
       if (action === 'use') return cast('use', key);
       if (action === 'R') return cast('R', key) || cast('use', key);
