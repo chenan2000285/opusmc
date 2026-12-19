@@ -594,7 +594,18 @@
       herobrine7: { cn: 'Herobrine 7', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 480, atk: 17, speed: 0.29, skin: 'herobrine', ability: 'reaper' },
       colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'herobrine', scale: 1.8, ability: 'sledge' },
       watcher:   { cn: '观察者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 11, speed: 0.27, skin: 'shadow', scale: 1.12, ability: 'shadow' },
-      warden:    { cn: '深渊守卫', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 500, atk: 18, speed: 0.24, skin: 'shadow', scale: 1.35, ability: 'sledge' }
+      warden:    { cn: '深渊守卫', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 500, atk: 18, speed: 0.24, skin: 'shadow', scale: 1.35, ability: 'sledge' },
+      avwarden:  { cn: 'Av Warden', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 650, atk: 20, speed: 0.25, skin: 'shadow', scale: 1.5, ability: 'sledge' },
+      colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'herobrine', scale: 2.0, ability: 'sledge' },
+      watcher2:  { cn: '监视者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 320, atk: 14, speed: 0.28, skin: 'shadow', scale: 1.2, ability: 'shadow' },
+      shadowclone: { cn: '暗影分身', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 180, atk: 11, speed: 0.31, skin: 'clone', ability: 'shadow' },
+      lowclone:  { cn: '残影分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 90, atk: 7, speed: 0.32, skin: 'clone', scale: 0.9, ability: 'swordsman' },
+      eliteform: { cn: '精英 Herobrine 觉醒', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_elite_obsidian_long', hp: 700, atk: 22, speed: 0.3, skin: 'elite', scale: 1.15, ability: 'swordsman' },
+      armoredform: { cn: '重甲 Herobrine 二形态', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_elite_obsidian_big', hp: 560, atk: 18, speed: 0.24, skin: 'herobrine', scale: 1.25, ability: 'aegis' },
+      gregform:  { cn: 'Greg 暴走形态', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_elite_obsidian_body', hp: 480, atk: 16, speed: 0.28, skin: 'greg', scale: 1.2, ability: 'sledge' },
+      infectedplayer: { cn: '被感染的玩家', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 100, atk: 8, speed: 0.29, skin: 'infected', ability: 'swordsman' },
+      moIsburrit0: { cn: '被感染的 Burrit0', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 110, atk: 9, speed: 0.29, skin: 'infected', ability: 'swordsman' },
+      nullskeleton: { cn: 'Null 骷髅', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 120, atk: 9, speed: 0.27, skin: 'shadow', ability: 'glaive' }
     };
     var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver', 'av_diamond_knight_sword'], aegis: ['hv_ender_aegis', 'av_jessica_the_dark_shield'], glaive: ['hv_ender_glaive', 'av_golden_moon_blade'], reaper: ['hv_ender_slayer_scythe', 'av_diamond_moon_blade'], sledge: ['hv_obsidian_sledgehammer', 'hv_demoniac_voltage_reaver_hilt'], null: ['hv_null_weapon', 'hv_null_sword', 'hv_null_axe', 'hv_null_pickaxe', 'hv_null_shovel', 'hv_null_hoe'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_obsidian_weapon', 'hv_herobrine_cape', 'hv_enchanted_ender_pearl', 'hv_elite_obsidian', 'hv_elite_obsidian_long', 'hv_elite_obsidian_big', 'hv_elite_obsidian_body'], shadow: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon', 'hv_shadow_obsidian_pillar'], clone: ['hv_null_sword', 'av_diamond_armblade'], infected: ['av_diamond_longsword'], elite: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye', 'hv_bedrock_weapon', 'av_red_diamond_sword'], armored: ['hv_ender_aegis', 'hv_herobrine_obsidian_diamond_chestplate', 'hv_herobrine_obsidian_diamond_helmet'], greg: ['hv_null_weapon'], transporter: ['hv_ender_glaive', 'hv_transporter_fragment'], herobrine7: ['hv_shadow_obsidian_sword', 'hv_shadow_obsidian_weapon'], colossus: ['hv_obsidian_sledgehammer', 'hv_obsidian_weapon'], watcher: ['hv_ender_slayer_scythe', 'hv_shadow_obsidian_pillar'], warden: ['hv_warden_axe', 'hv_elite_obsidian'] };
     var AvNpc = null;
@@ -939,6 +950,15 @@
           super.tick();
           // 施法前摇 + 蓄力特效 + HUD 进度条；前摇结束才真正放出技能
           try {
+            // Boss 二阶段：血量低于一半时进入狂暴（速度/攻击提升、一次转阶段演出与语音）
+            if (!this._avPhase2 && this.npcId !== 'villager' && this.npcId !== 'infected' && this.maxHealth > 150 && this.health < this.maxHealth * 0.5) {
+              this._avPhase2 = true;
+              this.T.speed = (this.T.speed || 0.26) * 1.2; this.T.attack = (this.T.attack || 10) + 4;
+              var phc = this.npcId === 'herobrine' ? [255, 70, 90] : [200, 120, 255];
+              burst(this.game, this.pos[0], this.pos[1] + 1.2, this.pos[2], phc, 40, 0.45, 'portal'); burst(this.game, this.pos[0], this.pos[1] + 0.5, this.pos[2], [255, 255, 255], 20, 0.3, 'explosion');
+              vfx({ type: 'flash', col: phc, dur: 700, a: 0.35 }); try { sndHv('elite_phase_release.ogg', 0.9); } catch (e) { }
+              try { api.message(((this.npc && this.npc.cn) || 'Boss') + ' 进入第二阶段！', '#FF465A'); } catch (e) { }
+            }
             if (this.castT > 0) {
               this.castT--;
               if (this.castT % 3 === 0) { var cc = this.npcId === 'herobrine' ? [255, 70, 90] : [200, 120, 255]; burst(this.game, this.pos[0], this.pos[1] + 1.6, this.pos[2], cc, 6, 0.22, 'portal'); }
@@ -955,13 +975,13 @@
               if (this.castCd > 0) this.castCd--;
               var pt = this.game.player;
               var canGod = this.npcId === 'herobrine';
-              var canBoss = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden'].indexOf(this.npcId) >= 0;
+              var canBoss = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton'].indexOf(this.npcId) >= 0;
               if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
                 if (canGod || canBoss) {
                   this.castKind = canGod ? 'god' : 'boss';
                   this.castTotal = this.castT = canGod ? 32 : 24;
                   this.castCd = canGod ? 140 : (this.npcId === 'reaper' ? 160 : 130);
-                  sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1);
+                  sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1); if (rnd() < 0.35) { try { sndHv(pick(['herobrine_arrive.ogg', 'greg_requesting_assistance.ogg', 'self_requesting_assistance.ogg']), 0.5, 1.0); } catch (e) { } }
                 }
               }
             }
@@ -979,7 +999,7 @@
           if (!this._avDropped) {
             this._avDropped = true;
             try {
-              var g = this.game, drops = this.npcId === 'villager' ? ['av_diamond_longsword'] : AV_NPC_DROPS[this.npcId] || [];
+              var g = this.game, drops = this.npcId === 'villager' ? ['av_diamond_longsword'] : (AV_NPC_DROPS[this.npcId] || ((this.npc && this.npc.weapon) ? [this.npc.weapon.replace('annoyingvillagers_', '')] : []));
               for (var i = 0; i < drops.length; i++) { var k = 'annoyingvillagers_' + drops[i]; if (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[k] !== undefined) g.dropItem(this.pos[0], this.pos[1] + 0.6, this.pos[2], makeStack(ITEM_KEY[k], 1)); }
               if (this.npcId !== 'villager') g.addXp ? g.addXp(40) : null;
             } catch (e) { }
@@ -1012,7 +1032,7 @@
         var x = p.pos[0] + Math.cos(a) * r, z = p.pos[2] + Math.sin(a) * r;
         var sy; try { sy = api.world.surfaceY(x, z); } catch (e) { }
         if (sy === null || sy === undefined) sy = p.pos[1];
-        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'watcher', 'warden'];
+        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton'];
         var who = ids[Math.floor(Math.random() * ids.length)];
         spawnAvNpc(g, who, x + 0.5, sy + 1, z + 0.5);
         // 随队 1~2 名战斗村民，会与入侵者互相交战
