@@ -460,6 +460,7 @@ class OptionsListScreen extends MenuScreen {
     // vanilla accessibility: how much flying, sprinting and drawing a bow change the field of view
     if (this.page === 'access') return [
       sl(() => '视场角效果：' + ((s.fovEffects ?? 1) > 0 ? Math.round((s.fovEffects ?? 1) * 100) + '%' : '关'), s.fovEffects ?? 1, v => s.fovEffects = Math.round(v * 20) / 20, true),
+      bt(() => '小地图：' + onoff(!s.minimapHidden), () => s.minimapHidden = !s.minimapHidden, { tip: ['右上角小地图的显示开关（游戏中按 O 也可切换）', '隐藏后仍然可以按 M 打开全屏世界地图'] }),
     ];
     if (this.page === 'sound') return [
       sl(() => '主音量：' + (s.volume > 0 ? Math.round(s.volume * 100) + '%' : '关'), s.volume, v => s.volume = v, true),

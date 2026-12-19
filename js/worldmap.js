@@ -40,6 +40,13 @@
       clearTimeout(S._nlT); S._nlT = setTimeout(function () { if (!S.open && g.ui.screen !== MAP_SCREEN) g.noLockPause = prev; }, 1500);
     }
   }
+  function miniHidden(g) { return !!(g && g.settings && g.settings.minimapHidden); }
+  function setMiniHidden(g, ui, hidden) {
+    if (!g.settings) g.settings = {};
+    g.settings.minimapHidden = hidden;
+    try { g.saveSettings && g.saveSettings(); } catch (e) { }
+    if (ui) { ui.__mmRect = null; ui.__mmCloseRect = null; ui.actionBar = { text: hidden ? '小地图已隐藏（按 O 或 选项→辅助功能设置 重新打开）' : '小地图已显示', t: performance.now(), color: '#FFFF55' }; }
+  }
   const wkey = (g) => { try { return String((g.worldMeta && (g.worldMeta.name || g.worldMeta.seed)) || g.seed || g.dim || 'w'); } catch (e) { return 'w'; } };
   function fullKey(g, x, z) { return wkey(g) + "|" + (g.dim || "overworld") + "|" + x + "," + z; }
   function blockColor(r, id, key) {
@@ -141,6 +148,12 @@
     const coord = Math.floor(p.pos[0]) + ', ' + Math.floor(p.pos[1]) + ', ' + Math.floor(p.pos[2]);
     c.fillStyle = 'rgba(0,0,0,0.62)'; c.fillRect(mx, my + mmSize + 3, mmSize, 14);
     Font.center(c, coord, mx + mmSize / 2, my + mmSize + 6, '#FFFFFF');
+    // 右上角小叉：点击隐藏小地图（之后可在 选项→辅助功能 或按 N 重新打开）
+    const cbs = 14, cbx = mx + mmSize - cbs - 3, cby = my + 3;
+    ui.__mmCloseRect = { x: cbx - 3, y: cby - 3, w: cbs + 6, h: cbs + 6 };
+    c.fillStyle = 'rgba(0,0,0,0.62)'; c.beginPath(); c.roundRect ? c.roundRect(cbx, cby, cbs, cbs, 4) : c.rect(cbx, cby, cbs, cbs); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 1; c.beginPath(); c.roundRect ? c.roundRect(cbx + 0.5, cby + 0.5, cbs - 1, cbs - 1, 3.5) : c.rect(cbx + 0.5, cby + 0.5, cbs - 1, cbs - 1); c.stroke();
+    c.strokeStyle = '#FFFFFF'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(cbx + 4, cby + 4); c.lineTo(cbx + cbs - 4, cby + cbs - 4); c.moveTo(cbx + cbs - 4, cby + 4); c.lineTo(cbx + 4, cby + cbs - 4); c.stroke();
     c.restore();
   }
   // 全屏地图
@@ -208,7 +221,7 @@
     const g = this.game, p = g && g.player, c = this.ctx;
     if (!g || g.state !== 'play' || !p || g.hideHud || g.net) return ret;
     try {
-      if (!this.screen) drawMini(this, g, p, c);
+      if (!this.screen) { if (miniHidden(g) && !S.open) { this.__mmRect = null; this.__mmCloseRect = null; } else drawMini(this, g, p, c); }
       if (S.open) drawFull(this, g, p, c);
     } catch (e) { try { c.restore(); } catch (x) { } if (window.console) console.warn('xaero map err', e && e.message); }
     return ret;
@@ -220,6 +233,9 @@
     const g = typeof game !== 'undefined' ? game : null; if (!g || g.state !== 'play' || (g.ui.screen && g.ui.screen !== MAP_SCREEN) || g.net) return;
     const c = cv(), q = guiPos(e, c);
     if (!S.open) {
+      if (miniHidden(g)) return;
+      const cb = g.ui.__mmCloseRect;
+      if (cb && q.x >= cb.x && q.x <= cb.x + cb.w && q.y >= cb.y && q.y <= cb.y + cb.h) { setMiniHidden(g, g.ui, true); e.preventDefault(); e.stopImmediatePropagation(); return; }
       const r = g.ui.__mmRect; if (r && q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h) { openMap(g); e.preventDefault(); e.stopImmediatePropagation(); }
       return;
     }
@@ -254,6 +270,7 @@
     const g = typeof game !== 'undefined' ? game : null;
     if (!g || g.state !== 'play' || g.ui.screen || g.net) return;
     if (e.code === 'KeyM' && !e.repeat) { S._openEv = e; openMap(g); e.preventDefault(); }
+    else if (e.code === 'KeyO' && !e.repeat && !g.keys.F3 && !e.ctrlKey && !e.metaKey && !e.altKey) { setMiniHidden(g, g.ui, !miniHidden(g)); e.preventDefault(); }
   });
   // 探索记录
   let lastRec = 0;
