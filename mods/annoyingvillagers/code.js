@@ -133,10 +133,20 @@ ${body}`;
         window.avShader = function (nm, dur, col, intensity) { try { return ModExt.playShader(nm, { dur: dur || 600, col: col || [0.45, 0.9, 1.0], intensity: intensity != null ? intensity : 0.6 }); } catch (e) { return false; } };
       }
     } catch (e) { }
+    const EXT_PART = { critical: 'spark', end_rod: 'light', portal: 'ender', poof: 'smoke_wave', flame: 'meteorite_trail', effect: 'spark' };
     function burst(g, x, y, z, col, n, speed, type, up) {
+      const t = type || 'effect';
+      if (typeof ModExt !== 'undefined' && ModExt && EXT_PART[t] && ModExt.partDefs.has(EXT_PART[t])) {
+        for (let i = 0; i < (n || 16); i++) {
+          const a = rnd() * TAU, ph = (rnd() - 0.5) * PI, s = (speed || 0.18) * (0.4 + rnd() * 0.8);
+          ModExt.spawn(EXT_PART[t], x + (rnd() - 0.5) * 0.5, y + (rnd() - 0.5) * 0.8, z + (rnd() - 0.5) * 0.5,
+            Math.cos(a) * Math.cos(ph) * s, Math.sin(ph) * s + (up || 0), Math.sin(a) * Math.cos(ph) * s, { col: col || [255, 255, 255], mode: 'add' });
+        }
+        return;
+      }
       for (let i = 0; i < (n || 16); i++) {
         const a = rnd() * TAU, ph = (rnd() - 0.5) * PI, s = (speed || 0.18) * (0.4 + rnd() * 0.8);
-        pc(g, type || 'effect', x + (rnd() - 0.5) * 0.5, y + (rnd() - 0.5) * 0.8, z + (rnd() - 0.5) * 0.5,
+        pc(g, t, x + (rnd() - 0.5) * 0.5, y + (rnd() - 0.5) * 0.8, z + (rnd() - 0.5) * 0.5,
           Math.cos(a) * Math.cos(ph) * s, Math.sin(ph) * s + (up || 0), Math.sin(a) * Math.cos(ph) * s, col);
       }
     }
@@ -995,6 +1005,10 @@ ${body}`;
         }
       }
       function avBossAbility(g, self, target) {
+        try {
+          var ab = self.npc.ability || self.npcId, smap = { swordsman: ['void_cut', [0.7, 0.5, 1.0]], aegis: ['golden_aura', [1.0, 0.82, 0.3]], glaive: ['phase_portal', [0.45, 0.8, 1.0]], reaper: ['dragon_thunder_impact', [0.55, 0.8, 1.0]], sledge: ['realm_fire', [1.0, 0.5, 0.15]], shadow: ['void_pressure', [0.6, 0.35, 1.0]], null: ['void_pressure', [0.55, 0.4, 1.0]], herobrine: ['black_fire', [0.5, 0.25, 0.9]], warden: ['warden_glow', [0.3, 0.95, 0.85]], avwarden: ['warden_glow', [0.3, 0.95, 0.85]], colossus: ['golden_aura', [1.0, 0.7, 0.25]] };
+          if (window.avShader && smap[ab]) avShader(smap[ab][0], 620, smap[ab][1], 0.5);
+        } catch (e) { }
         var set = AV_BOSS_SKILLS[self.npcId];
         if (set && set.length) {
           var k = (self._avSkillIdx = (self._avSkillIdx || 0) + 1) % set.length;
