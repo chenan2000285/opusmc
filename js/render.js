@@ -1937,7 +1937,34 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
     if (r !== undefined) return r;
     r = null;
     const VD = typeof VM !== 'undefined' && VM.ready ? VM.data : null, it = ITEMS[id], info = VD && it && VD.items[it.key];
-    if (info && info.m !== undefined) {
+    // 烦人的村民：优先使用原版 183 个物品/方块模型集合（models183.js）替换原版简化贴图渲染
+    if (!info && VD && it && typeof AV_MODELS_183 !== 'undefined') {
+      let tex = it.texture || '';
+      const short = tex.replace(/^(av|hv)_/, '').replace(/\.png$/, '');
+      if (short) {
+        for (const k in AV_MODELS_183) {
+          const m = AV_MODELS_183[k];
+          if (!m || !m.elements || !m.elements.length) continue;
+          const nm = k.split('/').pop();
+          if (nm === short || nm === tex || k.endsWith('/' + short) || k.endsWith(':' + short)) {
+            try {
+              const syn = '__av183:' + id;
+              VD.models[syn] = m;
+              const quads = VM.bake(syn);
+              const tint = this.itemTint(it.tints || []), mb = new MeshBuffer(quads.length * 4 + 4);
+              for (const q of quads) {
+                const sh = q.shade ? (q.dir >= 0 ? FACE_SHADE[q.dir] : 0.85) : 1;
+                const c = q.tint >= 0 && tint ? tint : [255, 255, 255];
+                for (let j = 0; j < 4; j++) mb.v(q.p[j][0], q.p[j][1], q.p[j][2], q.uv[j][0], q.uv[j][1], q.layer, 0, c[0], c[1], c[2], Math.round(sh * 255), 255, 255, q.anim);
+              }
+              r = { model: m, gen: false, mesh: mb };
+            } catch (e) { r = null; }
+            break;
+          }
+        }
+      }
+    }
+    if (!r && info && info.m !== undefined) {
       const model = VD.models[info.m];
       r = { model, gen: !!model.gen, mesh: null };
       // (a bed: its item model is the head's block model alone, with one template texture - in the hand and on the
