@@ -294,7 +294,10 @@
     function ST() {
       const s = api.store;
       if (!s.av) s.av = { cd: {}, nullCharge: 0, aegisCharge: 0, awakenUntil: 0, secondUntil: 0, dragonUntil: 0, dragonNext: 0, guardUntil: 0 };
-      return s.av;
+      const a = s.av, t = now(), FAR = 3600000;
+      if (a.cd) { for (const k in a.cd) if (!(a.cd[k] > t - 60000 && a.cd[k] < t + FAR)) delete a.cd[k]; }
+      for (const k of ['awakenUntil', 'secondUntil', 'dragonUntil', 'dragonNext', 'guardUntil']) if (!(a[k] > 0 && a[k] < t + FAR)) a[k] = 0;
+      return a;
     }
     function cdLeft(id) { return Math.max(0, ((ST().cd[id] || 0) - now()) / 1000); }
     function setCd(id, sec) { ST().cd[id] = now() + sec * 1000; }
@@ -447,7 +450,7 @@
     } };
     SP.annoyingvillagers_hv_shadow_obsidian_sword = { name: '投掷暗影黑曜石柱', cd: 10, run: function (g) {
       const p = g.player.pos, lk = look(g); sndHv('entity/shadow_herobrine/obsidian_machine_gun.ogg', 0.8); sndAv('ob_place1.ogg', 0.9);
-      vfx({ type: 'pillar', col: COL.violet, dur: 800, n: 1, jitter: true }); sndHv('obsidian_place.ogg', 0.8);
+      vfx({ type: 'pillar', col: COL.violet, dur: 800, n: 1, jitter: true }); sndAv('obsidian_place.ogg', 0.8);
       let hit = 0;
       for (let d = 2; d <= 14; d += 1.5) {
         const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d;
@@ -570,7 +573,7 @@
       api.message('毁灭重击：把 ' + n + ' 个敌人砸入地面', '#C58CFF');
     } };
     SP.annoyingvillagers_hv_obsidian_sledgehammer = { name: '重力冲击', cd: 60, run: function (g) {
-      const p = g.player.pos; sndHv('heavy_attack_start.ogg', 0.9); sndAv('ground_slam2.ogg', 1.0); sndHv('entity/elite_herobrine/sledge_hammer.ogg', 0.8);
+      const p = g.player.pos; sndAv('heavy_attack_start.ogg', 0.9); sndAv('ground_slam2.ogg', 1.0); sndHv('entity/elite_herobrine/sledge_hammer.ogg', 0.8);
       vfx({ type: 'ring', col: COL.violet, dur: 1000, maxR: 0.8, ratio: 0.3, thick: 0.045, spikes: 36 }); vfx({ type: 'vortex', col: COL.dark, dur: 1300 }); vfx({ type: 'crack', col: COL.violet, dur: 1000 });
       vfx({ type: 'banner', col: COL.violet, dur: 1700, text: '重力冲击', sub: '万物坠地' });
       let n = 0;
@@ -650,14 +653,16 @@
 
     // ---- HV：附魔末影珍珠 / 转运体片段 / Herobrine 披风 ----
     function tpForward(g, dist, col, withShield) {
-      const p = g.player.pos, lk = look(g), tx = p[0] + lk[0] * dist, tz = p[2] + lk[2] * dist; let ty = null;
-      try { ty = api.world.surfaceY(Math.floor(tx), Math.floor(tz)); } catch (e) { }
-      if (ty === null || Math.abs(ty - (p[1] + 20)) > 60) ty = p[1] + ((g.world && g.world.minY) || 0);
+      const p = g.player.pos, lk = look(g), tx = p[0] + lk[0] * dist, tz = p[2] + lk[2] * dist;
+      const oy = (g.world && g.world.minY) || 0, pyApi = p[1] + oy;
+      let ty = null;
+      try { ty = api.world.surfaceY(Math.floor(tx), Math.floor(tz)); } catch (e) { ty = null; }
+      if (typeof ty !== 'number' || !isFinite(ty) || Math.abs(ty - pyApi) > 80) ty = pyApi;
       burst(g, p[0], p[1] + 1, p[2], COL.purple, 26, 0.3, 'portal');
       try { api.player.teleport(tx, ty + 1, tz); } catch (e) { }
       try { g.player.addEffect('slow_falling', 0, 120); } catch (e) { }
       if (withShield) { try { g.player.addEffect('resistance', 0, 100); } catch (e) { } }
-      burst(g, tx, ty + 1, tz, col, 26, 0.3, 'portal');
+      burst(g, tx, ty - oy + 1, tz, col, 26, 0.3, 'portal');
     }
     SK.annoyingvillagers_hv_enchanted_ender_pearl = { name: '附魔传送', cd: 3, run: function (g) {
       sndHv('laser_blast_2.ogg', 0.3, 1.6); vfx({ type: 'flash', col: [16, 6, 28], dur: 300, a: 0.4 }); vfx({ type: 'sparkle', col: COL.purple, dur: 700 });
@@ -665,7 +670,7 @@
       api.message('附魔末影传送：忽略摔落伤害', '#C58CFF');
     } };
     SK.annoyingvillagers_hv_transporter_fragment = { name: '传送门', cd: 20, run: function (g) {
-      sndHv('portal_open_01.ogg', 0.9); sndHv('portal_transport.ogg', 0.9);
+      sndHv('entity/portal_entity/portal_open_01.ogg', 0.9); sndHv('portal_transport.ogg', 0.9);
       vfx({ type: 'vortex', col: COL.gold, dur: 900 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 500, a: 0.5 });
       tpForward(g, 14, COL.gold, true); ringP(g, g.player.pos[0], g.player.pos[1] + 0.2, g.player.pos[2], 2.2, COL.gold, 30);
       api.message('传送门：已传送到前方 14 格', '#FFD24A');
@@ -745,15 +750,15 @@
       if (ent && ent.pos) burst(g, ent.pos[0], ent.pos[1] + 1.1, ent.pos[2], col, 9, 0.2, 'critical');
       const s = ST();
       if (isAwake() && key === 'annoyingvillagers_hv_demoniac_voltage_reaver' && ent) {
-        hurt(g, ent, 4); bolt(g, ent.pos[0], ent.pos[1], ent.pos[2]); vfx({ type: 'bolt', col: COL.crimson, dur: 320, x0: (rnd() - 0.5) * 120, y0: -10, x1: (rnd() - 0.5) * 60, y1: 0 }); burst(g, ent.pos[0], ent.pos[1] + 1.2, ent.pos[2], COL.crimson, 16, 0.25, 'flame');
+        const ex = ent, gx = g; bolt(g, ex.pos[0], ex.pos[1], ex.pos[2]); vfx({ type: 'bolt', col: COL.crimson, dur: 320, x0: (rnd() - 0.5) * 120, y0: -10, x1: (rnd() - 0.5) * 60, y1: 0 }); burst(g, ex.pos[0], ex.pos[1] + 1.2, ex.pos[2], COL.crimson, 16, 0.25, 'flame'); setTimeout(function () { if (!ex.dead) hurt(gx, ex, 4); }, 30);
       }
       if ((key === 'annoyingvillagers_hv_obsidian_weapon' || key === 'annoyingvillagers_hv_shadow_obsidian_weapon') && ent && rnd() < 0.25) {
-        hurt(g, ent, 4); launch(g, ent, 0, 0.35, 0);
+        const ex = ent, gx = g; setTimeout(function () { if (!ex.dead) { hurt(gx, ex, 4); launch(gx, ex, 0, 0.35, 0); } }, 30);
         vfx({ type: 'pillar', col: key === 'annoyingvillagers_hv_obsidian_weapon' ? COL.purple : COL.violet, dur: 420, n: 1 }); sndAv('obsidian_hit.ogg', 0.7);
       }
       if (ent && hasItem(g, 'annoyingvillagers_hv_null_weapon') && s.nullCharge < 100) {
         s.nullCharge = Math.min(100, s.nullCharge + 8);
-        if (s.nullCharge >= 20 && rnd() < 0.35) { hurt(g, ent, 2); burst(g, ent.pos[0], ent.pos[1] + 1.2, ent.pos[2], COL.violet, 8, 0.2, 'critical'); }
+        if (s.nullCharge >= 20 && rnd() < 0.35) { const ex = ent, gx = g; burst(g, ex.pos[0], ex.pos[1] + 1.2, ex.pos[2], COL.violet, 8, 0.2, 'critical'); setTimeout(function () { if (!ex.dead) hurt(gx, ex, 2); }, 30); }
       }
     });
     let lastSwing = 0, lastHit = 0;
@@ -762,8 +767,8 @@
     api.on('playerDamage', function (ev) {
       const g = live(); if (!g) return;
       const s = ST();
-      if (s.guardUntil > now() || isSecond()) {
-        if (hasItem(g, 'annoyingvillagers_hv_ender_aegis')) {
+      if ((s.guardUntil > now() || isSecond()) && heldKey(g) === 'annoyingvillagers_hv_ender_aegis') {
+        {
           const blocked = Math.max(0, +ev.amount || 0) * 0.7;
           if (blocked > 0) {
             ev.amount = (+ev.amount || 0) - blocked;
@@ -1031,7 +1036,10 @@
     });
 
     // 首次进入世界提示
-    api.on('worldLoad', function () { setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领全套；右键或 R 放技能（触屏点右侧圆钮，右上角有「模组」按钮）', '#FFD46E'); }, 2500); });
+    api.on('worldLoad', function () {
+      try { const s = ST(); s.cd = {}; s.awakenUntil = 0; s.secondUntil = 0; s.dragonUntil = 0; s.dragonNext = 0; s.guardUntil = 0; } catch (e) { }
+      setTimeout(function () { say('烦人的村民 模组已加载：/av kit 领全套；右键或 R 放技能（触屏点右侧圆钮，右上角有「模组」按钮）', '#FFD46E'); }, 2500);
+    });
   
     // 调试/自检钩子（不参与游戏逻辑）
     try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu }; } catch (e) { }
