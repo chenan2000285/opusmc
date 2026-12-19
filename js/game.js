@@ -3244,6 +3244,27 @@ class Game {
     const hidden = !!(e.invisible || (e.hasEffect && e.hasEffect('invisibility')));
     r.gl.disable(r.gl.CULL_FACE);
     r.drawModel(model, tex, m, poses, lt, env, { overlay, attach, bright: !!(e.T && e.T.bright), hidden });
+    // 烦人的村民：AvWarden 原版生物发光层/两帧脉动斑点/心跳层叠加渲染（加色混合，不画在隐藏状态）
+    if (!hidden && model === 'av_model_warden') {
+      try {
+        const layers = [['av_warden_bio', 'warden_bioluminescent_layer.png', 0.75, 1], ['av_warden_spots1', 'warden_pulsating_spots_1.png', 0.55, 1], ['av_warden_spots2', 'warden_pulsating_spots_2.png', 0.55, 0], ['av_warden_heart', 'warden_heart.png', 0.85, 2]];
+        if (!r.entityTex) r.entityTex = {};
+        const tick = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.006;
+        for (const [key, file, strength, mode] of layers) {
+          if (mode === 1 && (((tick | 0) % 20) > 10)) continue; // 两帧斑点交替
+          if (mode === 2 && (((tick * 0.5) | 0) % 2)) continue; // 心跳层一收一放
+          if (!r.entityTex[key]) {
+            const im = new Image();
+            im.onload = function () { try { r.entityTex[key] = r.tex2D(im, true); } catch (err) { } };
+            im.src = 'mods/annoyingvillagers/assets/skins/' + file;
+            continue;
+          }
+          gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthFunc(gl.LEQUAL);
+          r.drawModel(model, key, m, poses, [1, 1], env, { bright: true, hidden: false });
+          gl.disable(gl.BLEND); gl.depthFunc(gl.LESS);
+        }
+      } catch (err) { try { gl.disable(gl.BLEND); gl.depthFunc(gl.LESS); } catch (e2) { } }
+    }
     if (pl0) this.lastPlayerModel = { m, poses, lt }; // (capes.js hangs the cape from it)
     r.gl.enable(r.gl.CULL_FACE);
     if (hidden) {
