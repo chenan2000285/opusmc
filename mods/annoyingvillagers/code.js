@@ -1454,7 +1454,30 @@ ${body}`;
               }
             }
           } catch (e) { }
+          // 动画驱动碰撞箱：攻击动画推进到命中帧窗口时，按武器风格的前方扇形判定伤害（对齐原版 RigCombatProfileProvider）
+          if (this.swingT > 0 && this.swingDur > 0) {
+            var _p = clamp((this.swingDur - this.swingT) / this.swingDur, 0, 1);
+            var _hitF = (this.avHitFrame === undefined) ? 0.42 : this.avHitFrame;
+            if (!this._avHitDone && _p >= _hitF) {
+              this._avHitDone = true;
+              try {
+                var _g = this.game, _t = this._target || (_g && _g.player);
+                if (_t && _t !== this && !_t.dead && _t.deathTime === 0) {
+                  var _dx = _t.pos[0] - this.pos[0], _dz = _t.pos[2] - this.pos[2], _d = Math.hypot(_dx, _dz);
+                  var _reach = (this.avReach || 2.6) + (this.avStyle === 'GLAIVE_HEROBRINE' || this.avStyle === 'SLEDGEHAMMER' ? 1.4 : 0);
+                  var _yaw = this.yaw || 0, _fx = -Math.sin(_yaw), _fz = Math.cos(_yaw);
+                  var _dot = _d > 0.001 ? (_dx * _fx + _dz * _fz) / _d : 1;
+                  if (_d <= _reach && _dot > 0.2 && Math.abs((_t.pos[1] || 0) - (this.pos[1] || 0)) < 3.2) {
+                    var _dmg = Math.max(2, Math.round((this.attackDamage || this.damage || this.atk || 6) * (this._avPhase2 ? 1.25 : 1)));
+                    if (typeof _t.hurt === 'function') _t.hurt(_dmg, this);
+                    if (typeof avSlashVfx === 'function') avSlashVfx(_g, this.avStyle, this);
+                  }
+                }
+              } catch (e) { }
+            }
+          }
           if (this.swingT > 0 && prev <= 0) {
+            this._avHitDone = false;
             // 新一次攻击：按 Java RigCombatStyle 的五段连击推进
             var st = ANIM.STYLES[this.avStyle];
             if (st) {
