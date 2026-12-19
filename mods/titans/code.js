@@ -838,7 +838,7 @@
     // js/game.js drawArmor 用 r.beTex('armor_' + mat)（+ '_legs'）取图：
     //   beTex 若发现 r.entityTex[k] 已存在就直接用 → 这里用 r.tex2D 预先注册到 entityTex
     const ARMOR_SETS = ['copper', 'tin', 'bronze', 'silver', 'lead', 'steel', 'platinum', 'titanium', 'pig_iron', 'ruby',
-      'harcadium', 'withirenium', 'void', 'demontium', 'adminium', 'titanus'];
+      'harcadium', 'withirenium', 'void', 'demontium', 'adminium'];
     const ARMOR_IMGS = {};
     let armorLayerFor = null;
     function makeArmorImgs() {
