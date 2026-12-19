@@ -14,6 +14,7 @@ EnderDragon.prototype.latency = function (i, a) {
   return [old[0] + wrapA(cur[0] - old[0]) * a, lerp(old[1], cur[1], a)];
 };
 Game.prototype.drawDragon = function (e, ip, a, env) {
+  if (e.avDragonTex) return this.drawAvDragon(e, ip, a, env);
   const r = this.renderer, gl = r.gl, D = r.dragon;
   const f = lerp(e.prevFlap, e.flap, a), fr = f * Math.PI * 2;
   const sitting = e.phase === 'perch';
@@ -190,3 +191,20 @@ Game.prototype.tickChestLids = function () {
   }
 };
 // drawing them: blockents.js (with the other block entities)
+
+// 模组黑龙专属模型（ModelHerobrineDragon 简化几何 + 原版 body.png 贴图）
+Game.prototype.drawAvDragon = function (e, ip, a, env) {
+  const r = this.renderer, L = e.lightAt(); L[0] = Math.max(L[0], 0.8);
+  let tex = 'dragon';
+  if (!r.entityTex[e.avDragonTex] && e.avDragonImg && e.avDragonImg.complete && e.avDragonImg.naturalWidth) { try { r.entityTex[e.avDragonTex] = r.tex2D(e.avDragonImg, false); } catch (err) { } }
+  if (r.entityTex[e.avDragonTex]) tex = e.avDragonTex;
+  const m = M4.create();
+  M4.translate(m, ip[0], ip[1] + 1.5, ip[2]); M4.rotY(m, e.yaw || 0); M4.rotX(m, (e.pitch || 0) * 0.5); M4.scale(m, 1.1, 1.1, 1.1);
+  const f = Math.sin(((e.age || 0) + a) * 0.35), poses = {
+    wing_r: { rz: -0.35 - f * 0.55 }, wing_l: { rz: 0.35 + f * 0.55 },
+    head: { rx: 0.15 + f * 0.05 }, jaw: { rx: 0.15 + (f + 1) * 0.12 },
+    neck: { rx: -0.1 + f * 0.05 }, tail: { ry: f * 0.18 }, body: { rx: f * 0.04 },
+  };
+  const opts = { overlay: e.hurtTime > 0 ? [1, 0, 0, 0.35] : null };
+  r.gl.disable(r.gl.CULL_FACE); r.drawModel('av_dragon', tex, m, poses, L, env, opts); r.gl.enable(r.gl.CULL_FACE);
+};

@@ -978,6 +978,16 @@ class Renderer {
       { name: 'lleg', pivot: [-2, 12, 0], boxes: [[16, 48, -2, -6, -2, 4, 6, 4], [0, 48, -2, -6, -2, 4, 6, 4, 0.25]] },
       { name: 'lleg_l', parent: 'lleg', pivot: [0, -6, 0], boxes: [[16, 54, -2, -6, -2, 4, 6, 4], [0, 54, -2, -6, -2, 4, 6, 4, 0.25]] },
     ]);
+    // 烦人的村民/HerobrineVessels 黑龙专属模型（对照 ModelHerobrineDragon.java，256×256 贴图）
+    M.av_dragon = P(256, 256, [
+      { name: 'body', pivot: [0, 20, 8], boxes: [[0, 0, -12, -12, -16, 24, 24, 64]] },
+      { name: 'neck', pivot: [0, 22, -12], boxes: [[112, 88, -5, -5, -5, 10, 10, 10]] },
+      { name: 'head', pivot: [0, 24, -22], boxes: [[0, 0, -8, -8, -8, 16, 16, 16], [56, 88, -6, -5, -8, 12, 5, 16]] },
+      { name: 'jaw', parent: 'head', pivot: [0, -3, -2], boxes: [[0, 88, -6, -4, -14, 12, 4, 16]] },
+      { name: 'tail', pivot: [0, 20, 30], boxes: [[152, 88, -5, -5, -5, 10, 10, 10]] },
+      { name: 'wing_r', pivot: [10, 22, 0], boxes: [[116, 232, 0, -1, -12, 28, 1, 20], [0, 152, 0, -1, 0, 28, 2, 2]] },
+      { name: 'wing_l', pivot: [-10, 22, 0], boxes: [[116, 232, -28, -1, -12, 28, 1, 20], [0, 152, -28, -1, 0, 28, 2, 2]] },
+    ]);
     M.skeleton = P(64, 32, humanoid(2, 40, 16, 0, 16, true, false));
     M.creeper = P(64, 32, [
       { name: 'head', pivot: [0, 18, 0], boxes: [[0, 0, -4, 0, -4, 8, 8, 8]] },
