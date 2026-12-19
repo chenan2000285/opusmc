@@ -1947,12 +1947,42 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
       [a[0]-nx*w,a[1]-ny*w,a[2]-nz*w],[a[0]+nx*w,a[1]+ny*w,a[2]+nz*w],
       [b[0]+nx*w,b[1]+ny*w,b[2]+nz*w],[b[0]-nx*w,b[1]-ny*w,b[2]-nz*w]] };
   }
+  // 把 16×16 物品贴图按不透明像素挤出成 1/16 厚度的三维像素模型（正面/背面/侧面墙），用于物品栏与手持
+  extrudeItemMesh(layer) {
+    if (!this.tileData || !(layer >= 0) || (layer + 1) * 1024 > this.tileData.length) return null;
+    const td = this.tileData, o = layer * 1024, A = (x, y) => (x < 0 || y < 0 || x > 15 || y > 15) ? 0 : td[o + (y * 16 + x) * 4 + 3];
+    const mb = new MeshBuffer(2048), th = 1 / 32, z0 = 0.5 - th, z1 = 0.5 + th, px = 1 / 16;
+    const V = (x, y, z, u, v, sh) => mb.v(x, y, z, u, v, layer, 0, 255, 255, 255, Math.round(sh * 255), 255, 255, 0);
+    let any = false;
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      if (A(tx, ty) < 24) continue; any = true;
+      const x0 = tx * px, x1 = x0 + px, y1 = 1 - ty * px, y0 = y1 - px, u0 = tx * px, u1 = u0 + px, v0 = ty * px, v1 = v0 + px;
+      // front (+z) / back (-z)
+      V(x0, y0, z1, u0, v1, 1.0); V(x1, y0, z1, u1, v1, 1.0); V(x1, y1, z1, u1, v0, 1.0);
+      V(x0, y0, z1, u0, v1, 1.0); V(x1, y1, z1, u1, v0, 1.0); V(x0, y1, z1, u0, v0, 1.0);
+      V(x1, y0, z0, u1, v1, 0.8); V(x0, y0, z0, u0, v1, 0.8); V(x0, y1, z0, u0, v0, 0.8);
+      V(x1, y0, z0, u1, v1, 0.8); V(x0, y1, z0, u0, v0, 0.8); V(x1, y1, z0, u1, v0, 0.8);
+      // side walls where neighbour pixel is transparent
+      if (A(tx - 1, ty) < 24) { V(x0, y0, z0, u0, v1, 0.65); V(x0, y0, z1, u0, v1, 0.65); V(x0, y1, z1, u0, v0, 0.65); V(x0, y0, z0, u0, v1, 0.65); V(x0, y1, z1, u0, v0, 0.65); V(x0, y1, z0, u0, v0, 0.65); }
+      if (A(tx + 1, ty) < 24) { V(x1, y0, z1, u1, v1, 0.65); V(x1, y0, z0, u1, v1, 0.65); V(x1, y1, z0, u1, v0, 0.65); V(x1, y0, z1, u1, v1, 0.65); V(x1, y1, z0, u1, v0, 0.65); V(x1, y1, z1, u1, v0, 0.65); }
+      if (A(tx, ty - 1) < 24) { V(x0, y1, z0, u0, v0, 0.8); V(x0, y1, z1, u0, v0, 0.8); V(x1, y1, z1, u1, v0, 0.8); V(x0, y1, z0, u0, v0, 0.8); V(x1, y1, z1, u1, v0, 0.8); V(x1, y1, z0, u1, v0, 0.8); }
+      if (A(tx, ty + 1) < 24) { V(x0, y0, z1, u0, v1, 0.65); V(x0, y0, z0, u0, v1, 0.65); V(x1, y0, z0, u1, v1, 0.65); V(x0, y0, z1, u0, v1, 0.65); V(x1, y0, z0, u1, v1, 0.65); V(x1, y0, z1, u1, v1, 0.65); }
+    }
+    return any ? mb : null;
+  }
   itemModel(id) {
     if (!this._itemModels) this._itemModels = new Map();
     let r = this._itemModels.get(id);
     if (r !== undefined) return r;
     r = null;
     const VD = typeof VM !== 'undefined' && VM.ready ? VM.data : null, it = ITEMS[id], info = VD && it && VD.items[it.key];
+    // 模组物品统一用像素挤出生成真三维模型（正反面+侧面厚度），不再把武器当 2D 平面贴图
+    if (it && it.texture && it.tex >= 0 && this.tileData && !(it.block !== undefined)) {
+      try {
+        const em = this.extrudeItemMesh(it.tex);
+        if (em) { r = { model: {}, gen: false, mesh: em }; this._itemModels.set(id, r); return r; }
+      } catch (e) { }
+    }
     // 烦人的村民：优先使用原版 183 个物品/方块模型集合（models183.js）替换原版简化贴图渲染
     if (!info && VD && it && typeof AV_MODELS_183 !== 'undefined') {
       let tex = it.texture || '';
