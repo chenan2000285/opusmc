@@ -673,12 +673,35 @@
             burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
         }
       }
+      const AV_MODEL_IMGS = {};
+      function avModelTex(r, src) {
+        var key = 'av_tex_' + src.replace(/[^a-z0-9]/gi, '_');
+        try {
+          if (!r.entityTex[key]) {
+            var im = AV_MODEL_IMGS[src]; if (!im) { im = AV_MODEL_IMGS[src] = new Image(); im.src = api.assetUrl(src); }
+            if (im.complete && im.naturalWidth && r.tex2D) r.entityTex[key] = r.tex2D(im, false);
+          }
+          return r.entityTex[key] ? key : null;
+        } catch (e) { return null; }
+      }
       // 传送门 / 黑洞：独立实体（可被渲染、存在寿命、持续粒子），使用原版物品贴图作为实体精灵
       class AvFx extends Entity {
         constructor(g, x, y, z, kind, life, itemId) {
           super(g, x, y, z, 2.2, 2.2);
           this.avFx = kind; this.life = life || 160; this.age = 0; this.pull = kind === 'blackhole'; this.noGravity = true;
           try { var it = ITEMS[itemId]; if (it) this.spriteLayer = it.tex; } catch (e) { }
+          this.avModel = kind === 'blackhole' ? 'av_proj_blackhole' : 'av_proj_portal';
+          this.avModelSrc = kind === 'blackhole' ? 'vfx/entities/black_hole/centre.png' : 'vfx/entities/portal.png';
+        }
+        drawSelf(g, ip, a, env, l) {
+          try {
+            var r = g.renderer, t = avModelTex(r, this.avModelSrc);
+            if (t) {
+              var m = M4.create(); M4.translate(m, ip[0], ip[1], ip[2]); M4.rotY(m, (this.age || 0) * (this.avFx === 'blackhole' ? 0.08 : 0.03)); M4.scale(m, 0.16, 0.16, 0.16);
+              r.drawModel(this.avModel, t, m, null, [1, 1], env, { bright: true }); return true;
+            }
+          } catch (e) { }
+          g.spriteList.push({ pos: [ip[0], ip[1], ip[2]], size: 0.6, layer: this.spriteLayer, bright: true });
         }
         tick() {
           this.age++;
@@ -708,6 +731,15 @@
         drawSelf(g, ip, a, env, l) {
           try {
             var r = g.renderer; if (!r) return;
+            var opt = this.avOpt || {}, mdl = opt.model, msrc = opt.modelSrc;
+            if (!mdl) { var item = this.avItem || ''; if (/glaive|scythe|null_sword|shadow/.test(item)) { mdl = 'av_proj_blade'; msrc = 'vfx/entities/void_slash.png'; } else if (/herobrine_ender_eye/.test(item)) { mdl = 'av_proj_meteor'; msrc = 'vfx/entities/dragon_thunder.png'; } else if (/sledgehammer/.test(item)) { mdl = 'av_proj_spike'; msrc = 'vfx/entities/body.png'; } }
+            if (mdl) {
+              var t = avModelTex(r, msrc || 'vfx/entities/void_slash.png');
+              if (t) {
+                var mm = M4.create(); M4.translate(mm, ip[0], ip[1], ip[2]); M4.rotY(mm, (this.yaw || 0) + (this.age || 0) * 0.25); M4.rotX(mm, (this.pitch || 0) + 0.4); M4.scale(mm, 0.055, 0.055, 0.055);
+                r.drawModel(mdl, t, mm, null, [1, 1], env, { bright: true }); return true;
+              }
+            }
             var m = M4.create();
             M4.translate(m, ip[0], ip[1], ip[2]);
             M4.rotY(m, (this.yaw || 0) + (this.age || 0) * 0.05);
