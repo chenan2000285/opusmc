@@ -1575,7 +1575,9 @@ void main(){ vec2 v_uv = vec2(${((half + 0.5) / TS).toFixed(5)}, ${((half + 0.5)
     gl.bindVertexArray(g.vao);
     // (the shader pack keeps what entities draw for their shadows next frame; shRecOnly: only that)
     if (this.shRec) this.shRec.push({ vao: g.vao, n: g.n, m: new Float32Array(model) });
+    const _cull = opts.twoSided && gl.isEnabled(gl.CULL_FACE); if (_cull) gl.disable(gl.CULL_FACE);
     if (!this.shRecOnly) gl.drawElements(gl.TRIANGLES, g.n * 1.5, gl.UNSIGNED_INT, 0);
+    if (_cull) gl.enable(gl.CULL_FACE);
     if (opts.glint) this.drawGlint([[g.vao, g.n, 0, model]], opts.glint, env, this.vp, true);
   }
   // the enchantment glint over parts just drawn ([vao, quads, offset, matrix] each), like vanilla's glint render types:

@@ -697,7 +697,7 @@ Game.prototype.drawHandStack = function (st, left, a, env) {
       applyDisplay(m, disp ? (disp[ctx] || disp.firstperson_righthand || { r: [0, 0, 0], t: [0, 0, 0], s: [1, 1, 1] }) : { r: [0, left ? 225 : 45, 0], s: [0.4, 0.4, 0.4] }, left);
       // (a bed: both halves, renderer.itemModel - head at z 0, foot at z 1 like vanilla's composite item, from -0.5 too)
       M4.translate(m, -0.5, -0.5, -0.5);
-      if (vim && vim.mesh) r.drawMesh(vim.mesh, m, env2, lt, { glint: glintOf(st) && 'item' });
+      if (vim && vim.mesh) r.drawMesh(vim.mesh, m, env2, lt, { glint: glintOf(st) && 'item', twoSided: true });
       else if (this.isBEItem(st)) { this.drawBEItem(b, m, lt, env2, proj); r.gl.disable(r.gl.CULL_FACE); }
       else r.drawMesh(this.blockMesh(def.block, b.facing ? 4 : 0), m, env2, lt, { glint: glintOf(st) && 'item' });
     }
@@ -799,7 +799,7 @@ Game.prototype.drawSpyglassAtEye = function (hm, st, left, lt, env) {
   M4.translate(hm, (left ? -2.5 : 2.5) / 16, -0.0625, 0);
   applyDisplay(hm, d, left);
   M4.translate(hm, -0.5, -0.5, -0.5);
-  r.drawMesh(vim.mesh, hm, env, lt);
+  r.drawMesh(vim.mesh, hm, env, lt, { twoSided: true });
 };
 Game.prototype.drawHeldItem = function (am, st, left, lt, env, e, dx) {
   const r = this.renderer, k = keyOfStack(st), def = ITEMS[st.id];
@@ -829,7 +829,7 @@ Game.prototype.drawHeldItem = function (am, st, left, lt, env, e, dx) {
     this.drawLayers(stTex ? [[T(stTex), null]] : this.itemLayers(st, def, vim, b), am, env, lt, glintOf(st));
   } else {
     M4.translate(am, -0.5, -0.5, -0.5);
-    if (vim && vim.mesh) r.drawMesh(vim.mesh, am, env, lt, { glint: glintOf(st) && 'item' });
+    if (vim && vim.mesh) r.drawMesh(vim.mesh, am, env, lt, { glint: glintOf(st) && 'item', twoSided: true });
     else if (this.isBEItem(st)) this.drawBEItem(b, am, lt, env);
     else r.drawMesh(this.blockMesh(def.block, b.facing ? 4 : 0), am, env, lt, { glint: glintOf(st) && 'item' });
   }
