@@ -305,6 +305,285 @@
     const isSecond = () => ST().secondUntil > now();
     const isDragon = () => ST().dragonUntil > now();
 
+    // ================= 战斗动作（第一人称 + 第三人称） =================
+    // 按 Java 版 AnnoyingLib 的 RigCombatStyle / RigCombatProfiles / RigAnimationId 以及每个物品的
+    // getRigCombatStyle() 一一对应：每种战斗风格都有 5 段连击（对应 ATTACK1..ATTACK5），另有冲刺攻击、空中攻击、
+    // 终极技姿势；第三人称改写玩家四肢/躯干/头部姿势，第一人称用引擎原生手持武器动画按各风格的出招节奏播放，
+    // 并画出与连击对应的刀光。所有姿势角度以“度”写在表里，计算时转弧度。
+    const ANIM = (function () {
+      const D = Math.PI / 180;
+      // [rrx,rry,rrz, lrx,lry,lrz, bodyRy,bodyRx, headRx,headRy, rleg,lleg]
+      const POSE = {
+        ready:       [65, 0, -10, 30, 0, 10, 0, 0, 0, 0, 0, 0],
+        ohWind:      [158, 6, -8, 152, -6, 8, 0, 12, -10, 0, -6, 6],
+        ohHit:       [48, 4, -6, 48, -4, 6, 0, -28, 16, 0, 24, -22],
+        diagWind:    [152, -35, -18, 28, 0, 10, -35, 8, -6, -12, -4, 4],
+        diagHit:     [52, 45, 12, 28, 0, 10, 42, -22, 8, 15, 20, -18],
+        wideWind:    [92, -95, -15, 25, 0, 15, -65, 4, 0, -32, -8, 8],
+        wideHit:     [92, 80, -10, 30, 0, 15, 65, -8, 0, 32, 12, -10],
+        thrustWind:  [-25, 15, -5, 80, -15, 5, 25, -6, 0, 15, -6, 6],
+        thrustHit:   [92, 0, 0, -30, 25, -10, -28, -14, 0, -8, 32, -26],
+        upWind:      [62, 25, -10, 25, 0, 10, 15, -6, 8, 0, 0, 0],
+        upHit:       [155, -8, -15, 25, 0, 10, -20, 12, -14, 0, 6, -5],
+        slashRevWind:[150, 32, 12, 25, 0, 10, 40, 8, 5, 12, 0, 0],
+        slashRevHit: [48, -45, -10, 25, 0, 10, -45, -20, 6, -15, 20, -18],
+        spinWind:    [88, -130, -10, 88, 130, 10, -75, 0, 0, -35, -6, 6],
+        spinHit:     [88, 120, -10, 88, -120, 10, 300, -4, 0, 20, 8, -8],
+        lowHit:      [30, -15, 0, 25, 0, 8, 30, -26, 12, -10, 26, -24],
+        hookWind:    [80, -70, 0, 35, 0, 10, -45, 2, 0, -22, 0, 0],
+        hookHit:     [88, 15, 0, 25, 15, 0, 15, -8, 0, 0, 14, -12],
+        hookPull:    [38, -25, 8, 25, 0, 10, 10, -12, 0, 0, 6, -5],
+        shieldGuard: [72, -45, -20, 78, 42, 18, 0, -6, 0, 0, 10, -8],
+        shieldBash:  [85, -5, 0, 88, 10, 0, -15, -18, 0, 5, 26, -22],
+        clawWindR:   [150, -40, -15, 25, 0, 10, -32, 4, 0, -16, 0, 0],
+        clawHitR:    [48, 55, 12, 25, 0, 10, 42, -18, 0, 16, 16, -15],
+        clawWindL:   [25, 0, 10, 150, 40, 15, 32, 4, 0, 16, 0, 0],
+        clawHitL:    [25, 0, 10, 48, -55, -12, -42, -18, 0, -16, 16, -15],
+        crossWind:   [150, -50, -15, 150, 50, 15, -15, 8, -5, 0, 0, 0],
+        crossHit:    [55, 38, 10, 55, -38, -10, 5, -26, 12, 0, 22, -20],
+        highWind:    [-40, 0, -5, 20, 10, 0, 20, 6, -10, 0, 0, 0],
+        highHit:     [125, -5, 0, -35, 15, -8, -20, -14, -8, 0, 30, -25],
+        palmWind:    [50, -50, -15, 50, 50, 15, -30, 6, 0, 0, 0, 0],
+        palmPush:    [88, 0, 0, 88, 0, 0, 0, -18, 0, 0, 22, -20],
+        pullPose:    [68, -15, -10, 88, 12, 0, 22, -6, 0, 0, 0, 0],
+        pullGather:  [38, -25, -10, 62, 5, 0, -24, 6, 0, 0, 0, 0],
+        glitchWind:  [150, -20, -18, 25, 0, 10, -26, 8, 8, -22, 0, 0],
+        glitchHit:   [78, 10, 10, 25, 0, 10, 26, -22, -8, 10, 20, -20],
+        slamWind:    [165, 0, -8, 160, 0, 8, 0, 12, -12, 0, -10, 10],
+        slamHit:     [50, 0, -5, 50, 0, 5, 0, -36, 18, 0, 30, -30],
+        skyPoint:    [168, 0, -8, 95, 25, 15, 0, 10, -25, 0, 0, 0],
+        burst:       [40, -70, -55, 40, 70, 55, 0, 10, -15, 0, 0, 0]
+      };
+      // 关键帧：起手 ready → 蓄力/预备(26%) → 命中(48%) → 停顿(66%) → 收招 ready
+      const K = (wind, hit) => [[0, 'ready'], [0.26, wind], [0.48, hit], [0.66, hit], [1, 'ready']];
+      const K3 = (wind, mid, hit) => [[0, 'ready'], [0.22, wind], [0.44, mid], [0.62, hit], [0.78, hit], [1, 'ready']];
+      // Java RigCombatProfiles 的五段连击 + 每种风格的节奏（tick，20 tick = 1 秒）
+      const STYLES = {
+        SWORD:        { dur: [6, 6, 6, 6, 7],  list: [K('diagWind', 'diagHit'), K('slashRevWind', 'slashRevHit'), K('upWind', 'upHit'), K('thrustWind', 'thrustHit'), K('wideWind', 'wideHit')] },
+        LONGSWORD:    { dur: [7, 8, 7, 8, 8],  list: [K('thrustWind', 'thrustHit'), K('highWind', 'highHit'), K('diagWind', 'diagHit'), K('wideWind', 'wideHit'), K3('thrustWind', 'thrustHit', 'highHit')] },
+        DAGGER:       { dur: [5, 5, 5, 5, 5],  list: [K('thrustWind', 'thrustHit'), K('clawWindL', 'clawHitL'), K('slashRevWind', 'slashRevHit'), K3('thrustWind', 'thrustHit', 'thrustHit'), K('diagWind', 'diagHit')] },
+        SICKLE:       { dur: [7, 7, 7, 7, 8],  list: [K('wideWind', 'lowHit'), K('hookWind', 'hookHit'), K('slashRevWind', 'wideHit'), K('upWind', 'upHit'), K('spinWind', 'spinHit')] },
+        TACHI:        { dur: [6, 6, 6, 6, 8],  list: [K('diagWind', 'diagHit'), K('slashRevWind', 'slashRevHit'), K('wideWind', 'wideHit'), K('thrustWind', 'thrustHit'), K('spinWind', 'spinHit')] },
+        AXE:          { dur: [9, 8, 8, 9, 10], list: [K('ohWind', 'ohHit'), K('wideWind', 'wideHit'), K('slashRevWind', 'wideHit'), K('ohWind', 'ohHit'), K('spinWind', 'spinHit')] },
+        GREATAXE:     { dur: [11, 10, 12, 10, 12], list: [K('ohWind', 'ohHit'), K('wideWind', 'wideHit'), K('slamWind', 'slamHit'), K('slashRevWind', 'wideHit'), K('spinWind', 'spinHit')] },
+        GREATSWORD:   { dur: [9, 9, 8, 9, 11], list: [K('diagWind', 'diagHit'), K('wideWind', 'wideHit'), K('thrustWind', 'thrustHit'), K('upWind', 'upHit'), K('ohWind', 'ohHit')] },
+        STAFF:        { dur: [8, 9, 8, 8, 11], list: [K('thrustWind', 'thrustHit'), K('spinWind', 'spinHit'), K('highWind', 'highHit'), K('wideWind', 'wideHit'), K3('spinWind', 'spinWind', 'slamHit')] },
+        HOOKED_SWORD: { dur: [6, 7, 6, 7, 7],  list: [K('hookWind', 'hookHit'), K3('hookWind', 'hookHit', 'hookPull'), K('diagWind', 'diagHit'), K('wideWind', 'wideHit'), K('hookWind', 'hookPull')] },
+        DUAL_HOOKED_SWORD: { dur: [6, 6, 7, 6, 8], list: [K('hookWind', 'hookHit'), K('clawWindL', 'clawHitL'), K('slashRevWind', 'slashRevHit'), K('wideWind', 'wideHit'), K('crossWind', 'crossHit')] },
+        UNARMED:      { dur: [5, 5, 5, 6, 7],  list: [K('clawWindR', 'clawHitR'), K('clawWindL', 'clawHitL'), K('upWind', 'upHit'), K('crossWind', 'crossHit'), K('spinWind', 'spinHit')] },
+        DUAL_SWORD:   { dur: [6, 6, 6, 6, 7],  list: [K('clawWindR', 'clawHitR'), K('clawWindL', 'clawHitL'), K('diagWind', 'diagHit'), K('slashRevWind', 'slashRevHit'), K('crossWind', 'crossHit')] },
+        DIAMOND_ATTRACTOR: { dur: [8, 7, 8, 8, 8], list: [K('pullPose', 'pullGather'), K('diagWind', 'diagHit'), K('pullPose', 'palmPush'), K('wideWind', 'wideHit'), K('pullPose', 'pullGather')] },
+        DIAMOND_BLASTER:   { dur: [8, 8, 9, 8, 10], list: [K('diagWind', 'diagHit'), K('thrustWind', 'palmPush'), K('ohWind', 'ohHit'), K('wideWind', 'wideHit'), K('slamWind', 'palmPush')] },
+        OBSIDIAN_WEAPON:   { dur: [10, 11, 9, 9, 11], list: [K('ohWind', 'ohHit'), K('slamWind', 'slamHit'), K('wideWind', 'wideHit'), K('slashRevWind', 'wideHit'), K('spinWind', 'spinHit')] },
+        OBSIDIAN_SWORD:    { dur: [8, 8, 9, 8, 10], list: [K('diagWind', 'diagHit'), K('wideWind', 'wideHit'), K('ohWind', 'ohHit'), K('slashRevWind', 'slashRevHit'), K('spinWind', 'spinHit')] },
+        DUAL_OBSIDIAN_SWORD: { dur: [7, 7, 8, 8, 10], list: [K('clawWindR', 'clawHitR'), K('clawWindL', 'clawHitL'), K('wideWind', 'wideHit'), K('ohWind', 'ohHit'), K('crossWind', 'crossHit')] },
+        NULL_HEROBRINE:    { dur: [7, 6, 8, 9, 10], list: [K('glitchWind', 'glitchHit'), K3('thrustWind', 'thrustHit', 'glitchHit'), K('glitchWind', 'palmPush'), K('spinWind', 'spinHit'), K('ohWind', 'slamHit')] },
+        SWORDSMAN_HEROBRINE:{ dur: [6, 7, 6, 6, 8], list: [K('diagWind', 'diagHit'), K('wideWind', 'wideHit'), K('thrustWind', 'thrustHit'), K('upWind', 'upHit'), K('spinWind', 'spinHit')] },
+        GLAIVE_HEROBRINE:  { dur: [8, 8, 8, 9, 10], list: [K('thrustWind', 'thrustHit'), K('wideWind', 'wideHit'), K('highWind', 'highHit'), K('spinWind', 'spinHit'), K('ohWind', 'slamHit')] },
+        REAPER_HEROBRINE:  { dur: [9, 8, 9, 8, 11], list: [K('wideWind', 'lowHit'), K('hookWind', 'hookPull'), K('slashRevWind', 'wideHit'), K('upWind', 'upHit'), K('spinWind', 'slamHit')] },
+        SLEDGEHAMMER_HEROBRINE: { dur: [12, 11, 10, 12, 13], list: [K('slamWind', 'slamHit'), K('ohWind', 'ohHit'), K('wideWind', 'slamHit'), K('slamWind', 'palmPush'), K('spinWind', 'spinHit')] },
+        AEGIS_HEROBRINE:   { dur: [7, 7, 8, 7, 10], list: [K('shieldGuard', 'shieldBash'), K('diagWind', 'diagHit'), K('shieldGuard', 'wideHit'), K('thrustWind', 'thrustHit'), K3('shieldGuard', 'shieldBash', 'slamHit')] }
+      };
+      // 物品 → Java RigCombatStyle（来自各 Item 的 getRigCombatStyle / 原版工具类别）
+      const KEY_STYLE = {
+        av_diamond_claw: 'UNARMED',
+        av_diamond_falchion: 'TACHI', av_diamond_warblade: 'TACHI', av_diamond_great_falchion: 'TACHI', av_diamond_sabre: 'TACHI', av_diamond_laevateinn: 'TACHI',
+        av_hooked_diamond_sword: 'HOOKED_SWORD', av_hooked_iron_sword: 'HOOKED_SWORD', av_hooked_golden_sword: 'HOOKED_SWORD',
+        av_diamond_knight_sword: 'SWORD', av_red_diamond_sword: 'SWORD', av_jade_sword: 'SWORD', av_golden_mace: 'SWORD', av_diamond_mace: 'SWORD',
+        av_diamond_halberd: 'AXE',
+        av_diamond_knife: 'DAGGER', av_knife: 'DAGGER', av_diamond_armblade: 'DAGGER', av_diamond_moon_blade: 'DAGGER', av_golden_moon_blade: 'DAGGER',
+        av_diamond_attractor_sword: 'DIAMOND_ATTRACTOR', av_diamond_blaster_sword: 'DIAMOND_BLASTER',
+        av_diamond_longsword: 'LONGSWORD', av_diamond_chipped_longsword: 'LONGSWORD', av_golden_longsword: 'LONGSWORD', av_iron_longsword: 'LONGSWORD', av_ruby_longsword: 'LONGSWORD',
+        av_diamond_greataxe: 'GREATAXE', av_diamond_battleaxe: 'GREATAXE',
+        av_diamond_sickle: 'SICKLE', av_iron_sickle: 'SICKLE',
+        av_double_diamond_glaive: 'STAFF', av_twin_diamond_spear: 'STAFF',
+        av_iron_cleaver: 'GREATSWORD', av_diamond_greatsword: 'GREATSWORD', av_ruby_greatsword: 'GREATSWORD',
+        av_jessica_the_dark_shield: 'AEGIS_HEROBRINE',
+        hv_shadow_obsidian_weapon: 'OBSIDIAN_WEAPON', hv_obsidian_weapon: 'OBSIDIAN_WEAPON', hv_shadow_obsidian_pillar: 'OBSIDIAN_WEAPON', hv_bedrock_weapon: 'OBSIDIAN_WEAPON',
+        hv_null_weapon: 'NULL_HEROBRINE', hv_null_sword: 'SWORD', hv_null_axe: 'AXE', hv_null_pickaxe: 'AXE', hv_null_shovel: 'AXE', hv_null_hoe: 'SICKLE',
+        hv_ender_glaive: 'GLAIVE_HEROBRINE', hv_ender_slayer_scythe: 'REAPER_HEROBRINE', hv_demoniac_voltage_reaver: 'SWORDSMAN_HEROBRINE',
+        hv_obsidian_sledgehammer: 'SLEDGEHAMMER_HEROBRINE', hv_ender_aegis: 'AEGIS_HEROBRINE',
+        hv_shadow_obsidian_sword: 'OBSIDIAN_SWORD', hv_warden_axe: 'AXE'
+      };
+      const DUAL_MAP = { av_hooked_diamond_sword: 'DUAL_HOOKED_SWORD', av_hooked_iron_sword: 'DUAL_HOOKED_SWORD', av_hooked_golden_sword: 'DUAL_HOOKED_SWORD', av_diamond_knight_sword: 'DUAL_SWORD', av_red_diamond_sword: 'DUAL_SWORD', av_jade_sword: 'DUAL_SWORD', av_golden_mace: 'DUAL_SWORD', av_diamond_mace: 'DUAL_SWORD', av_diamond_longsword: 'DUAL_SWORD', av_diamond_chipped_longsword: 'DUAL_SWORD', av_golden_longsword: 'DUAL_SWORD', av_iron_longsword: 'DUAL_SWORD', av_ruby_longsword: 'DUAL_SWORD', hv_shadow_obsidian_sword: 'DUAL_OBSIDIAN_SWORD', hv_null_sword: 'DUAL_SWORD' };
+      function shortKey(key) { return key ? key.replace(/^annoyingvillagers_/, '') : ''; }
+      function styleOfKey(key, dual) {
+        const sk = shortKey(key);
+        if (dual && DUAL_MAP[sk]) return DUAL_MAP[sk];
+        return KEY_STYLE[sk] || null;
+      }
+      function weaponStyle(key) {
+        const sk = shortKey(key);
+        if (!KEY_STYLE[sk]) return null;
+        let style = KEY_STYLE[sk];
+        // 副手同握一把可双持武器 → 切到 Java 的 getDualRigCombatStyle（Dual* 风格）
+        try { const g = (typeof window !== 'undefined' && (window.game || (window.OpusMC && window.OpusMC.game))) || (typeof api !== 'undefined' && api.raw && api.raw.game); const p = g && g.player; if (p && DUAL_MAP[sk] && p.inv && p.inv.slots) { const off = p.inv.slots[40]; const ok = off && ITEMS[off.id] && shortKey(ITEMS[off.id].key) === sk; if (ok && DUAL_MAP[sk] !== style) { const dual = DUAL_MAP[sk]; if (STYLES[dual]) style = dual; } } } catch (e) { }
+        return style;
+      }
+      function tickNow() { return performance.now(); }
+      function findFrames(list, t) {
+        for (let i = 0; i < list.length - 1; i++) {
+          const a = list[i], b = list[i + 1];
+          if (t <= b[0]) { const pa = POSE[a[1]], pb = POSE[b[1]]; const u = clamp((t - a[0]) / Math.max(1e-4, b[0] - a[0]), 0, 1); const out = new Array(12); for (let j = 0; j < 12; j++) out[j] = pa[j] + (pb[j] - pa[j]) * u; return out; }
+        }
+        return POSE.ready;
+      }
+      function applyPose(P, v, p) {
+        const d = D;
+        P.rarm = { rx: v[0] * d, ry: v[1] * d, rz: v[2] * d };
+        P.larm = { rx: v[3] * d, ry: v[4] * d, rz: v[5] * d };
+        P.body = { ry: v[6] * d, rx: v[7] * d };
+        P.head = { rx: (p.pitch || 0) + v[8] * d, ry: ((P.head && P.head.ry) || 0) + v[9] * d };
+        P.rleg = { rx: v[10] * d }; P.lleg = { rx: v[11] * d };
+      }
+      function firstPersonCurve(style, t) {
+        if (style === 'chop') return t < 0.45 ? (t / 0.45) * 0.3 : 0.3 + Math.pow((t - 0.45) / 0.55, 1.7) * 0.7;
+        if (style === 'thrust') return Math.min(1, t * 1.5);
+        if (style === 'cleave') return t < 0.25 ? (t / 0.25) * 0.2 : 0.2 + Math.pow((t - 0.25) / 0.75, 1.25) * 0.8;
+        if (style === 'fast') return Math.sqrt(t);
+        if (style === 'spin') return t;
+        return t;
+      }
+      function category(style) {
+        if (style === 'GREATAXE' || style === 'OBSIDIAN_WEAPON' || style === 'SLEDGEHAMMER_HEROBRINE' || style === 'GREATSWORD') return 'chop';
+        if (style === 'STAFF' || style === 'GLAIVE_HEROBRINE' || style === 'LONGSWORD') return 'thrust';
+        if (style === 'AXE' || style === 'REAPER_HEROBRINE' || style === 'SICKLE' || style === 'OBSIDIAN_SWORD') return 'cleave';
+        if (style === 'DAGGER') return 'fast';
+        return 'slash';
+      }
+      return { POSE, STYLES, KEY_STYLE, DUAL_MAP, styleOfKey, weaponStyle, findFrames, applyPose, firstPersonCurve, category, shortKey };
+    })();
+    // 供攻击事件 / 测试读取当前连击对应的风格与段数
+    function avAtkInfo(p) {
+      const key = p && p.inv && p.inv.held && ITEMS[p.inv.held.id] ? ITEMS[p.inv.held.id].key : null;
+      const style = key ? ANIM.weaponStyle(key) : null;
+      if (!style) return null;
+      const st = ANIM.STYLES[style], idx = Math.max(0, ((p.avCombo || 1) - 1) % st.list.length);
+      return { style: style, idx: idx, dur: st.dur[idx], frames: st.list[idx] };
+    }
+    function applyCombatAnim() {
+      if (typeof Player === 'undefined' || typeof Game === 'undefined' || typeof ITEMS === 'undefined') return;
+      if (Player.prototype.__avAnim) return;
+      const _swing = Player.prototype.swing;
+      Player.prototype.swing = function () {
+        try {
+          const held = this.inv && this.inv.held, k = held && ITEMS[held.id] ? ITEMS[held.id].key : null;
+          const style = k ? ANIM.weaponStyle(k) : null;
+          if (style && ANIM.STYLES[style]) {
+            const st = ANIM.STYLES[style];
+            this.swingN = (this.swingN || 0) + 1;
+            if (!(this.swingT > 3)) {
+              if (this.avHeldKey !== k) { this.avHeldKey = k; this.avCombo = 0; }
+              this.avCombo = (this.avCombo || 0) + 1;
+              const idx = (this.avCombo - 1) % st.list.length, dur = st.dur[idx];
+              this.swingT = dur; this.swingDur = dur; this.swingStab = style === 'STAFF' || style === 'GLAIVE_HEROBRINE' || style === 'LONGSWORD';
+              this.swingHand = this.offSwing ? 'off' : 'main';
+              this.avStyle = style; this.avIdx = idx;
+            }
+            return;
+          }
+        } catch (e) { }
+        return _swing.apply(this, arguments);
+      };
+      const _pose = Game.prototype.playerPose;
+      Game.prototype.playerPose = function (a) {
+        const P = _pose.call(this, a), p = this.player;
+        try {
+          const info = avAtkInfo(p);
+          if (info && p.swingT > 0) {
+            const dur = p.swingDur || info.dur, t = clamp((dur - p.swingT + (a || 0)) / dur, 0, 1);
+            const v = ANIM.findFrames(info.frames, t);
+            ANIM.applyPose(P, v, p);
+            // 空中攻击（Java * _JUMP_ATTACK）：双腿收起，上身前压加强下劈
+            if (p.onGround === false) { P.rleg = { rx: -0.75 }; P.lleg = { rx: -0.35 }; P.body.rx = (P.body.rx || 0) + 0.22; P.rarm.rx += 0.35; P.larm.rx += 0.35; }
+            // 冲刺攻击（Java * _DASH_ATTACK）：身体前倾弓步突进
+            else if (p.sprinting) { P.body.rx = (P.body.rx || 0) + 0.3; P.rleg = { rx: 0.55 }; P.lleg = { rx: -0.5 }; P.rarm.rx += 0.28; P.larm.rx += 0.2; }
+            return P;
+          }
+          // 技能动作（对应 Java 各技能的挥砍 / 引导 / 格挡 / 举天召唤 / 变身解放）
+          const nowT = now(), heldK = p.inv && p.inv.held && ITEMS[p.inv.held.id] ? ITEMS[p.inv.held.id].key : null;
+          // 末影之盾 / 黑暗之盾持续格挡
+          try { const s = ST(); if (s && s.guardUntil > nowT && /hv_ender_aegis|av_jessica_the_dark_shield/.test(heldK || '')) { ANIM.applyPose(P, ANIM.POSE.shieldGuard, p); return P; } } catch (e) { }
+          if (p.avAction && p.avActionUntil > nowT) {
+            const k2 = 1 - clamp((p.avActionUntil - nowT) / 500, 0, 1), w = Math.sin(k2 * Math.PI);
+            let v = null;
+            if (p.avAction === 'guard') v = ANIM.POSE.shieldGuard;
+            else if (p.avAction === 'pull') v = k2 < 0.5 ? ANIM.POSE.pullPose : ANIM.POSE.pullGather;
+            else if (p.avAction === 'push') v = k2 < 0.4 ? ANIM.POSE.palmWind : ANIM.POSE.palmPush;
+            else if (p.avAction === 'slam') v = k2 < 0.45 ? ANIM.POSE.slamWind : ANIM.POSE.slamHit;
+            else if (p.avAction === 'summon') v = ANIM.POSE.skyPoint;
+            else if (p.avAction === 'transform') v = ANIM.POSE.burst;
+            else if (p.avAction === 'slash') v = ANIM.findFrames(K_SAFE(), k2);
+            if (v) { const vv = v.slice(); vv[7] += 4 * w; ANIM.applyPose(P, vv, p); return P; }
+          }
+        } catch (e) { }
+        return P;
+      };
+      function K_SAFE() { return [[0, 'ready'], [0.26, 'diagWind'], [0.48, 'diagHit'], [0.66, 'diagHit'], [1, 'ready']]; }
+      const _dhs = Game.prototype.drawHandStack;
+      Game.prototype.drawHandStack = function (st, left, a, env) {
+        const p = this.player; let savedT = 0, savedDur = 6, changed = false;
+        try {
+          if (!left && p && p.swingT > 0 && st && ITEMS[st.id]) {
+            const key = ITEMS[st.id].key, style = ANIM.weaponStyle(key);
+            if (style && ANIM.STYLES[style]) {
+              const idx = Math.max(0, ((p.avCombo || 1) - 1) % ANIM.STYLES[style].list.length);
+              const dur = p.swingDur || ANIM.STYLES[style].dur[idx], prog = clamp((dur - p.swingT + (a || 0)) / dur, 0, 1);
+              savedT = p.swingT; savedDur = p.swingDur || 6; changed = true;
+              p.swingT = Math.max(0.001, 6 * (1 - ANIM.firstPersonCurve(ANIM.category(style), prog))); p.swingDur = 6;
+            }
+          }
+        } catch (e) { }
+        try { return _dhs.call(this, st, left, a, env); }
+        finally { if (changed) { p.swingT = savedT; p.swingDur = savedDur; } }
+      };
+      // 普通（非长矛/盾/弓类）模组武器的第一人称手持动画在 Game.prototype.drawHand 里（内部硬编码 6 tick），
+      // 这里按武器风格的出招曲线临时换算 swingT，再交给引擎原生手持动画去画。
+      const _drawHand = Game.prototype.drawHand;
+      Game.prototype.drawHand = function (a, env) {
+        const p = this.player; let savedT = 0, savedDur = 6, changed = false;
+        try {
+          const held = p && p.inv && p.inv.held, def = held && ITEMS[held.id];
+          if (held && def && p.swingT > 0 && p.swingHand !== 'off') {
+            const style = ANIM.weaponStyle(def.key), stl = ANIM.STYLES[style];
+            if (stl) {
+              const idx = Math.max(0, ((p.avCombo || 1) - 1) % stl.list.length), dur = p.swingDur || stl.dur[idx], prog = clamp((dur - p.swingT + (a || 0)) / dur, 0, 1);
+              savedT = p.swingT; savedDur = p.swingDur || 6; changed = true;
+              p.swingT = Math.max(0.001, 6 * (1 - ANIM.firstPersonCurve(ANIM.category(style), prog))); p.swingDur = 6;
+            }
+          }
+        } catch (e) { }
+        try { return _drawHand.call(this, a, env); }
+        finally { if (changed) { p.swingT = savedT; p.swingDur = savedDur; } }
+      };
+      Player.prototype.__avAnim = true;
+    }
+    applyCombatAnim();
+    // 攻击时的刀光/命中特效：与当前风格的连击段数对应（第一人称也看得到）
+    function avSlashVfx(g, key, ent) {
+      const p = g && g.player; if (!p) return;
+      const info = avAtkInfo(p); if (!info) return;
+      const col = styleOf(key), st = info.style, idx = info.idx, dir = idx % 2 ? -1 : 1;
+      const heavy = /GREATAXE|OBSIDIAN_WEAPON|SLEDGEHAMMER|GREATSWORD|REAPER|GLAIVE/.test(st);
+      if (st === 'STAFF' || st === 'LONGSWORD' || st === 'GLAIVE_HEROBRINE' || st === 'DIAMOND_BLASTER') {
+        vfx({ type: 'thrust', col: col, dur: 300, dx: 0.04 * dir, dy: -0.05, len: idx === 1 || idx === 4 ? 0 : 0.88, w: 0.03 });
+        if (st === 'STAFF' || idx === 1 || idx === 4) vfx({ type: 'slash', col: col, dur: 360, angle: -0.2, sweep: 2.9 * dir, size: 0.4, thick: 0.055 });
+      } else if (st === 'UNARMED' || st === 'DUAL_SWORD' || st === 'DUAL_OBSIDIAN_SWORD') {
+        vfx({ type: 'cross', col: col, dur: 330, angle: dir * 0.55, spread: 1.2, size: 0.32 });
+      } else if (st === 'HOOKED_SWORD') {
+        vfx({ type: 'slash', col: col, dur: 360, angle: dir * 0.9, sweep: 2.4, size: 0.32, thick: 0.05 });
+        vfx({ type: 'thrust', col: col, dur: 280, dx: 0.25 * dir, dy: 0.1, len: 0.4, w: 0.025 });
+      } else if (heavy) {
+        const ang = st === 'GREATSWORD' || st === 'SLEDGEHAMMER_HEROBRINE' ? -1.45 + idx * 0.72 : (idx % 2 ? 0.5 : -0.55) + dir * 0.4;
+        vfx({ type: 'slash', col: col, dur: 440, angle: ang, sweep: 3.1, size: 0.46, thick: 0.085 });
+        if (idx === 2 || idx === 4) vfx({ type: 'ring', col: col, dur: 380, oy: 8, maxR: 0.42, ratio: 0.5, spikes: 18 });
+      } else {
+        const ang = [-0.75, 0.8, 0.25, -0.1, 0.55][idx % 5] * dir;
+        vfx({ type: 'slash', col: col, dur: 340, angle: ang, sweep: idx === 3 ? 2.7 : 2.15, size: 0.34, thick: 0.055 });
+        if (idx === 4) vfx({ type: 'slash', col: col, dur: 380, angle: -ang, sweep: 2.4, size: 0.38, thick: 0.05 });
+      }
+    }
+
     // ================= 技能表 =================
     // SK[key] = 右键技能；SP[key] = R 键特殊攻击（若与右键相同则指向同一个技能对象，共用冷却；不同则用 'R:'+key 独立冷却）
     const SK = {}, SP = {};
@@ -615,28 +894,6 @@
       api.message('宙斯盾冲击：震退 ' + n + ' 个敌人', '#7FE8FF');
     } };
 
-    // ---- HV：守护者之斧 ----
-    SK.annoyingvillagers_hv_warden_axe = { name: '音波冲击', cd: 20, run: function (g) {
-      const p = g.player.pos, lk = look(g); sndHv('entity/dragon/thunder_breath.ogg', 0.55, 1.4); sndAv('entity/weapon/whoosh_sharp.ogg', 0.8);
-      vfx({ type: 'thrust', col: COL.cyan, dur: 600, dx: 0.95, dy: -0.1, len: 0.95, w: 0.045 }); vfx({ type: 'ring', col: COL.cyan, dur: 650, oy: 10, maxR: 0.55, ratio: 0.45, spikes: 18 });
-      vfx({ type: 'flashLight', col: COL.cyan, dur: 320, a: 0.32 });
-      let n = 0;
-      for (let d = 1.5; d <= 14; d += 1.5) {
-        const x = p[0] + lk[0] * d, z = p[2] + lk[2] * d, y = p[1] + 1.2 + lk[1] * d;
-        for (let a = 0; a < 6; a++) { const an = a / 6 * TAU; pc(g, 'effect', x + Math.cos(an) * 0.5, y + Math.sin(an) * 0.5, z + Math.sin(an) * 0.3, 0, 0.02, 0, COL.cyan); }
-        for (const o of nearby(g, x, y, z, 2.1, (e) => e.hurt)) { if (hurt(g, o.e, 13)) { n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.cyan, 14, 0.22, 'critical'); if (o.e.addEffect) try { o.e.addEffect('slowness', 1, 60); } catch (err) { } } }
-      }
-      api.message('音波冲击：穿透 ' + n + ' 个敌人并使其迟缓', '#7FFFE0');
-    } };
-    SP.annoyingvillagers_hv_warden_axe = { name: '幽匿尖啸', cd: 45, run: function (g) {
-      const p = g.player.pos; sndHv('entity/elite_herobrine/you_can_not_stop_me.ogg', 0.4, 1.3); sndAv('ground_slam1.ogg', 0.9); sndHv('entity/dragon/thunder_breath.ogg', 0.7, 1.2);
-      vfx({ type: 'ring', col: COL.cyan, dur: 1000, maxR: 0.85, ratio: 0.42, thick: 0.045, spikes: 46 }); vfx({ type: 'flashLight', col: COL.cyan, dur: 450, a: 0.45 });
-      vfx({ type: 'banner', col: COL.cyan, dur: 1700, text: '幽匿尖啸', sub: '音波风暴' });
-      let n = 0; for (const o of nearby(g, p[0], p[1] + 1, p[2], 11, (e) => e.hurt)) { hurt(g, o.e, 10); launch(g, o.e, 0, 0.45, 0); n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], COL.cyan, 14, 0.25, 'critical'); }
-      ringP(g, p[0], p[1] + 0.2, p[2], 5, COL.cyan, 50); ringP(g, p[0], p[1] + 0.2, p[2], 8, COL.jade, 60);
-      api.message('幽匿尖啸：震荡 ' + n + ' 个敌人', '#7FFFE0');
-    } };
-
     // ---- HV：Him 末影之眼 ----
     SK.annoyingvillagers_hv_herobrine_ender_eye = { name: '暗影黑曜石柱 · 三连', cd: 20, run: function (g) {
       const p = g.player.pos, lk = look(g), list = nearby(g, p[0] + lk[0] * 6, p[1] + 1, p[2] + lk[2] * 6, 18, (e) => e.hurt);
@@ -675,14 +932,6 @@
       tpForward(g, 14, COL.gold, true); ringP(g, g.player.pos[0], g.player.pos[1] + 0.2, g.player.pos[2], 2.2, COL.gold, 30);
       api.message('传送门：已传送到前方 14 格', '#FFD24A');
     } };
-    SK.annoyingvillagers_hv_herobrine_cape = { name: '神之披风 · 腾空', cd: 5, run: function (g) {
-      const p = g.player; sndAv('entity/weapon/whoosh.ogg', 0.8); sndHv('herobrine_arrive.ogg', 0.55);
-      launch(g, p, 0, 0.95, 0); try { p.addEffect('slow_falling', 0, 100); } catch (e) { }
-      vfx({ type: 'ring', col: COL.gold, dur: 600, maxR: 0.45, ratio: 0.3, spikes: 20 }); vfx({ type: 'sparkle', col: COL.gold, dur: 900 });
-      burst(g, p.pos[0], p.pos[1] + 1, p.pos[2], COL.gold, 24, 0.25, 'flame', 0.08);
-      api.message('Herobrine 披风：腾空并缓降', '#FFD24A');
-    } };
-
     // 右键与 R 共用同一技能的武器
     for (const k in SP) {
       if (SP[k] === SELF) SP[k] = SK[k];
@@ -694,7 +943,13 @@
       const left = cdLeft(id);
       if (left > 0.05) { say('「' + sk.name + '」冷却中：' + left.toFixed(1) + ' 秒', '#AAAAAA'); return; }
       setCd(id, sk.cd || 1);
-      try { sk.run(live() || api.raw.game); } catch (e) { try { console.warn('[烦人的村民] 技能出错 ' + id, e); } catch (e2) { } }
+      const gg = live() || api.raw.game;
+      try {
+        if (gg && gg.player && gg.player.swing && String(id).indexOf('inventory_viewer') < 0) gg.player.swing();
+        const act = id.indexOf('ender_aegis') >= 0 || id.indexOf('jessica_the_dark_shield') >= 0 ? 'guard' : id.indexOf('diamond_attractor') >= 0 ? 'pull' : id.indexOf('diamond_blaster') >= 0 ? 'push' : id.indexOf('obsidian_sledgehammer') >= 0 ? 'slam' : id.indexOf('ender_slayer_scythe') >= 0 ? (String(id).indexOf('R:') === 0 ? 'summon' : 'cleave') : id.indexOf('demoniac_voltage_reaver') >= 0 ? 'transform' : null;
+        if (act && gg && gg.player) { gg.player.avAction = act; gg.player.avActionUntil = now() + (act === 'guard' ? 700 : 500); }
+      } catch (e) { }
+      try { sk.run(gg); } catch (e) { try { console.warn('[烦人的村民] 技能出错 ' + id, e); } catch (e2) { } }
     }
     // 注：api.message 只有两个参数（text,color），修正包装
     function say(text, color, icon) { try { api.message(text, color || '#FFFFFF'); } catch (e) { } }
@@ -740,11 +995,7 @@
       const t = now();
       if (t - lastSwing > 130) {
         lastSwing = t; swingSnd(heavy);
-        const ang = -0.85 + rnd() * 1.7, kind = rnd();
-        if (heavy) vfx({ type: 'slash', col: col, dur: 430, angle: ang, sweep: 2.6, size: 0.385, thick: 0.07 });
-        else if (kind < 0.4) vfx({ type: 'slash', col: col, dur: 340, angle: ang, sweep: 2.2, size: 0.3, thick: 0.045 });
-        else if (kind < 0.7) vfx({ type: 'cross', col: col, dur: 340, angle: ang, spread: 1.35, size: 0.3 });
-        else vfx({ type: 'thrust', col: col, dur: 300, dx: Math.cos(ang) * 0.9, dy: Math.sin(ang) * 0.35 - 0.15, len: 0.62, w: 0.026 });
+        try { avSlashVfx(g, key, ent); } catch (e) { }
       }
       if (ent && t - lastHit > 75) { lastHit = t; hitSnd(heavy); vfx({ type: 'burst', col: col, dur: 260, ox: (rnd() - 0.5) * 40, oy: (rnd() - 0.5) * 30 }); }
       if (ent && ent.pos) burst(g, ent.pos[0], ent.pos[1] + 1.1, ent.pos[2], col, 9, 0.2, 'critical');
@@ -773,7 +1024,7 @@
           if (blocked > 0) {
             ev.amount = (+ev.amount || 0) - blocked;
             if (!isSecond()) s.aegisCharge = Math.min(100, s.aegisCharge + blocked * 9);
-            vfx({ type: 'shield', col: COL.cyan, dur: 360 });
+            vfx({ type: 'shield', col: COL.cyan, dur: 360 }); try { g.player.avAction = 'guard'; g.player.avActionUntil = now() + 300; } catch (e) { }
             if (!isSecond() && s.aegisCharge >= 100) say('神盾充能已满！右键进入第二形态', '#7FE8FF');
           }
         }
@@ -1042,6 +1293,6 @@
     });
   
     // 调试/自检钩子（不参与游戏逻辑）
-    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu }; } catch (e) { }
+    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu, anim: ANIM, atkInfo: function () { try { return avAtkInfo(api.raw.game && api.raw.game.player); } catch (e) { return null; } } }; } catch (e) { }
   });
 })();
