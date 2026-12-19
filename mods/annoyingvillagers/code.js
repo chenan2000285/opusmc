@@ -559,6 +559,108 @@
       Player.prototype.__avAnim = true;
     }
     applyCombatAnim();
+
+    // ================= 村民 / Herobrine 战士 NPC（原版模组实体战斗的还原：剑士、神盾、长戟、死神、重锤、Null） =================
+    var AV_NPCS = {
+      swordsman: { cn: '剑士 Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 140, atk: 9, speed: 0.27 },
+      aegis:     { cn: '神盾 Herobrine', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_aegis', hp: 180, atk: 8, speed: 0.24 },
+      glaive:    { cn: '长戟 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 150, atk: 9, speed: 0.27 },
+      reaper:    { cn: '死神 Herobrine', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 200, atk: 12, speed: 0.25 },
+      sledge:    { cn: '重锤 Herobrine', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 220, atk: 14, speed: 0.22 },
+      null:      { cn: 'Null 战士', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 160, atk: 10, speed: 0.26 }
+    };
+    var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'] };
+    var AvNpc = null;
+    function initNpcSystem() {
+      if (typeof Mob === 'undefined' || typeof MOB_TYPES === 'undefined' || !MOB_TYPES) return;
+      if (!MOB_TYPES.av_npc) MOB_TYPES.av_npc = { cn: 'Herobrine 战士', hp: 140, w: 0.6, h: 1.95, speed: 0.26, model: 'steve', hostile: true, attack: 9, drops: [], scale: 0.9375 };
+      if (typeof MOB_TYPES.av_npc_villager === 'undefined') MOB_TYPES.av_npc_villager = { cn: '战斗村民', hp: 60, w: 0.6, h: 1.95, speed: 0.28, model: 'steve', hostile: true, attack: 5, drops: [], scale: 0.9375 };
+      class AvNpcCls extends Mob {
+        constructor(g, npcId, x, y, z) {
+          var isVillager = npcId === 'villager';
+          super(g, isVillager ? 'av_npc_villager' : 'av_npc', x, y, z);
+          var D = isVillager ? { cn: '战斗村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 60, atk: 5, speed: 0.28 } : AV_NPCS[npcId];
+          if (!D) D = AV_NPCS.swordsman;
+          this.npcId = npcId; this.npc = D;
+          this.T = Object.assign({}, this.T, { hp: D.hp, attack: D.atk, speed: D.speed, hostile: true, model: 'steve', drops: [] });
+          this.maxHealth = this.health = D.hp;
+          this.w = 0.6; this.h = 1.95; this.persistent = true;
+          this.heldId = (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[D.weapon] !== undefined) ? ITEM_KEY[D.weapon] : null;
+          this.avStyle = D.style; this.avCombo = 0; this.avIdx = 0; this.swingT = 0; this.swingDur = 6;
+          this.attackCd = 10; this.pitch = 0; this.headYaw = 0;
+          this.isAvNpc = true;
+        }
+        pose(a) {
+          var P = { head: { ry: this.headYaw || 0, rx: this.pitch || 0 }, body: { ry: 0, rx: 0 }, rarm: { rx: 0, ry: 0, rz: 0 }, larm: { rx: 0, ry: 0, rz: 0 }, rleg: { rx: 0 }, lleg: { rx: 0 } };
+          var st = ANIM.STYLES[this.avStyle];
+          if (this.swingT > 0 && st) {
+            var dur = this.swingDur || 6, t = clamp((dur - this.swingT + (a || 0)) / dur, 0, 1);
+            var v = ANIM.findFrames(st.list[this.avIdx % st.list.length], t);
+            ANIM.applyPose(P, v, this);
+            P.head.ry = (this.headYaw || 0) + (v[9] || 0) * (Math.PI / 180);
+            return P;
+          }
+          // 待机战斗架势 + 行走摆腿摆臂
+          var sw = Math.sin((this.limbSwing || 0) * 0.6662) * 0.9 * (this.limbAmt || 0);
+          ANIM.applyPose(P, ANIM.POSE.ready, this);
+          P.rarm.rx += sw * 0.35; P.larm.rx -= sw * 0.25;
+          P.rleg.rx = sw; P.lleg.rx = -sw;
+          P.head.ry = (this.headYaw || 0);
+          return P;
+        }
+        tick() {
+          var prev = this.swingT;
+          super.tick();
+          if (this.swingT > 0 && prev <= 0) {
+            // 新一次攻击：按 Java RigCombatStyle 的五段连击推进
+            var st = ANIM.STYLES[this.avStyle];
+            if (st) {
+              var idx = (this.avCombo || 0) % st.list.length;
+              this.avIdx = idx; this.swingDur = st.dur[idx]; this.swingT = st.dur[idx]; this.avCombo = (this.avCombo || 0) + 1;
+            }
+          }
+        }
+        die(src) {
+          if (!this._avDropped) {
+            this._avDropped = true;
+            try {
+              var g = this.game, drops = this.npcId === 'villager' ? ['av_diamond_longsword'] : AV_NPC_DROPS[this.npcId] || [];
+              for (var i = 0; i < drops.length; i++) { var k = 'annoyingvillagers_' + drops[i]; if (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[k] !== undefined) g.dropItem(this.pos[0], this.pos[1] + 0.6, this.pos[2], makeStack(ITEM_KEY[k], 1)); }
+              if (this.npcId !== 'villager') g.addXp ? g.addXp(40) : null;
+            } catch (e) { }
+          }
+          super.die(src);
+        }
+      }
+      AvNpc = AvNpcCls;
+    }
+    initNpcSystem();
+    function spawnAvNpc(g, npcId, x, y, z) {
+      if (!AvNpc) initNpcSystem();
+      if (!AvNpc || !g) return null;
+      var e = new AvNpc(g, npcId, x, y, z);
+      g.addEntity(e);
+      return e;
+    }
+    // 夜晚自然入侵：偶尔在玩家附近生成一队战斗村民 / Herobrine 战士（生存获取武器与材料的来源）
+    var _avSpawnCd = 0;
+    api.on('tick', function () {
+      try {
+        var g = live(); if (!g || !AvNpc) return;
+        if (--_avSpawnCd > 0) return; _avSpawnCd = 200;
+        var p = g.player; if (!p || g.mode === 'creative' && false) return;
+        var t = (g.worldTime || 0) % 24000, night = t > 13000 && t < 23000;
+        if (!night || Math.random() > 0.35) return;
+        var near = 0; for (var i = 0; i < g.entities.length; i++) if (g.entities[i] && g.entities[i].isAvNpc) near++;
+        if (near >= 4) return;
+        var a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 10;
+        var x = p.pos[0] + Math.cos(a) * r, z = p.pos[2] + Math.sin(a) * r;
+        var sy; try { sy = api.world.surfaceY(x, z); } catch (e) { }
+        if (sy === null || sy === undefined) sy = p.pos[1];
+        var ids = ['villager', 'villager', 'swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null'];
+        spawnAvNpc(g, ids[Math.floor(Math.random() * ids.length)], x + 0.5, sy + 1, z + 0.5);
+      } catch (e) { }
+    });
     // 攻击时的刀光/命中特效：与当前风格的连击段数对应（第一人称也看得到）
     function avSlashVfx(g, key, ent) {
       const p = g && g.player; if (!p) return;
@@ -1265,11 +1367,18 @@
     // ================= 命令 =================
     function itName(key) { for (const k in ITEMS) if (ITEMS[k].key === key) return ITEMS[k].cn || k; return key; }
     function resetCds() { const s = ST(); s.cd = {}; s.nullCharge = 0; s.aegisCharge = 0; s.awakenUntil = 0; s.secondUntil = 0; s.guardUntil = 0; return '所有技能冷却与充能已重置。'; }
-    api.command('av', { usage: '/av <skills|cd>', description: '烦人的村民：查看技能 / 重置冷却' }, function (args) {
+    api.command('av', { usage: '/av <skills|cd|npc [类型]>', description: '烦人的村民：查看技能 / 重置冷却 / 生成 NPC' }, function (args) {
       const g = live(); if (!g) return '只能在单人世界里用。';
       const sub = String((args && args[0]) || 'skills').toLowerCase();
       if (sub === 'kit') return '已移除免费领取装备：武器和护甲需要在生存模式里按配方合成，或击败 Herobrine 相关怪物掉落获得。';
       if (sub === 'cd') return resetCds();
+      if (sub === 'npc') {
+        var who = String((args && args[1]) || 'swordsman').toLowerCase();
+        if (who === 'villager') { var e0 = spawnAvNpc(g, 'villager', g.player.pos[0] + 2, g.player.pos[1], g.player.pos[2]); return e0 ? '已生成 1 名战斗村民（掉落钻石长剑）。' : '生成失败。'; }
+        if (!AV_NPCS[who]) return '未知 NPC：' + who + '（可用：' + Object.keys(AV_NPCS).join(' / ') + ' / villager）';
+        var e = spawnAvNpc(g, who, g.player.pos[0] + 2, g.player.pos[1], g.player.pos[2]);
+        return e ? '已生成 ' + AV_NPCS[who].cn + '（击败后掉落 ' + AV_NPCS[who].weapon.replace('annoyingvillagers_', '') + '）。' : '生成失败。';
+      }
       const names = [];
       for (const k in SK) names.push(itName(k) + '·' + SK[k].name);
       return '技能武器（' + names.length + ' 把）：' + names.join(' / ');
@@ -1282,6 +1391,6 @@
     });
   
     // 调试/自检钩子（不参与游戏逻辑）
-    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu, anim: ANIM, atkInfo: function () { try { return avAtkInfo(api.raw.game && api.raw.game.player); } catch (e) { return null; } } }; } catch (e) { }
+    try { if (typeof window !== 'undefined') window.__av = { SK: SK, SP: SP, cast: cast, ST: ST, fx: fx, heldKey: heldKey, spawnNpc: spawnAvNpc, NPC: AV_NPCS, getRects: function () { return btnRects.slice(); }, openModMenu: openModMenu, anim: ANIM, atkInfo: function () { try { return avAtkInfo(api.raw.game && api.raw.game.player); } catch (e) { return null; } } }; } catch (e) { }
   });
 })();
