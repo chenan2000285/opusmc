@@ -22,6 +22,11 @@ const SUPA = {
       if (raw) Object.assign(this.st, JSON.parse(raw));
       this.lastUser = localStorage.getItem('mcjs:lastuser') || '';
     } catch (e) { /* 忽略 */ }
+    try {
+      const self = this;
+      setTimeout(function () { try { self.logIp('visit'); } catch (e) { } }, 2500);
+      setInterval(function () { try { if (self.loggedIn) self.logIp('heartbeat'); } catch (e) { } }, 10 * 60 * 1000);
+    } catch (e) { }
   },
   persist() { try { localStorage.setItem('mcjs:supa', JSON.stringify(this.st)); } catch (e) { /* 忽略 */ } },
   clear() {
@@ -35,6 +40,22 @@ const SUPA = {
   },
 
   // 有 refresh token 就静默续期；只有真的过期才清空，网络错误不清
+  // 登录/访问 IP 记录（写入 mc_ip_logs，用于封禁时追查；失败静默不影响游戏）
+  _deviceId() {
+    try { let d = localStorage.getItem('mcjs:devid'); if (!d) { d = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('mcjs:devid', d); } return d; } catch (e) { return 'unknown'; }
+  },
+  async logIp(tag) {
+    try {
+      if (this._ipLogging) return; this._ipLogging = true;
+      let ip = '', country = '';
+      try { const r = await fetch('https://api.ipify.org?format=json'); const j = await r.json(); ip = j && j.ip || ''; } catch (e) { }
+      if (!ip) { try { const r2 = await fetch('https://api64.ipify.org?format=json'); const j2 = await r2.json(); ip = j2 && j2.ip || ''; } catch (e) { } }
+      if (typeof window !== 'undefined' && window.SUPA_PUBLIC_IP) ip = window.SUPA_PUBLIC_IP;
+      const row = { username: this.st.name || null, user_id: this.st.uid || null, ip: ip || null, country: country || null, user_agent: (navigator && navigator.userAgent || '').slice(0, 300), device_id: this._deviceId(), page: (tag || location.href || '').slice(0, 300) };
+      await fetch(this.url + '/rest/v1/mc_ip_logs', { method: 'POST', headers: { apikey: this.anon, Authorization: 'Bearer ' + (this.st.token || this.anon), 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(row) });
+      this._ipLogging = false;
+    } catch (e) { this._ipLogging = false; }
+  },
   async restore() {
     if (!this.st.refresh) return false;
     if (this.st.token && Date.now() - this.st.at < 45 * 60 * 1000) return true;
@@ -133,6 +154,7 @@ const SUPA = {
     }
     if (!d || !d.access_token) throw new Error('登录失败');
     this.applySession(d);
+    try { this.logIp('login'); } catch (e) { }
     return d;
   },
 
