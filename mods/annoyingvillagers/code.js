@@ -130,6 +130,7 @@ ${body}`;
         for (const nm in SH) ModExt.registerShader(nm, { fs: SH[nm] });
         if (typeof AV_SHADERS !== 'undefined') for (const fn in AV_SHADERS) { if (/\.fsh$/.test(fn)) { const nm = fn.split('/').pop().replace(/\.fsh$/, ''); if (!ModExt.shaders.has(nm)) ModExt.registerVanillaShader(nm, AV_SHADERS[fn]); } }
         try { window.__avEngine = ModExt; if (typeof api !== 'undefined' && api && !api.modExt) api.modExt = ModExt; } catch (e) { }
+        window.avSpeechCaption = function (name, tSec) { try { var sp = (typeof AV_SPEECH !== 'undefined') ? AV_SPEECH[name] : null; if (!sp) return null; for (var i = 0; i < sp.caps.length; i++) { var c = sp.caps[i]; if (tSec >= c.start && tSec <= c.end) return c.key; } } catch (e) { } return null; };
         window.avShader = function (nm, dur, col, intensity) { try { return ModExt.playShader(nm, { dur: dur || 600, col: col || [0.45, 0.9, 1.0], intensity: intensity != null ? intensity : 0.6 }); } catch (e) { return false; } };
       }
     } catch (e) { }
