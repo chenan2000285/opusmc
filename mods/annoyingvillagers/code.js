@@ -796,7 +796,69 @@
         } catch (e) { return null; }
       }
       // Boss 专属技能（剑士/神盾/长戟/死神/重锤/暗影/Null），与原版各实体武器能力对应的简化版实体效果
+      // 每个 Boss 的多技能循环（对照 Java 各 BossEntity 的多个技能；新技能：召唤小弟/瞬移突刺/弹幕新星/陨石雨/传送门）
+      var AV_BOSS_SKILLS = {
+        swordsman: ['swordsman', 'dash_strike', 'nova', 'swordsman'],
+        aegis: ['aegis', 'guard_burst', 'summon_shield', 'aegis'],
+        glaive: ['glaive', 'glaive_volley', 'dash_strike', 'glaive'],
+        reaper: ['reaper', 'meteor', 'summon_clones', 'reaper'],
+        sledge: ['sledge', 'quake_ring', 'meteor', 'sledge'],
+        shadow: ['shadow', 'summon_clones', 'dash_strike', 'shadow'],
+        null: ['null', 'dash_strike', 'nova', 'null'],
+        elite: ['swordsman', 'dash_strike', 'dash_strike', 'nova', 'summon_clones'],
+        armored: ['aegis', 'guard_burst', 'quake_ring', 'summon_shield'],
+        greg: ['sledge', 'quake_ring', 'meteor', 'summon_clones'],
+        transporter: ['glaive', 'teleport_portal', 'dash_strike', 'summon_clones'],
+        herobrine7: ['reaper', 'meteor', 'dash_strike', 'nova', 'summon_clones'],
+        colossus: ['sledge', 'quake_ring', 'meteor', 'guard_burst'],
+        watcher: ['shadow', 'nova', 'dash_strike', 'dash_strike'],
+        warden: ['sledge', 'quake_ring', 'guard_burst', 'summon_minions'],
+        avwarden: ['sledge', 'quake_ring', 'guard_burst', 'nova', 'summon_minions'],
+        colossus2: ['sledge', 'quake_ring', 'meteor', 'guard_burst', 'summon_minions'],
+        watcher2: ['shadow', 'nova', 'dash_strike', 'summon_clones']
+      };
+      function avHurtPlayer(target, d, knock, self) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: knock ? self.pos : undefined }); } catch (e) { } }
+      function avBossExtra(g, self, kind, target) {
+        var px = target.pos[0], py = target.pos[1], pz = target.pos[2], sx = self.pos[0], sy = self.pos[1], sz = self.pos[2];
+        var V = COL.violet || [190, 120, 255], C = COL.crimson || [255, 70, 90], K = COL.dark || [20, 20, 26];
+        var dist = Math.hypot(px - sx, pz - sz);
+        var spawnMin = function (id) { try { var a = Math.random() * 6.283, r = 2 + Math.random() * 2, mx = sx + Math.cos(a) * r, mz = sz + Math.sin(a) * r; spawnAvFx(g, mx, sy + 1, mz, 'portal', 50, 'annoyingvillagers_hv_transporter_fragment'); spawnAvNpc(g, id, mx, sy, mz); var e = g.entities[g.entities.length - 1]; if (e && e.isAvNpc) { e._target = target; e.ally = 0; } return e; } catch (e) { return null; } };
+        switch (kind) {
+          case 'dash_strike': { // 瞬移突刺：闪到玩家身后+斩击+刀光
+            var yaw = target.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+            burst(g, sx, sy + 1, sz, K, 14, 0.25, 'portal');
+            self.pos[0] = px - fx * 2.2; self.pos[1] = py; self.pos[2] = pz - fz * 2.2;
+            avHurtPlayer(target, 9 + (self._avPhase2 ? 4 : 0), true, self);
+            vfx({ type: 'slash', col: C, dur: 320 }); vfxImg('vfx/entities/void_slash.png', { dur: 340, size: 0.5, angle: 0.3, a: 0.9 });
+            burst(g, px, py + 1, pz, C, 18, 0.28, 'critical'); sndAv('teleport.ogg', 0.8); break; }
+          case 'nova': { // 环状弹幕新星
+            var n = 8, base = Math.random() * 6.283;
+            for (var i = 0; i < n; i++) { var a = base + i * 6.283 / n; var vx = Math.cos(a) * 1.0, vz = Math.sin(a) * 1.0; try { var pj = new AvProjectile(g, sx + vx * 0.6, sy + 1.4, sz + vz * 0.6, [vx, 0, vz], self, 'annoyingvillagers_hv_shadow_obsidian_sword', { dmg: 4, aoe: 7, r: 2.0, speed: 0.55, life: 44, trail: V, col: V, ptype: 'portal', snd: 'avlib/ender_shot.ogg' }); g.addEntity(pj); } catch (e) { } }
+            burst(g, sx, sy + 1.4, sz, V, 24, 0.3, 'portal'); vfxImg('vfx/entities/portal.png', { dur: 420, size: 0.45, angle: 0, spin: 0.6, a: 0.7 }); vfx({ type: 'flash', col: V, dur: 360, a: 0.25 }); sndAv('ender_shot.ogg', 0.8); break; }
+          case 'meteor': { // 陨石雨
+            for (var m = 0; m < 4; m++) { var ma = Math.random() * 6.283, mr = Math.random() * 4, mx = px + Math.cos(ma) * mr, mz = pz + Math.sin(ma) * mr; try { g.addEntity(new AvProjectile(g, mx, py + 11 + m * 1.3, mz, [(px - mx) * 0.05, -1.0, (pz - mz) * 0.05], self, 'annoyingvillagers_hv_herobrine_ender_eye', { dmg: 4, aoe: 8, r: 2.4, burn: true, trail: [255, 140, 40], col: [255, 140, 40], ptype: 'flame', snd: 'avlib/ender_shot.ogg' })); } catch (e) { } }
+            for (var q = 0; q < 8; q++) { var qa = Math.random() * 6.283, qr = Math.random() * 5; burst(g, px + Math.cos(qa) * qr, py + 5, pz + Math.sin(qa) * qr, [255, 130, 40], 14, 0.35, 'flame'); }
+            vfxImg('vfx/entities/dragon_thunder.png', { dur: 520, size: 0.75, angle: 0, a: 0.75 }); vfx({ type: 'flash', col: [255, 120, 40], dur: 500, a: 0.35 }); sndAv('ground_slam1.ogg', 0.9); break; }
+          case 'summon_clones': { var c = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && (g.entities[z].npcId === 'shadowclone' || g.entities[z].npcId === 'lowclone')) c++; var lim = self._avPhase2 ? 5 : 3; for (var w = c; w < Math.min(lim, c + 2); w++) spawnMin(Math.random() < 0.5 ? 'shadowclone' : 'lowclone'); sndAv('portal_summon.ogg', 0.7); break; }
+          case 'summon_minions': { var d2 = 0; for (var z2 = 0; z2 < g.entities.length; z2++) if (g.entities[z2] && g.entities[z2].isAvNpc && g.entities[z2] !== self && g.entities[z2].npcId !== 'villager') d2++; for (var w2 = 0; w2 < 2 && d2 < 7; w2++) { spawnMin(pick(['lowclone', 'shadowclone', 'nullskeleton', 'infectedplayer'])); d2++; } sndAv('portal_summon.ogg', 0.75); break; }
+          case 'summon_shield': { self.health = Math.min(self.maxHealth, self.health + 40); for (var k = 0; k < 18; k++) { var ka = k * 0.349; burst(g, sx + Math.cos(ka) * 1.8, sy + 1, sz + Math.sin(ka) * 1.8, [255, 220, 110], 6, 0.28, 'end_rod'); } vfx({ type: 'flash', col: [255, 220, 110], dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.75); break; }
+          case 'guard_burst': { if (dist < 8) avHurtPlayer(target, 10, true, self); for (var b = 0; b < 24; b++) { var ba = b * 0.2618; burst(g, sx + Math.cos(ba) * 2.2, sy + 1, sz + Math.sin(ba) * 2.2, V, 8, 0.3, 'portal'); } vfx({ type: 'crack', col: V, dur: 520 }); vfx({ type: 'flash', col: V, dur: 320, a: 0.25 }); sndAv('ground_slam1.ogg', 0.85); break; }
+          case 'quake_ring': { for (var r2 = 0; r2 < 3; r2++) avShoot(g, self, 'annoyingvillagers_hv_obsidian_sledgehammer', { dmg: 5, aoe: 11, r: 3.0, speed: 0.6 + r2 * 0.15, kb: true, trail: [150, 140, 130], col: [150, 140, 130], ptype: 'poof', snd: 'avlib/ground_slam1.ogg' }); for (var j2 = 0; j2 < 24; j2++) { var aj2 = j2 * 0.2618; burst(g, sx + Math.cos(aj2) * 3, sy + 0.2, sz + Math.sin(aj2) * 3, [150, 140, 130], 8, 0.35, 'poof'); } if (dist < 10) avHurtPlayer(target, 9, true, self); vfx({ type: 'crack', col: [150, 140, 130], dur: 650 }); sndAv('ground_slam1.ogg', 1.0); break; }
+          case 'glaive_volley': { for (var gv = 0; gv < 3; gv++) avShoot(g, self, 'annoyingvillagers_hv_ender_glaive', { dmg: 4, aoe: 8, r: 2.4, speed: 1.05 + gv * 0.08, trail: V, col: V, ptype: 'portal', snd: 'avlib/ender_shot.ogg', vfx: { type: 'slash', col: V, dur: 320 } }); vfxImg('vfx/entities/void_slash.png', { dur: 360, size: 0.5, angle: -0.3, a: 0.9 }); sndAv('teleport.ogg', 0.6); break; }
+          case 'teleport_portal': { // 瞬移+传送门召唤
+            spawnAvFx(g, px + 2, py + 1, pz + 2, 'portal', 90, 'annoyingvillagers_hv_transporter_fragment'); spawnAvFx(g, sx, sy + 1, sz, 'portal', 60, 'annoyingvillagers_hv_transporter_fragment');
+            self.pos[0] = px + (Math.random() - 0.5) * 4; self.pos[2] = pz + (Math.random() - 0.5) * 4;
+            if (Math.random() < 0.6) spawnMin('lowclone'); vfxImg('vfx/entities/portal.png', { dur: 520, size: 0.55, angle: 0, spin: 0.5, a: 0.75 }); sndAv('teleport.ogg', 0.9); break; }
+        }
+      }
       function avBossAbility(g, self, target) {
+        var set = AV_BOSS_SKILLS[self.npcId];
+        if (set && set.length) {
+          var k = (self._avSkillIdx = (self._avSkillIdx || 0) + 1) % set.length;
+          var kind = set[k];
+          if (kind !== set[k]) { /* noop */ }
+          if (kind && kind !== (self.npc.ability || self.npcId)) { avBossExtra(g, self, kind, target); return; }
+        }
         var px = target.pos[0], py = target.pos[1], pz = target.pos[2];
         var V = COL.violet || [190, 120, 255], K = COL.dark || [20, 20, 26], G = [255, 210, 90];
         var hurtP = function (d, k) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: k ? self.pos : undefined }); } catch (e) { } };
@@ -976,11 +1038,12 @@
               var pt = this.game.player;
               var canGod = this.npcId === 'herobrine';
               var canBoss = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'shadow', 'null', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'colossus', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton'].indexOf(this.npcId) >= 0;
+              if (AV_BOSS_SKILLS[this.npcId]) canBoss = true;
               if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 24) {
                 if (canGod || canBoss) {
                   this.castKind = canGod ? 'god' : 'boss';
                   this.castTotal = this.castT = canGod ? 32 : 24;
-                  this.castCd = canGod ? 140 : (this.npcId === 'reaper' ? 160 : 130);
+                  this.castCd = canGod ? 140 : ((this.npcId === 'reaper' ? 160 : 130) * (this._avPhase2 ? 0.7 : 1) | 0);
                   sndHv('portal_summon.ogg', 0.55, canGod ? 0.8 : 1.1); if (rnd() < 0.35) { try { sndHv(pick(['herobrine_arrive.ogg', 'greg_requesting_assistance.ogg', 'self_requesting_assistance.ogg']), 0.5, 1.0); } catch (e) { } }
                 }
               }
@@ -1001,7 +1064,7 @@
             try {
               var g = this.game, drops = this.npcId === 'villager' ? ['av_diamond_longsword'] : (AV_NPC_DROPS[this.npcId] || ((this.npc && this.npc.weapon) ? [this.npc.weapon.replace('annoyingvillagers_', '')] : []));
               for (var i = 0; i < drops.length; i++) { var k = 'annoyingvillagers_' + drops[i]; if (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[k] !== undefined) g.dropItem(this.pos[0], this.pos[1] + 0.6, this.pos[2], makeStack(ITEM_KEY[k], 1)); }
-              if (this.npcId !== 'villager') g.addXp ? g.addXp(40) : null;
+              if (this.npcId !== 'villager') g.addXp ? g.addXp(Math.max(40, Math.round((this.maxHealth || 160) * 0.3))) : null;
             } catch (e) { }
           }
           super.die(src);
