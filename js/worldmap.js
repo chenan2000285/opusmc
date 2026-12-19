@@ -3,12 +3,45 @@
 // 贴图取自原版 Xaero's World Map / Minimap jar；手机支持点按、拖动、双指缩放和屏幕按钮
 (function () {
   if (typeof UI === 'undefined' || !UI.prototype.drawHUD || UI.prototype.__xaeroMap) return;
-  const KEY = 'opusmc-xaero-map-v1';
+  const KEY = 'opusmc-xaero-map-v2';
   const S = { open: false, zoom: 2, cx: 0, cz: 0, drag: null, pinch: null, pts: {}, dirty: false, waypoints: [], lastSave: 0, rect: null, buttons: [] };
   try { const d = JSON.parse(localStorage.getItem(KEY) || '{}'); if (d && d.pts) { S.pts = d.pts; S.waypoints = d.waypoints || []; } } catch (e) { }
   function save() { try { const keys = Object.keys(S.pts); if (keys.length > 60000) { const cut = keys.slice(0, keys.length - 60000); for (const k of cut) delete S.pts[k]; } localStorage.setItem(KEY, JSON.stringify({ pts: S.pts, waypoints: S.waypoints })); } catch (e) { } }
+  const MAP_SCREEN = {
+    isMap: true,
+    draw() { },
+    mouseDown() { }, mouseUp() { }, mouseMove() { }, wheel() { },
+    key(ui, ev) {
+      const g = (typeof game !== 'undefined') ? game : null, code = ev.code;
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+      if (S._openEv === ev) return true;
+      if (code === 'KeyM' || code === 'Escape') { closeMap(g); return true; }
+      if (code === 'Equal' || code === 'NumpadAdd') { S.zoom = Math.min(20, S.zoom * 1.25); return true; }
+      if (code === 'Minus' || code === 'NumpadSubtract') { S.zoom = Math.max(0.35, S.zoom / 1.25); return true; }
+      if (code === 'KeyR' && g && g.player) { S.cx = g.player.pos[0]; S.cz = g.player.pos[2]; S.zoom = 2.2; return true; }
+      return true;
+    },
+    close() { }
+  };
+  function openMap(g) {
+    if (!g || !g.player || (g.ui.screen && g.ui.screen !== MAP_SCREEN)) return;
+    S.open = true; S.cx = g.player.pos[0]; S.cz = g.player.pos[2];
+    S.prevNoLock = g.noLockPause; g.noLockPause = true;
+    g.ui.screen = MAP_SCREEN;
+    try { g.releasePointer && g.releasePointer(); } catch (e) { }
+  }
+  function closeMap(g) {
+    S.open = false; S.drag = null; S.pinch = null;
+    if (g) {
+      if (g.ui.screen === MAP_SCREEN) g.ui.screen = null;
+      const prev = S.prevNoLock, touch = (typeof touchOn === 'function') && touchOn(g);
+      g.noLockPause = true;
+      if (!touch) { try { g.capturePointer && g.capturePointer(); } catch (e) { } }
+      clearTimeout(S._nlT); S._nlT = setTimeout(function () { if (!S.open && g.ui.screen !== MAP_SCREEN) g.noLockPause = prev; }, 1500);
+    }
+  }
   const wkey = (g) => { try { return String((g.worldMeta && (g.worldMeta.name || g.worldMeta.seed)) || g.seed || g.dim || 'w'); } catch (e) { return 'w'; } };
-  function fullKey(g, x, y, z) { return wkey(g) + '|' + (g.dim || 'overworld') + '|' + x + ',' + z; }
+  function fullKey(g, x, z) { return wkey(g) + "|" + (g.dim || "overworld") + "|" + x + "," + z; }
   function blockColor(r, id, key) {
     const B = typeof BLOCKS !== 'undefined' ? BLOCKS[id] : null; if (!B) return '#707070';
     if (B.tint === 'grass') return '#6FA84A';
@@ -30,8 +63,8 @@
     return '#808080';
   }
   const cacheCol = new Map();
-  function surf(g, x, z) {
-    const w = g.world, p = g.player, y0 = Math.floor(p.pos[1]) + 10, y1 = Math.max(-60, Math.floor(p.pos[1]) - 10);
+  function surf(g, x, z, up, dn) {
+    const w = g.world, p = g.player, y0 = Math.floor(p.pos[1]) + (up === undefined ? 24 : up), y1 = Math.max(-64, Math.floor(p.pos[1]) - (dn === undefined ? 20 : dn));
     for (let y = y0; y >= y1; y--) {
       const id = w.getBlock(x, y, z); if (!id) continue;
       const B = BLOCKS[id]; if (!B || !B.solid) continue;
@@ -44,11 +77,36 @@
     const s = surf(g, x, z); if (!s) return null;
     let col = cacheCol.get(s.id); if (!col) { col = blockColor(g.renderer, s.id, s.key); cacheCol.set(s.id, col); }
     // 高度阴影，使地形有拟真起伏
-    S.pts[k] = [x, z, col, s.y]; S.dirty = true; return S.pts[k];
+    S.pts[k] = [x, z, s.id, s.y]; S.dirty = true; return S.pts[k];
   }
   function hexToRgb(c) { if (c[0] === '#') return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; const m = c.match(/\d+/g); return m ? [+m[0], +m[1], +m[2]] : [128, 128, 128]; }
   const rgbCache = new Map();
   function rgbOf(c) { let v = rgbCache.get(c); if (!v) { v = hexToRgb(c); rgbCache.set(c, v); } return v; }
+  // 用方块原版顶面贴图绘制地图（高度越暗/越亮的立体阴影）
+  const tileCache = new Map();
+  function tileCv(r, id, shade) {
+    const B = BLOCKS[id]; if (!B || !B.tex) return null;
+    const layer = B.tex.length >= 4 ? B.tex[3] : B.tex[0]; if (layer === undefined || layer < 0) return null;
+    const tk = layer + '|' + shade + '|' + (B.tint || '');
+    let cv = tileCache.get(tk); if (cv) return cv;
+    if (!r || !r.tileData || (layer + 1) * 1024 > r.tileData.length) return null;
+    cv = document.createElement('canvas'); cv.width = 16; cv.height = 16;
+    const cx = cv.getContext('2d'), img = cx.createImageData(16, 16), d = img.data, td = r.tileData, o = layer * 1024;
+    const mul = [0.72, 0.84, 1.0, 1.1, 0.92][shade % 5] || 1, tint = B.tint === 'grass';
+    let aR = 0, aG = 0, aB = 0, an = 0;
+    for (let i = 0; i < 256; i++) if (td[o + i * 4 + 3] >= 128) { aR += td[o + i * 4]; aG += td[o + i * 4 + 1]; aB += td[o + i * 4 + 2]; an++; }
+    if (!an) return null;
+    aR /= an; aG /= an; aB /= an;
+    for (let i = 0; i < 256; i++) {
+      const a = td[o + i * 4 + 3];
+      let R, G, Bb;
+      if (a >= 128) { R = td[o + i * 4]; G = td[o + i * 4 + 1]; Bb = td[o + i * 4 + 2]; }
+      else { R = aR; G = aG; Bb = aB; }
+      if (tint) { R *= 0.58; G *= 0.86; Bb *= 0.42; }
+      d[i * 4] = Math.min(255, R * mul); d[i * 4 + 1] = Math.min(255, G * mul); d[i * 4 + 2] = Math.min(255, Bb * mul); d[i * 4 + 3] = 255;
+    }
+    cx.putImageData(img, 0, 0); tileCache.set(tk, cv); return cv;
+  }
   // 小地图实时采样（32x32 格）
   let miniCv = null, miniT = 0;
   function drawMini(ui, g, p, c) {
@@ -59,9 +117,9 @@
     if (now - miniT > 120) {
       const x0 = Math.floor(p.pos[0]), z0 = Math.floor(p.pos[2]), cx2 = miniCv.getContext('2d'), img = cx2.createImageData(32, 32), d = img.data, step = 2;
       for (let jz = 0; jz < 32; jz++) for (let jx = 0; jx < 32; jx++) {
-        const wx = x0 + (jx - 16) * step, wz = z0 + (jz - 16) * step, s = surf(g, wx, wz);
+        const wx = x0 + (jx - 16) * step, wz = z0 + (jz - 16) * step, s = surf(g, wx, wz, 14, 10);
         let rgb = [40, 44, 52];
-        if (s && s.id) { let col = cacheCol.get(s.id); if (!col) { col = blockColor(g.renderer, s.id, s.key); cacheCol.set(s.id, col); } rgb = rgbOf(col); const sh = 0.82 + ((s.y + wz * 0.03) % 5) * 0.05; rgb = rgb.map((v) => Math.min(255, v * sh)); }
+        if (s && s.id) { let col = cacheCol.get(s.id); if (!col) { col = blockColor(g.renderer, s.id, s.key); cacheCol.set(s.id, col); } rgb = rgbOf(col); const sh = 0.86 + ((s.y + 50) % 5) * 0.045; rgb = rgb.map((v) => Math.min(255, v * sh)); }
         const o = (jz * 32 + jx) * 4; d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = 255;
       }
       cx2.putImageData(img, 0, 0); miniT = now;
@@ -93,17 +151,24 @@
     // 地块：只画视野内缓存的 4 格单元
     const spanX = Math.ceil(W / 2 / z) + 8, spanZ = Math.ceil(H / 2 / z) + 8;
     c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
-    const pxCell = Math.max(1, 4 * z);
-    const x0 = Math.floor((S.cx - spanX) / 4) * 4, z0 = Math.floor((S.cz - spanZ) / 4) * 4, x1 = S.cx + spanX, z1 = S.cz + spanZ;
-    for (let wz = z0; wz <= z1; wz += 4) for (let wx = x0; wx <= x1; wx += 4) {
-      const e = S.pts[wkey(g) + '|' + (g.dim || 'overworld') + '|' + wx + ',' + wz];
-      if (e) {
-        const rgb = rgbOf(e[2]), y = e[3] || 64, sh = 0.85 + Math.max(-0.15, Math.min(0.25, Math.sin((y % 7) / 7 * 3.14) * 0.1 + 0.1));
-        c.fillStyle = 'rgb(' + Math.min(255, rgb[0] * sh | 0) + ',' + Math.min(255, rgb[1] * sh | 0) + ',' + Math.min(255, rgb[2] * sh | 0) + ')';
-        const sx = Math.floor(cx + (wx - S.cx) * z), sy = Math.floor(cy + (wz - S.cz) * z);
-        c.fillRect(sx, sy, Math.ceil(pxCell) + 1, Math.ceil(pxCell) + 1);
+    const pxCell = Math.max(1, 2 * z);
+    const x0 = S.cx - spanX, z0 = S.cz - spanZ, x1 = S.cx + spanX, z1 = S.cz + spanZ;
+    const pref = wkey(g) + '|' + (g.dim || 'overworld') + '|', sz = Math.ceil(pxCell) + 1;
+    for (const k of Object.keys(S.pts)) {
+      if (k.indexOf(pref) !== 0) continue;
+      const e = S.pts[k]; if (!e) continue;
+      const wx = e[0], wz = e[1]; if (wx < x0 || wx > x1 || wz < z0 || wz > z1) continue;
+      const sx = Math.floor(cx + (wx - S.cx) * z), sy = Math.floor(cy + (wz - S.cz) * z);
+      const y = e[3] || 64, sh = ((y % 5) + 5) % 5;
+      const tc = tileCv(g.renderer, e[2], sh);
+      if (tc) c.drawImage(tc, sx, sy, sz, sz);
+      else {
+        const B = BLOCKS[e[2]], col = cacheCol.get(e[2]) || blockColor(g.renderer, e[2], B && B.key || '');
+        const rgb = rgbOf(col); c.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'; c.fillRect(sx, sy, sz, sz);
       }
     }
+    // 已探索区域的柔和边缘暗角
+    c.fillStyle = 'rgba(0,0,0,0)'; c.fillRect(0, 0, 0, 0);
     // 网格暗纹（让地形更拟真）
     c.strokeStyle = 'rgba(0,0,0,0.08)'; c.lineWidth = 1;
     // 路径点（含死亡墓碑点）
@@ -132,7 +197,7 @@
     mkBtn('−', bx0, by0 + (bs + gap), bs, bs, () => { S.zoom = Math.max(0.35, S.zoom / 1.35); });
     mkBtn('回中', bx0 - (bs + gap), by0 + bs + gap, bs + 8, bs, () => { S.cx = p.pos[0]; S.cz = p.pos[2]; S.zoom = 2.2; });
     mkBtn('标记', bx0 - (bs + gap) * 2 - 8, by0 + bs + gap, bs + 8, bs, () => { S.waypoints.push({ x: Math.round(S.cx), z: Math.round(S.cz), name: '路径点 ' + (S.waypoints.length + 1) }); save(); });
-    mkBtn('关闭', 10, 38, 52, 34, () => { S.open = false; });
+    mkBtn('关闭', 10, 38, 52, 34, () => { closeMap(g); });
     // 比例尺与缩放提示
     Font.draw(c, '缩放 ' + S.zoom.toFixed(1) + 'x  ·  拖动平移 / 双指缩放', 12, H - 18, '#B8C4D8');
     c.restore();
@@ -145,17 +210,17 @@
     try {
       if (!this.screen) drawMini(this, g, p, c);
       if (S.open) drawFull(this, g, p, c);
-    } catch (e) { try { c.restore(); } catch (x) { } }
+    } catch (e) { try { c.restore(); } catch (x) { } if (window.console) console.warn('xaero map err', e && e.message); }
     return ret;
   };
   // 输入：点小地图打开；全屏内拖动、滚轮、双指缩放、按钮
   const cv = () => { try { return (typeof game !== 'undefined' && game.ui && game.ui.canvas) || document.querySelector('canvas'); } catch (e) { return document.querySelector('canvas'); } };
-  function guiPos(e, c) { const r = c.getBoundingClientRect(), ui = game.ui, k = ui.dpr / ui.scale; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; }
+  function guiPos(e, c) { const r = c.getBoundingClientRect(), ui = game.ui; return { x: (e.clientX - r.left) * ui.w / r.width, y: (e.clientY - r.top) * ui.h / r.height }; }
   window.addEventListener('pointerdown', function (e) {
-    const g = typeof game !== 'undefined' ? game : null; if (!g || g.state !== 'play' || g.ui.screen || g.net) return;
+    const g = typeof game !== 'undefined' ? game : null; if (!g || g.state !== 'play' || (g.ui.screen && g.ui.screen !== MAP_SCREEN) || g.net) return;
     const c = cv(), q = guiPos(e, c);
     if (!S.open) {
-      const r = g.ui.__mmRect; if (r && q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h) { S.open = true; S.cx = g.player.pos[0]; S.cz = g.player.pos[2]; e.preventDefault(); e.stopImmediatePropagation(); }
+      const r = g.ui.__mmRect; if (r && q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h) { openMap(g); e.preventDefault(); e.stopImmediatePropagation(); }
       return;
     }
     e.preventDefault(); e.stopImmediatePropagation();
@@ -186,11 +251,9 @@
   }, { capture: true, passive: false });
   window.addEventListener('touchend', function (e) { if (!e.touches || e.touches.length < 2) S.pinch = null; }, { capture: true });
   window.addEventListener('keydown', function (e) {
-    const g = typeof game !== 'undefined' ? game : null; if (!g || g.state !== 'play' || g.ui.screen || g.net) return;
-    if (e.code === 'KeyM') { S.open = !S.open; if (S.open) { S.cx = g.player.pos[0]; S.cz = g.player.pos[2]; } e.preventDefault(); }
-    else if (e.code === 'Escape' && S.open) { S.open = false; e.preventDefault(); }
-    else if (S.open && (e.code === 'Equal' || e.code === 'NumpadAdd')) S.zoom = Math.min(20, S.zoom * 1.25);
-    else if (S.open && e.code === 'Minus') S.zoom = Math.max(0.35, S.zoom / 1.25);
+    const g = typeof game !== 'undefined' ? game : null;
+    if (!g || g.state !== 'play' || g.ui.screen || g.net) return;
+    if (e.code === 'KeyM' && !e.repeat) { S._openEv = e; openMap(g); e.preventDefault(); }
   });
   // 探索记录
   let lastRec = 0;
@@ -199,13 +262,13 @@
     const g = this.game, p = g && g.player;
     if (g && g.state === 'play' && p && !g.net && !this.screen) {
       const now = performance.now();
-      if (now - lastRec > 250) {
-        lastRec = now; const x0 = Math.floor(p.pos[0]), z0 = Math.floor(p.pos[2]), R = 28, step = 4;
-        for (let dz = -R; dz <= R; dz += step) for (let dx = -R; dx <= R; dx += step) sample(g, Math.floor((x0 + dx) / 4) * 4, Math.floor((z0 + dz) / 4) * 4, step);
+      if (now - lastRec > 300) {
+        lastRec = now; const x0 = Math.floor(p.pos[0]), z0 = Math.floor(p.pos[2]), R = 56, step = 2;
+        for (let dz = -R; dz <= R; dz += step) for (let dx = -R; dx <= R; dx += step) sample(g, Math.floor((x0 + dx) / 2) * 2, Math.floor((z0 + dz) / 2) * 2, step);
         if (S.dirty && now - S.lastSave > 5000) { S.dirty = false; S.lastSave = now; save(); }
       }
     }
     return _hudRec.apply(this, arguments);
   };
-  UI.prototype.__xaeroMap = true;
+  UI.prototype.__xaeroMap = true; window.__xaero = S;
 })();
