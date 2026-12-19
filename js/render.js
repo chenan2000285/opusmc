@@ -1931,6 +1931,20 @@ void main(){ vec4 t = texture(u_tex, v_uv); o = t * vec4(1.0, 1.0, 1.0, v_a); }`
     this.drawBE(b, Math.max(0, st), 0, 0, 0, L, e, { vp, base: b0 });
   }
   // vanilla item model for an item id: { model, gen, mesh } (mesh = block geometry lit like the world)
+  // 从原版 sword_trails begin_pos/end_pos 生成三维刀光条带（左右各拉出一定宽度形成矩形截面）
+  swordTrailVerts(name, width) {
+    const D = (typeof AV_SWORD_TRAILS !== 'undefined') ? AV_SWORD_TRAILS[name] : null;
+    const tr = D && D.trail; if (!tr) return null;
+    const a = tr.begin_pos, b = tr.end_pos, w = (width || 0.06) / 2;
+    const dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
+    const len = Math.hypot(dx,dy,dz) || 1, ux = dx/len, uy = dy/len, uz = dz/len;
+    // 任取垂直向量
+    let px = 0, py = 1, pz = 0; if (Math.abs(uy) > 0.9) { px = 1; py = 0; }
+    let nx = uy*pz-uz*py, ny = uz*px-ux*pz, nz = ux*py-uy*px; const nl = Math.hypot(nx,ny,nz)||1; nx/=nl; ny/=nl; nz/=nl;
+    return { color: tr.color, a: a.slice(), b: b.slice(), n: [nx,ny,nz], w, verts: [
+      [a[0]-nx*w,a[1]-ny*w,a[2]-nz*w],[a[0]+nx*w,a[1]+ny*w,a[2]+nz*w],
+      [b[0]+nx*w,b[1]+ny*w,b[2]+nz*w],[b[0]-nx*w,b[1]-ny*w,b[2]-nz*w]] };
+  }
   itemModel(id) {
     if (!this._itemModels) this._itemModels = new Map();
     let r = this._itemModels.get(id);
