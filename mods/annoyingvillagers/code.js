@@ -567,9 +567,13 @@
       glaive:    { cn: '长戟 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 150, atk: 9, speed: 0.27 },
       reaper:    { cn: '死神 Herobrine', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 200, atk: 12, speed: 0.25 },
       sledge:    { cn: '重锤 Herobrine', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 220, atk: 14, speed: 0.22 },
-      null:      { cn: 'Null 战士', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 160, atk: 10, speed: 0.26 }
+      null:      { cn: 'Null 战士', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 160, atk: 10, speed: 0.26 },
+      herobrine: { cn: 'Herobrine', style: 'SWORDSMAN_HEROBRINE', weapon: 'annoyingvillagers_hv_demoniac_voltage_reaver', hp: 420, atk: 15, speed: 0.28 },
+      shadow:    { cn: '暗影 Herobrine', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 340, atk: 13, speed: 0.28 },
+      clone:     { cn: 'Herobrine 分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 160, atk: 10, speed: 0.3 },
+      infected:  { cn: '被感染的村民', style: 'SWORD', weapon: 'annoyingvillagers_av_diamond_longsword', hp: 80, atk: 6, speed: 0.28 }
     };
-    var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'] };
+    var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye'], shadow: ['hv_shadow_obsidian_sword'], clone: ['hv_null_sword'], infected: ['av_diamond_longsword'] };
     var AvNpc = null;
     function initNpcSystem() {
       if (typeof Mob === 'undefined' || typeof MOB_TYPES === 'undefined' || !MOB_TYPES) return;
@@ -610,6 +614,21 @@
         }
         tick() {
           var prev = this.swingT;
+          // 村民阵营 vs Herobrine 阵营：互相索敌、真正打起来（原版村民与 Herobrine 入侵者交战）
+          try {
+            if ((this.age || 0) % 10 === 0) {
+              var gg = this.game, best = null, bd = 400;
+              var iAmVillager = this.npcId === 'villager';
+              for (var i = 0; i < gg.entities.length; i++) {
+                var o = gg.entities[i];
+                if (!o || o === this || o.dead || (o.deathTime || 0) > 0 || !o.isAvNpc) continue;
+                if (iAmVillager ? o.npcId === 'villager' : o.npcId !== 'villager') continue;
+                var dd = (o.pos[0] - this.pos[0]) * (o.pos[0] - this.pos[0]) + (o.pos[2] - this.pos[2]) * (o.pos[2] - this.pos[2]);
+                if (dd < bd) { bd = dd; best = o; }
+              }
+              if (best && (!this._target || this._target.dead || (this._target.deathTime || 0) > 0)) this._target = best;
+            }
+          } catch (e) { }
           super.tick();
           if (this.swingT > 0 && prev <= 0) {
             // 新一次攻击：按 Java RigCombatStyle 的五段连击推进
@@ -657,8 +676,17 @@
         var x = p.pos[0] + Math.cos(a) * r, z = p.pos[2] + Math.sin(a) * r;
         var sy; try { sy = api.world.surfaceY(x, z); } catch (e) { }
         if (sy === null || sy === undefined) sy = p.pos[1];
-        var ids = ['villager', 'villager', 'swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null'];
-        spawnAvNpc(g, ids[Math.floor(Math.random() * ids.length)], x + 0.5, sy + 1, z + 0.5);
+        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine'];
+        var who = ids[Math.floor(Math.random() * ids.length)];
+        spawnAvNpc(g, who, x + 0.5, sy + 1, z + 0.5);
+        // 随队 1~2 名战斗村民，会与入侵者互相交战
+        var nv = 1 + Math.floor(Math.random() * 2);
+        for (var k = 0; k < nv; k++) {
+          var vx = x + 1.5 + k * 1.2, vz = z + 1.5;
+          var vy; try { vy = api.world.surfaceY(vx, vz); } catch (e) { }
+          if (vy === null || vy === undefined) vy = sy;
+          spawnAvNpc(g, 'villager', vx + 0.5, vy + 1, vz + 0.5);
+        }
       } catch (e) { }
     });
     // 攻击时的刀光/命中特效：与当前风格的连击段数对应（第一人称也看得到）
