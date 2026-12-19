@@ -512,6 +512,27 @@
               this.swingT = dur; this.swingDur = dur; this.swingStab = style === 'STAFF' || style === 'GLAIVE_HEROBRINE' || style === 'LONGSWORD';
               this.swingHand = this.offSwing ? 'off' : 'main';
               this.avStyle = style; this.avIdx = idx;
+              // 原版 sword_trails：按物品的 trail 起止端点（begin_pos→end_pos）在剑身扫过的位置生成同色三维刀光粒子带
+              try {
+                var tname = k.replace(/^annoyingvillagers_(av|hv)_/, '');
+                var td = (typeof AV_SWORD_TRAILS !== 'undefined') ? AV_SWORD_TRAILS[tname] : null;
+                var tcol = trailColorOf(k) || [255, 255, 255];
+                var tr = td && td.trail, a0 = tr ? tr.begin_pos : [0, 0, -0.2], b0 = tr ? tr.end_pos : [0, 0, -1.5];
+                if (tr && tr.color) tcol = tr.color;
+                var g0 = this.game || (typeof game !== 'undefined' ? game : null);
+                if (g0 && g0.particles) {
+                  var px0 = this.pos[0], py0 = this.pos[1] + (this.eyeH || 1.62) * 0.7, pz0 = this.pos[2];
+                  var yaw = this.yaw || 0, pitch = this.pitch || 0, cp = Math.cos(pitch), sp = Math.sin(pitch);
+                  var fx0 = -Math.sin(yaw) * cp, fy0 = -sp, fz0 = -Math.cos(yaw) * cp;
+                  var side = (this.swingHand === 'off') ? -1 : 1;
+                  var rx0 = Math.cos(yaw) * side, rz0 = -Math.sin(yaw) * side;
+                  for (var ti = 0; ti < 18; ti++) {
+                    var tt = ti / 17, lx0 = a0[0] + (b0[0] - a0[0]) * tt + 0.35 * rx0, ly0 = a0[1] + (b0[1] - a0[1]) * tt - 0.25, lz0 = a0[2] + (b0[2] - a0[2]) * tt;
+                    var wx0 = px0 + rx0 * lx0 + fx0 * (-lz0), wy0 = py0 + ly0 + fy0 * (-lz0), wz0 = pz0 + rz0 * lx0 + fz0 * (-lz0);
+                    pc(g0, 'effect', wx0, wy0, wz0, rx0 * 0.03 * side, 0.012, rz0 * 0.03 * side, tcol);
+                  }
+                }
+              } catch (e) { }
             }
             return;
           }
