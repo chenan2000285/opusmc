@@ -1466,7 +1466,8 @@
    ],
    "size": 21020514,
    "cover": "mods/covers/annoyingvillagers.png",
-   "fingerprint": "def6e0abc589"
+   "fingerprint": "def6e0abc589",
+   "hidden": true
   }
  ]
 }
