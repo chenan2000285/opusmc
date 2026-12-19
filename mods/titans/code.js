@@ -931,10 +931,17 @@
     // 按住右键蓄力、松开释放（引擎会每 4 tick 再触发一次 useItem，这里忽略按住期间的重复触发）
     function chargeStart(key, label) {
       const g = api.raw.game, p = g && g.player; if (!p) return;
-      if (charge.active) return;
       const held = p.inv && p.inv.held;
-      if (!held) return;
-      charge.active = true; charge.key = key; charge.start = globalTick; charge.itemId = held.id;
+      if (!held || held.id !== charge.itemId && charge.active) return;
+      // 触屏按住右键会让引擎反复触发 useItem：同一把武器蓄力期间只续期，不重复开始也不刷提示
+      if (charge.active && charge.key === key) {
+        charge.idle = 0;
+        if (p.usingItem !== held.id) { p.usingItem = held.id; p.useHand = 'main'; p.useT = 0; }
+        return;
+      }
+      if (charge.active) return;
+      if (charge.cool && globalTick - charge.cool < 4) return;
+      charge.active = true; charge.key = key; charge.start = globalTick; charge.itemId = held.id; charge.idle = 0;
       // 借引擎的「正在使用」标记跟踪按住与松开
       p.usingItem = held.id; p.useHand = 'main'; p.useT = 0;
       try { api.message(label + '：按住右键蓄力，松开释放', '#55FFFF'); } catch (e) { }
@@ -1049,11 +1056,13 @@
       if (!g || !p || p.deathTime > 0 || !p.inv) { charge.active = false; charge.key = null; charge.itemId = null; return; }
       const held = p.inv.held;
       const still = held && held.id === charge.itemId && p.usingItem === charge.itemId;
-      if (!still) {
-        const heldTicks = globalTick - charge.start, key = charge.key;
-        charge.active = false; charge.key = null; charge.itemId = null;
-        if (heldTicks > 0) releaseCharge(p, key, heldTicks);
-      }
+      if (still) { charge.idle = 0; return; }
+      // 松手有宽限：触屏按住时引擎会在两次 useItem 脉冲之间清掉 usingItem，等连续 8 tick 没再按下才算真正松开
+      charge.idle = (charge.idle || 0) + 1;
+      if (charge.idle < 8) return;
+      const heldTicks = Math.max(0, globalTick - charge.start - charge.idle), key = charge.key;
+      charge.active = false; charge.key = null; charge.itemId = null; charge.cool = globalTick;
+      if (heldTicks > 0) releaseCharge(p, key, heldTicks);
     });
   });
 })();
