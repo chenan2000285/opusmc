@@ -1224,7 +1224,7 @@
         var x = p.pos[0] + Math.cos(a) * r, z = p.pos[2] + Math.sin(a) * r;
         var sy; try { sy = api.world.surfaceY(x, z); } catch (e) { }
         if (sy === null || sy === undefined) sy = p.pos[1];
-        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton'];
+        var ids = ['swordsman', 'aegis', 'glaive', 'reaper', 'sledge', 'null', 'clone', 'shadow', 'infected', 'herobrine', 'elite', 'armored', 'greg', 'transporter', 'herobrine7', 'watcher', 'warden', 'avwarden', 'colossus2', 'watcher2', 'shadowclone', 'lowclone', 'eliteform', 'armoredform', 'gregform', 'infectedplayer', 'moIsburrit0', 'nullskeleton', 'vesselspike', 'vesselspike2'];
         var who = ids[Math.floor(Math.random() * ids.length)];
         spawnAvNpc(g, who, x + 0.5, sy + 1, z + 0.5);
         // 随队 1~2 名战斗村民，会与入侵者互相交战
