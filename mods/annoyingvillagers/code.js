@@ -744,25 +744,6 @@
     SK.annoyingvillagers_av_hooked_golden_sword = hookSkill(20, 4, COL.gold); SP.annoyingvillagers_av_hooked_golden_sword = SELF;
 
     // ---- AV：钻石爪净蚀 ----
-    SK.annoyingvillagers_av_diamond_claw = { name: '净蚀之爪', cd: 20, run: function (g) {
-      const p = g.player; sndAv('entity/weapon/whoosh_sharp.ogg', 0.8); vfx({ type: 'cross', col: COL.green, dur: 520, angle: -0.8, spread: 1.6, size: 0.32 });
-      vfx({ type: 'sparkle', col: COL.green, dur: 900 });
-      try { p.addEffect('regeneration', 0, 80); p.addEffect('speed', 0, 120); } catch (e) { }
-      const c = p.pos; burst(g, c[0], c[1] + 1, c[2], COL.green, 26, 0.22, 'happy_villager', 0.05); ringP(g, c[0], c[1] + 0.2, c[2], 2.2, COL.green, 30);
-      api.message('净蚀之爪：净化自身，获得生命恢复与迅捷', '#8CFFB0');
-    } };
-    SP.annoyingvillagers_av_diamond_claw = SELF;
-
-    // ---- AV：暗黑盾（Jessica） ----
-    SK.annoyingvillagers_av_jessica_the_dark_shield = { name: '暗黑壁垒', cd: 25, run: function (g) {
-      const p = g.player; sndAv('entity/hit/clash12.ogg', 0.9); vfx({ type: 'shield', col: COL.purple, dur: 1100 }); vfx({ type: 'flash', col: [20, 8, 34], dur: 500, a: 0.45 });
-      try { p.addEffect('resistance', 1, 120); p.addEffect('absorption', 0, 120); } catch (e) { }
-      ringP(g, p.pos[0], p.pos[1] + 1, p.pos[2], 2.4, COL.purple, 36);
-      api.message('暗黑壁垒：减伤并吸收伤害（6 秒）', '#C58CFF');
-    } };
-    SP.annoyingvillagers_av_jessica_the_dark_shield = SELF;
-
-    // ---- AV：背包查看器（图鉴） ----
     SK.annoyingvillagers_av_inventory_viewer = { name: '武器图鉴', cd: 1, run: function (g) { openSkillBook(); } };
     SP.annoyingvillagers_av_inventory_viewer = SELF;
 
@@ -842,23 +823,45 @@
     } };
 
     // ---- HV：暗影黑曜石柱 / 黑曜石 / 暗影黑曜石 ----
-    function pillarWall(col, long) {
-      return { name: long ? '长柱攻击' : '黑曜石柱墙', cd: 30, run: function (g) {
-        const p = g.player.pos, lk = look(g), bx = p[0] + lk[0] * 4, bz = p[2] + lk[2] * 4;
-        sndAv('ob_place' + (1 + Math.floor(rnd() * 3)) + '.ogg', 0.9); sndAv('ground_slam1.ogg', 0.8);
-        vfx({ type: 'pillar', col: col, dur: 1000, n: long ? 3 : 6, jitter: true }); vfx({ type: 'crack', col: col, dur: 900 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 480, a: 0.45 });
-        let n = 0;
-        for (let i = 0; i < 7; i++) {
-          const off = (i - 3) * 1.5, x = bx - lk[2] * off, z = bz + lk[0] * off;
-          burst(g, x, p[1] + 0.3, z, col, 12, 0.2, 'poof');
-          for (const o of nearby(g, x, p[1] + 1, z, long ? 3.2 : 1.9, (e) => e.hurt)) { hurt(g, o.e, long ? 16 : 10); launch(g, o.e, 0, 0.9, 0); n++; burst(g, o.e.pos[0], o.e.pos[1] + 1, o.e.pos[2], col, 12, 0.25, 'critical'); }
+    // Java ObsidianWeaponItem / ShadowObsidianWeaponItem：右键在面前 2~4 格生成 3×3×3 黑曜石立方体；
+    // 特殊（V 键 / 屏幕特殊）在准星目标或前方 4 格生成 12 格高黑曜石柱（均只替换可替换方块并保留 30 秒冷却）
+    function avReplaceable(g, x, y, z) {
+      try { const k = api.world.getBlock(x, y, z); if (k === 'air' || k === 'cave_air' || k === 'void_air' || /grass|fern|flower|sapling|dandelion|poppy|snow|water|tall_|dead_bush|vine|torch/.test(k || '')) return true; } catch (e) { }
+      return false;
+    }
+    function avPlaceObsidian(g, x, y, z) { x = Math.floor(x); y = Math.floor(y); z = Math.floor(z); if (avReplaceable(g, x, y, z)) { try { api.world.setBlock(x, y, z, 'obsidian'); return true; } catch (e) { } } return false; }
+    function obsidianCube(col) {
+      return { name: '黑曜石立方', cd: 30, run: function (g) {
+        const p = g.player.pos; let lk = look(g); let fx = lk[0], fz = lk[2]; const fl = Math.hypot(fx, fz);
+        if (fl < 1e-4) { const yaw = g.player.yaw || 0; fx = -Math.sin(yaw); fz = -Math.cos(yaw); } else { fx /= fl; fz /= fl; }
+        const rx = -fz, rz = fx; let n = 0;
+        for (let depth = 0; depth < 3; depth++) for (let yy = 0; yy < 3; yy++) for (let side = -1; side <= 1; side++) {
+          const x = p[0] + fx * (2 + depth) + rx * side, z = p[2] + fz * (2 + depth) + rz * side;
+          if (avPlaceObsidian(g, x, p[1] + yy, z)) { n++; burst(g, x + 0.5, p[1] + yy + 0.5, z + 0.5, col, 4, 0.12, 'poof'); }
         }
-        api.message((long ? '长柱攻击' : '黑曜石柱墙') + '：命中 ' + n + ' 个敌人', '#C58CFF');
+        sndAv('ob_place' + (1 + Math.floor(rnd() * 3)) + '.ogg', 0.9); sndAv('ground_slam1.ogg', 0.7);
+        vfx({ type: 'crack', col: col, dur: 800 }); vfx({ type: 'flash', col: [16, 6, 28], dur: 420, a: 0.4 });
+        if (g.player && g.player.swing) g.player.swing();
       } };
     }
-    SK.annoyingvillagers_hv_shadow_obsidian_pillar = pillarWall(COL.violet, false); SP.annoyingvillagers_hv_shadow_obsidian_pillar = pillarWall(COL.purple, true);
-    SK.annoyingvillagers_hv_shadow_obsidian_weapon = pillarWall(COL.dark, false); SP.annoyingvillagers_hv_shadow_obsidian_weapon = pillarWall(COL.purple, true);
-    SK.annoyingvillagers_hv_obsidian_weapon = pillarWall(COL.purple, false); SP.annoyingvillagers_hv_obsidian_weapon = pillarWall(COL.gold, true);
+    function obsidianPillar(col) {
+      return { name: '黑曜石柱', cd: 30, run: function (g) {
+        const p = g.player.pos; let lk = look(g); let fx = lk[0], fz = lk[2]; const fl = Math.hypot(fx, fz);
+        if (fl < 1e-4) { const yaw = g.player.yaw || 0; fx = -Math.sin(yaw); fz = -Math.cos(yaw); } else { fx /= fl; fz /= fl; }
+        // 有目标实体：落在目标脚下；否则前方 4 格（与原版 HerobrineUtil.summonObsidianPillarAtTarget 一致）
+        let tx = p[0] + fx * 4, tz = p[2] + fz * 4, ty = p[1];
+        try { const list = nearby(g, p[0] + fx * 4, p[1], p[2] + fz * 4, 6, (e) => e.hurt); if (list.length) { tx = list[0].e.pos[0]; ty = list[0].e.pos[1]; tz = list[0].e.pos[2]; } } catch (e) { }
+        sndAv('ob_place' + (1 + Math.floor(rnd() * 3)) + '.ogg', 0.9);
+        vfx({ type: 'pillar', col: col, dur: 1000, n: 6, jitter: false }); vfx({ type: 'crack', col: col, dur: 900 });
+        let n = 0;
+        for (let dy = 0; dy < 12; dy++) { if (avPlaceObsidian(g, tx, ty + dy, tz)) { n++; if (dy % 3 === 0) burst(g, Math.floor(tx) + 0.5, ty + dy + 0.5, Math.floor(tz) + 0.5, col, 5, 0.16, 'poof'); } }
+        if (g.player && g.player.swing) g.player.swing();
+        api.message('黑曜石柱：生成 ' + n + ' 格', '#C58CFF');
+      } };
+    }
+    SK.annoyingvillagers_hv_shadow_obsidian_pillar = obsidianCube(COL.violet); SP.annoyingvillagers_hv_shadow_obsidian_pillar = obsidianPillar(COL.purple);
+    SK.annoyingvillagers_hv_shadow_obsidian_weapon = obsidianCube(COL.dark); SP.annoyingvillagers_hv_shadow_obsidian_weapon = obsidianPillar(COL.purple);
+    SK.annoyingvillagers_hv_obsidian_weapon = obsidianCube(COL.purple); SP.annoyingvillagers_hv_obsidian_weapon = obsidianPillar(COL.gold);
 
     // ---- HV：基岩 ----
     SK.annoyingvillagers_hv_bedrock_weapon = { name: '基岩粉碎', cd: 15, run: function (g) {
@@ -904,11 +907,6 @@
         api.message('虚空裂斩：命中 ' + n + ' 个敌人', '#B58CFF');
       } };
     }
-    SK.annoyingvillagers_hv_null_sword = nullSlash(6, 9); SP.annoyingvillagers_hv_null_sword = SELF;
-    SK.annoyingvillagers_hv_null_axe = nullSlash(6, 11); SP.annoyingvillagers_hv_null_axe = SELF;
-    SK.annoyingvillagers_hv_null_pickaxe = nullSlash(5, 7); SP.annoyingvillagers_hv_null_pickaxe = SELF;
-    SK.annoyingvillagers_hv_null_shovel = nullSlash(5, 7); SP.annoyingvillagers_hv_null_shovel = SELF;
-    SK.annoyingvillagers_hv_null_hoe = nullSlash(5, 6); SP.annoyingvillagers_hv_null_hoe = SELF;
 
     // ---- HV：恶魔电压掠夺者之刃 ----
     SK.annoyingvillagers_hv_demoniac_voltage_reaver = { name: '恶魔电压斩', cd: 8, run: function (g) {
