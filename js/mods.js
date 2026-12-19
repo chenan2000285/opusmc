@@ -74,7 +74,29 @@ const Mods = {
     if (!r.ok) throw new Error('读取模组列表失败（' + r.status + '）');
     return (this.index = await r.json());
   },
-  isDownloaded(id) { const s = this.state(); return this.always.includes(id) || (this.testing || []).includes(id) || !!(s.downloaded && s.downloaded[id]); },
+  // 已下载且版本与最新 index 一致；index 里版本变了就视为需要更新，而不是永远用旧缓存
+  storedVersion(id) { const s = this.state(); return s.downloaded && s.downloaded[id]; },
+  needsUpdate(id) {
+    if (this.always.includes(id) || (this.testing || []).includes(id)) return false;
+    const m = this.index && (this.index.mods || []).find((x) => x.id === id);
+    const v = this.storedVersion(id);
+    if (!m || v === undefined || v === null || v === 'marked' || String(v).startsWith('with ')) return false;
+    const sig = String(m.version) + (m.fingerprint ? '#' + m.fingerprint : '');
+    return m.fingerprint ? String(v) !== sig : String(v) !== String(m.version);
+  },
+  isDownloaded(id) { const s = this.state(); return this.always.includes(id) || (this.testing || []).includes(id) || !!(s.downloaded && s.downloaded[id] && !this.needsUpdate(id)); },
+  // 检查并同步更新：对 index 版本变化的已下载模组重新拉取全部文件（强制跳过 HTTP 缓存）
+  async syncUpdates(ids) {
+    await this.loadIndex();
+    const list = (ids || ((this.index && this.index.mods) || []).map((m) => m.id)).filter((id) => this.needsUpdate(id));
+    let changed = false;
+    for (const id of list) {
+      const m = (this.index.mods || []).find((x) => x.id === id);
+      if (!m) continue;
+      try { await this.download(m, null, false); changed = true; } catch (e) { }
+    }
+    return changed;
+  },
 
   // the download going on (one at a time): { id, done, total, background, promise } - kept here, not on the screen,
   // so leaving the 模组 screen and coming back shows it still going
@@ -122,7 +144,8 @@ const Mods = {
         let got = 0;
         try {
           // (no-cache: the browser asks whether its copy is still good - nothing comes again when it is)
-          const r = await fetch(this.dir(mod.id) + f, ac ? { cache: 'no-cache', signal: ac.signal } : { cache: 'no-cache' });
+          const _upd = this.needsUpdate(mod.id);
+          const r = await fetch(this.dir(mod.id) + f, ac ? { cache: _upd ? 'reload' : 'no-cache', signal: ac.signal } : { cache: _upd ? 'reload' : 'no-cache' });
           if (!r.ok) throw new Error(f + '：' + r.status);
           const rd = r.body && r.body.getReader ? r.body.getReader() : null;
           if (rd) { for (;;) { const { done: end, value } = await rd.read(); if (end) break; got += value.length; dl.done += value.length; tell(); } }
@@ -155,7 +178,7 @@ const Mods = {
         const s = this.state();
         if (dl.background) { const p = (s.partial || (s.partial = {}))[mod.id] || { version: mod.version, files: [], bytes: 0 }; p.complete = true; s.partial[mod.id] = p; }
         else {
-          (s.downloaded || (s.downloaded = {}))[mod.id] = mod.version; if (s.partial) delete s.partial[mod.id]; if (s.removed) s.removed = s.removed.filter((x) => x !== mod.id);
+          (s.downloaded || (s.downloaded = {}))[mod.id] = String(mod.version) + (mod.fingerprint ? '#' + mod.fingerprint : ''); if (s.partial) delete s.partial[mod.id]; if (s.removed) s.removed = s.removed.filter((x) => x !== mod.id);
           // (its tutorial map - a hidden mod of a few scripts - comes with it: index.json "tutorial")
           if (mod.tutorial && mod.tutorial.mod) s.downloaded[mod.tutorial.mod] = 'with ' + mod.id;
         }
@@ -194,6 +217,21 @@ const Mods = {
 Mods.init();
 // fetched ahead a while after the page loads, when the browser is idle (after the game's own loading)
 if (typeof window !== 'undefined' && typeof document !== 'undefined') window.addEventListener('load', () => {
-  const go = () => Mods.prefetch();
-  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 10000 }) : go()), 8000);
+  const go = async () => {
+    // 模组更新自动同步：已下载模组在 index 里版本变了 -> 自动重新下载，并刷新页面让新脚本/资源立即生效
+    try {
+      await Mods.loadIndex();
+      const stale = ((Mods.index && Mods.index.mods) || []).filter((m) => !m.hidden && Mods.needsUpdate(m.id)).map((m) => m.id);
+      if (stale.length) {
+        const changed = await Mods.syncUpdates(stale);
+        if (changed) {
+          const key = 'mcjs-mod-synced', done = sessionStorage.getItem(key) || '';
+          const sig = stale.map((id) => { const m = Mods.index.mods.find((x) => x.id === id); return id + '@' + m.version; }).join(',');
+          if (done !== sig) { sessionStorage.setItem(key, sig); const want = Mods.active.slice(); if (want.some((id) => stale.includes(id))) { Mods.reloadWith(want, {}); return; } }
+        }
+      }
+    } catch (e) { }
+    await Mods.prefetch();
+  };
+  setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 10000 }) : go()), 1500);
 });

@@ -533,6 +533,7 @@ const modNames = (ids) => (ids && ids.length ? ids.map((id) => Mods.nameOf(id)).
     // (the list only names the mods: not waited for without any, nor more than 3 s - on a stalled connection the click
     // seemed to do nothing, 11-10)
     if (want.length) try { await Promise.race([Mods.loadIndex(), new Promise((r) => setTimeout(r, 3000))]); } catch (e) { }
+    if (want.length) { try { await Mods.syncUpdates(want); } catch (e) { } }
     const missing = want.filter((m) => !Mods.isDownloaded(m));
     if (missing.length) {
       this.ui.open(new ConfirmScreen(this, '这个世界用了模组：' + modNames(missing), '先在「模组」里下载，再打开这个世界', '去模组',
