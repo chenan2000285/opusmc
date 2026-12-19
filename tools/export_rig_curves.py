@@ -1,7 +1,7 @@
 import re,glob,os,json
 ROOT='/tmp/avlib/src/main/java/com/pla/annoyinglib/client/animation/rig_animation'
 MAP={'SWORD':'sword','LONGSWORD':'longsword','DAGGER':'dagger','TACHI':'tachi','AXE':'axe','GREATAXE':'axe','GREATSWORD':'greatsword','UNARMED':'unarmed','OBSIDIAN_WEAPON':'obsidian','OBSIDIAN_SWORD':'obsidian','DUAL_OBSIDIAN_SWORD':'obsidian','NULL_HEROBRINE':'null_herobrine','SWORDSMAN_HEROBRINE':'swordsman_herobrine','GLAIVE_HEROBRINE':'glaive_herobrine','REAPER_HEROBRINE':'reaper_herobrine','SLEDGEHAMMER_HEROBRINE':'sledgehammer_herobrine','AEGIS_HEROBRINE':'aegis_herobrine'}
-BONES=['right_hand','left_hand','right_lower_leg','left_lower_leg']
+BONES=['right_hand','left_hand','right_lower_leg','left_lower_leg','right_tool','left_tool']
 out={}
 for style,folder in MAP.items():
     defs={}
