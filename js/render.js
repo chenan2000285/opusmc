@@ -1074,6 +1074,14 @@ class Renderer {
       { name: 'leg_fr', pivot: [-9, 10, -12], boxes: [[0, 152, -2, -8, -2, 4, 8, 4], [0, 160, -3, -10, -3, 6, 2, 6]] },
       { name: 'leg_bl', pivot: [9, 10, 22], boxes: [[0, 152, -2, -8, -2, 4, 8, 4], [0, 160, -3, -10, -3, 6, 2, 6]] },
       { name: 'leg_br', pivot: [-9, 10, 22], boxes: [[0, 152, -2, -8, -2, 4, 8, 4], [0, 160, -3, -10, -3, 6, 2, 6]] },
+      { name: 'horn_l', parent: 'head', pivot: [6, 26, -26], boxes: [[56, 88, 0, -2, -2, 3, 12, 3], [56, 88, 2, 8, -2, 2, 8, 2]] },
+      { name: 'horn_r', parent: 'head', pivot: [-6, 26, -26], boxes: [[56, 88, -3, -2, -2, 3, 12, 3], [56, 88, -4, 8, -2, 2, 8, 2]] },
+      { name: 'teeth', parent: 'head', pivot: [0, 18, -30], boxes: [[0, 96, -5, -8, -2, 2, 4, 2], [0, 96, -1, -8, -2, 2, 4, 2], [0, 96, 3, -8, -2, 2, 4, 2]] },
+      { name: 'tail_spike1', parent: 'tail', pivot: [0, 4, 10], boxes: [[160, 100, -1, -1, 0, 2, 8, 2]] },
+      { name: 'tail_spike2', parent: 'tail', pivot: [0, 4, 22], boxes: [[160, 100, -1, -1, 0, 2, 10, 2]] },
+      { name: 'tail_spike3', parent: 'tail', pivot: [0, 4, 34], boxes: [[160, 100, -1, -1, 0, 2, 12, 2]] },
+      { name: 'wing_membrane_r', parent: 'wing_r_tip', pivot: [70, 0, 0], boxes: [[0, 196, 0, -1, -16, 14, 1, 28]] },
+      { name: 'wing_membrane_l', parent: 'wing_l_tip', pivot: [-70, 0, 0], boxes: [[0, 196, -14, -1, -16, 14, 1, 28]] },
     ]);
     // 烦人的村民/HerobrineVessels 原版风格自定义弹射物与特效模型
     // 原版 ModelVoidSlash: 1.0×0.02×1.0 上下双面薄片（8 帧 UV 滚动贴图 void_slash.png）
