@@ -619,11 +619,11 @@
       greg:      { cn: 'Herobrine Greg', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_weapon', hp: 300, atk: 12, speed: 0.27, ability: 'sledge' },
       transporter: { cn: '传送者 Herobrine', style: 'GLAIVE_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_glaive', hp: 320, atk: 12, speed: 0.28, ability: 'glaive' },
       herobrine7: { cn: 'Herobrine 7', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 480, atk: 17, speed: 0.29, skin: 'herobrine', ability: 'reaper' },
-      colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'herobrine', scale: 1.8, ability: 'sledge' },
+      colossus:  { cn: '容器巨像', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_sledgehammer', hp: 800, atk: 20, speed: 0.2, skin: 'colossus1', scale: 1.8, ability: 'sledge', model: 'av_model_colossus' },
       watcher:   { cn: '观察者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 260, atk: 11, speed: 0.27, skin: 'shadow', scale: 1.12, ability: 'shadow' },
       warden:    { cn: '深渊守卫', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 500, atk: 18, speed: 0.24, skin: 'shadow', scale: 1.35, ability: 'sledge' },
       avwarden:  { cn: 'Av Warden', style: 'AEGIS_HEROBRINE', weapon: 'annoyingvillagers_hv_warden_axe', hp: 650, atk: 20, speed: 0.25, skin: 'shadow', scale: 1.5, ability: 'sledge' },
-      colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'herobrine', scale: 2.0, ability: 'sledge' },
+      colossus2: { cn: '巨像二阶段', style: 'SLEDGEHAMMER_HEROBRINE', weapon: 'annoyingvillagers_hv_obsidian_weapon', hp: 1000, atk: 24, speed: 0.22, skin: 'colossus2', scale: 2.0, ability: 'sledge', model: 'av_model_colossus' },
       watcher2:  { cn: '监视者', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_ender_slayer_scythe', hp: 320, atk: 14, speed: 0.28, skin: 'shadow', scale: 1.2, ability: 'shadow' },
       shadowclone: { cn: '暗影分身', style: 'REAPER_HEROBRINE', weapon: 'annoyingvillagers_hv_shadow_obsidian_sword', hp: 180, atk: 11, speed: 0.31, skin: 'clone', ability: 'shadow' },
       lowclone:  { cn: '残影分身', style: 'NULL_HEROBRINE', weapon: 'annoyingvillagers_hv_null_sword', hp: 90, atk: 7, speed: 0.32, skin: 'clone', scale: 0.9, ability: 'swordsman' },
@@ -956,7 +956,7 @@
           if (npcId !== 'villager') { this.avRig = true; // 使用引擎 av_rig 分段骨架 + 各 Boss 专属部件模型
             var VM = { aegis: 'aegis', sledge: 'sledge', glaive: 'glaive', reaper: 'reaper', swordsman: 'swordsman', null: 'swordsman', warden: 'warden', avwarden: 'warden', colossus: 'colossus', colossus2: 'colossus', elite: 'elite', eliteform: 'elite', armored: 'aegis', armoredform: 'aegis', shadow: 'shadow', watcher: 'shadow', watcher2: 'shadow', herobrine7: 'shadow', herobrine: 'elite', clone: 'clone', shadowclone: 'clone', lowclone: 'clone', greg: 'greg', gregform: 'greg', transporter: 'glaive', reaper: 'reaper', infected: 'infected', infectedplayer: 'infected', moIsburrit0: 'infected', nullskeleton: 'clone', nullskeleton2: 'clone' };
             var mk = D.model || VM[npcId] || VM[D.ability] || 'swordsman';
-            this.avModel = 'av_rig_' + mk;
+            this.avModel = (D.model && D.model.indexOf('av_model_') === 0) ? D.model : ('av_rig_' + mk);
           }
         }
         pose(a) {
