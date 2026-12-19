@@ -72,7 +72,7 @@ const Mods = {
     if (this.index) return this.index;
     const r = await fetch('mods/index.json', { cache: 'no-cache' });
     if (!r.ok) throw new Error('读取模组列表失败（' + r.status + '）');
-    return (this.index = await r.json());
+    const j = await r.json(); if (j && Array.isArray(j.mods)) j.mods = j.mods.filter((m) => m && m.id && m.name && m.name !== 'undefined'); return (this.index = j);
   },
   // 已下载且版本与最新 index 一致；index 里版本变了就视为需要更新，而不是永远用旧缓存
   storedVersion(id) { const s = this.state(); return s.downloaded && s.downloaded[id]; },

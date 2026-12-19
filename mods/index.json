@@ -1517,7 +1517,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 7213
+   "size": 7213,
+   "cover": "mods/covers/luckyblock.png"
   },
   {
    "id": "armor",
@@ -1537,7 +1538,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 9982
+   "size": 9982,
+   "cover": "mods/covers/armor.png"
   },
   {
    "id": "sort",
@@ -1558,7 +1560,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 384
+   "size": 384,
+   "cover": "mods/covers/sort.png"
   },
   {
    "id": "waypoints",
@@ -1579,7 +1582,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 380
+   "size": 380,
+   "cover": "mods/covers/waypoints.png"
   },
   {
    "id": "ultraperf",
@@ -1600,7 +1604,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 407
+   "size": 407,
+   "cover": "mods/covers/ultraperf.png"
   },
   {
    "id": "aiplayers",
@@ -1621,7 +1626,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 380
+   "size": 380,
+   "cover": "mods/covers/aiplayers.png"
   },
   {
    "id": "inspect",
@@ -1642,7 +1648,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 405
+   "size": 405,
+   "cover": "mods/covers/inspect.png"
   },
   {
    "id": "godgear",
@@ -1663,7 +1670,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 405
+   "size": 405,
+   "cover": "mods/covers/godgear.png"
   },
   {
    "id": "soul",
@@ -1684,7 +1692,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 384
+   "size": 384,
+   "cover": "mods/covers/soul.png"
   },
   {
    "id": "crossbows",
@@ -1705,7 +1714,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 398
+   "size": 398,
+   "cover": "mods/covers/crossbows.png"
   },
   {
    "id": "him",
@@ -1726,7 +1736,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 377
+   "size": 377,
+   "cover": "mods/covers/him.png"
   },
   {
    "id": "lucky",
@@ -1747,7 +1758,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 385
+   "size": 385,
+   "cover": "mods/covers/lucky.png"
   },
   {
    "id": "apples",
@@ -1768,7 +1780,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 386
+   "size": 386,
+   "cover": "mods/covers/apples.png"
   },
   {
    "id": "structures",
@@ -1789,7 +1802,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 399
+   "size": 399,
+   "cover": "mods/covers/structures.png"
   },
   {
    "id": "quickbuild",
@@ -1810,7 +1824,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 390
+   "size": 390,
+   "cover": "mods/covers/quickbuild.png"
   },
   {
    "id": "zombie100",
@@ -1831,7 +1846,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 434
+   "size": 434,
+   "cover": "mods/covers/zombie100.png"
   },
   {
    "id": "flatplus",
@@ -1852,7 +1868,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 406
+   "size": 406,
+   "cover": "mods/covers/flatplus.png"
   },
   {
    "id": "supermagic",
@@ -1873,7 +1890,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 390
+   "size": 390,
+   "cover": "mods/covers/supermagic.png"
   },
   {
    "id": "autoturret",
@@ -1894,7 +1912,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 408
+   "size": 408,
+   "cover": "mods/covers/autoturret.png"
   },
   {
    "id": "oreglow",
@@ -1915,7 +1934,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 387
+   "size": 387,
+   "cover": "mods/covers/oreglow.png"
   },
   {
    "id": "chainmine",
@@ -1936,7 +1956,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 416
+   "size": 416,
+   "cover": "mods/covers/chainmine.png"
   },
   {
    "id": "realmportal",
@@ -1957,7 +1978,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 400
+   "size": 400,
+   "cover": "mods/covers/realmportal.png"
   },
   {
    "id": "moregear",
@@ -1978,7 +2000,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 388
+   "size": 388,
+   "cover": "mods/covers/moregear.png"
   },
   {
    "id": "advancedenchant",
@@ -1999,7 +2022,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 404
+   "size": 404,
+   "cover": "mods/covers/advancedenchant.png"
   },
   {
    "id": "railtransit",
@@ -2020,7 +2044,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 409
+   "size": 409,
+   "cover": "mods/covers/railtransit.png"
   },
   {
    "id": "vanillasound",
@@ -2041,7 +2066,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 419
+   "size": 419,
+   "cover": "mods/covers/vanillasound.png"
   },
   {
    "id": "morefood",
@@ -2062,7 +2088,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 388
+   "size": 388,
+   "cover": "mods/covers/morefood.png"
   },
   {
    "id": "yongkai16x",
@@ -2083,7 +2110,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 432
+   "size": 432,
+   "cover": "mods/covers/yongkai16x.png"
   },
   {
    "id": "yongkai_arms",
@@ -2104,7 +2132,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 410
+   "size": 410,
+   "cover": "mods/covers/yongkai_arms.png"
   },
   {
    "id": "cream_cute",
@@ -2125,7 +2154,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 417
+   "size": 417,
+   "cover": "mods/covers/cream_cute.png"
   },
   {
    "id": "solid_3d",
@@ -2146,7 +2176,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 397
+   "size": 397,
+   "cover": "mods/covers/solid_3d.png"
   },
   {
    "id": "empire_arms",
@@ -2167,7 +2198,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 409
+   "size": 409,
+   "cover": "mods/covers/empire_arms.png"
   },
   {
    "id": "timed_cleanup",
@@ -2188,7 +2220,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 393
+   "size": 393,
+   "cover": "mods/covers/timed_cleanup.png"
   },
   {
    "id": "empire_people",
@@ -2209,7 +2242,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 411
+   "size": 411,
+   "cover": "mods/covers/empire_people.png"
   },
   {
    "id": "empire_buildings",
@@ -2230,7 +2264,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 414
+   "size": 414,
+   "cover": "mods/covers/empire_buildings.png"
   },
   {
    "id": "needswanted",
@@ -2251,7 +2286,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 391
+   "size": 391,
+   "cover": "mods/covers/needswanted.png"
   },
   {
    "id": "phone",
@@ -2272,7 +2308,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 367
+   "size": 367,
+   "cover": "mods/covers/phone.png"
   },
   {
    "id": "mobcap",
@@ -2293,7 +2330,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 386
+   "size": 386,
+   "cover": "mods/covers/mobcap.png"
   },
   {
    "id": "verity",
@@ -2314,7 +2352,8 @@
     "data.js",
     "code.js"
    ],
-   "size": 389
+   "size": 389,
+   "cover": "mods/covers/verity.png"
   }
  ]
 }

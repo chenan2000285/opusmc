@@ -13732,7 +13732,7 @@
    ② 44 把枪械弩各一条燧石 / 木棍 / 火药配方，数目与摆放全不同。
    ③ 反馈报告改成联系方式页 + 返回键。
    ④ 玩家按钮下面 / 右上角新增「关于」→ 可点的书 → 来历 / 正名 / 正版页。
-   ⑤ 加载页红底 + YOUNGKAI（构建脚本改源码，这里运行时再兜一次）。
+   ⑤ 加载页红底 + CHENAN（构建脚本改源码，这里运行时再兜一次）。
    ====================================================================== */
 
 /* ------------------------------------------------------------------ ① 熔断 + 静默 */
@@ -13864,7 +13864,7 @@
     } catch (e) { st.msg = false; }
   }
 
-  /* 加载页运行时兜底：红底 + YOUNGKAI（源码已在构建时替换） */
+  /* 加载页运行时兜底：红底 + CHENAN（源码已在构建时替换） */
   function fixBoot() {
     try {
       if (typeof document === 'undefined') return;
@@ -13872,9 +13872,9 @@
       if (b) {
         b.style.background = '#B31212';
         b.style.backgroundImage = 'linear-gradient(160deg,#8E1010 0%,#C81A1A 55%,#7A0C0C 100%)';
-        var t = b.querySelector('b'); if (t) t.textContent = 'YOUNGKAI';
+        var t = b.querySelector('b'); if (t) t.textContent = 'CHENAN';
         var n = document.getElementById('bootnote');
-        if (n && /Minecraft 26\.2|MINECRAFT/i.test(n.textContent)) n.textContent = '© 我的世界永开工作室出品 · YOUNGKAI';
+        if (n && /Minecraft 26\.2|MINECRAFT/i.test(n.textContent)) n.textContent = '© CHENAN';
       }
     } catch (e) {}
   }
@@ -23224,7 +23224,12 @@
       var pl = M.listed;
       var wl = function () {
         var a = pl.apply(this, arguments) || [];
-        NEW_IDS.forEach(function (id) { if (a.indexOf(id) < 0) a.push(id); });
+        NEW_IDS.forEach(function (id) {
+          if (!a.some(function (m) { return m && m.id === id; })) {
+            a.push({ id: id, name: NEW_NAMES[id], author: '我的世界永开工作室出品',
+              version: '1.0.0', size: 1, files: ['data.js', 'code.js'], brief: '', usage: [], gmcOwn: 1 });
+          }
+        });
         B.st.listed++;
         return a;
       };
