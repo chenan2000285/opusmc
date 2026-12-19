@@ -2,8 +2,30 @@
 // 烦人的村民（Annoying Villagers）× OpusMC —— 代码部分
 // 参考/搬运自 PlaIsMe/AnnoyingLib 与 PlaIsMe/HerobrineVessels（1.21.1，GPL-3.0）的武器数值、冷却与技能设定，
 // 并用 OpusMC 的 JS 模组 API 重写了技能逻辑与屏幕/世界特效。
+// ⛔ 版权保护：烦人的村民模组代码/皮肤/贴图禁止搬运。非官方站点加载本模组时直接拦截并显示红黑警告页。
 (function () {
   const S = self;
+  try {
+    const G = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : S);
+    const host = (G.location && G.location.hostname || '').toLowerCase();
+    const proto = (G.location && G.location.protocol) || '';
+    const official = /(^|\.)opusmc\.chenan\.eu\.cc$/.test(host) || host === 'localhost' || host === '127.0.0.1' || host === '' || /\.github\.io$/.test(host) || proto === 'file:';
+    let framed = false; try { framed = G.top !== G.self; } catch (e) { framed = true; }
+    if (!official || framed) {
+      const doc = G.document;
+      if (doc && !doc.getElementById('opusmc-copyright-block')) {
+        const d = doc.createElement('div'); d.id = 'opusmc-copyright-block';
+        d.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;background:rgba(10,0,0,0.97);color:#fff;font-family:"Microsoft YaHei",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;');
+        d.innerHTML = '<div style="font-size:clamp(22px,5vw,44px);font-weight:900;color:#ff3344;letter-spacing:2px;text-shadow:0 0 18px #ff0000;">⛔ 模组/皮肤 未经授权 禁止搬运 ⛔</div>' +
+          '<div style="margin-top:22px;font-size:clamp(15px,3vw,22px);line-height:1.9;max-width:760px;">' +
+          '<b>本模组（代码、模型、皮肤、贴图、音效、材质包）禁止搬运、镜像、转载、拆包复用。</b><br>' +
+          '<span style="color:#ffcc33;">未经许可搬运并获利的，可能构成侵犯著作权，情节严重的依法追究刑事责任。</span><br>' +
+          '官方地址：<b style="color:#66ccff;">https://opusmc.chenan.eu.cc/</b></div>';
+        (doc.body || doc.documentElement).appendChild(d);
+      }
+      return;
+    }
+  } catch (e) { }
   if (!S.OpusMC || !S.OpusMC.code) return;
   S.OpusMC.code('annoyingvillagers', function (api) {
     if (typeof ITEMS === 'undefined' || typeof BLOCKS === 'undefined') return;
