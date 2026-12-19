@@ -575,10 +575,80 @@
     };
     var AV_NPC_DROPS = { swordsman: ['hv_demoniac_voltage_reaver'], aegis: ['hv_ender_aegis'], glaive: ['hv_ender_glaive'], reaper: ['hv_ender_slayer_scythe'], sledge: ['hv_obsidian_sledgehammer'], null: ['hv_null_weapon'], herobrine: ['hv_demoniac_voltage_reaver', 'hv_herobrine_ender_eye'], shadow: ['hv_shadow_obsidian_sword'], clone: ['hv_null_sword'], infected: ['av_diamond_longsword'] };
     var AvNpc = null;
+    var AV_SKINS = {};
+    function avLoadSkin(id) {
+      if (AV_SKINS[id]) return AV_SKINS[id];
+      var im = new Image(); im.src = api.assetUrl('skins/' + id + '.png');
+      return (AV_SKINS[id] = { img: im, key: 'av_npc_skin_' + id });
+    }
+    function avSkinTex(r, id) {
+      var s = AV_SKINS[id] || avLoadSkin(id);
+      if (!s || !s.img.complete || !s.img.naturalWidth || !r || !r.entityTex || !r.tex2D) return 'steve';
+      try { if (!r.entityTex[s.key]) r.entityTex[s.key] = r.tex2D(s.img, false); return r.entityTex[s.key] ? s.key : 'steve'; } catch (e) { return 'steve'; }
+    }
     function initNpcSystem() {
       if (typeof Mob === 'undefined' || typeof MOB_TYPES === 'undefined' || !MOB_TYPES) return;
       if (!MOB_TYPES.av_npc) MOB_TYPES.av_npc = { cn: 'Herobrine 战士', hp: 140, w: 0.6, h: 1.95, speed: 0.26, model: 'steve', hostile: true, attack: 9, drops: [], scale: 0.9375 };
       if (typeof MOB_TYPES.av_npc_villager === 'undefined') MOB_TYPES.av_npc_villager = { cn: '战斗村民', hp: 60, w: 0.6, h: 1.95, speed: 0.28, model: 'steve', hostile: true, attack: 5, drops: [], scale: 0.9375 };
+      // Herobrine 本体 15 种能力（对照 Java HerobrineEntity.performAbility 的 0~14 顺序）
+      function avObsidianAt(g, x, y, z) { try { return avPlaceObsidian(g, x, y, z); } catch (e) { return false; } }
+      function avGodAbility(g, self, ab, target) {
+        var p = target.pos, px = p[0], py = p[1], pz = p[2];
+        var C = COL.crimson || [255, 70, 90], V = COL.violet || [190, 120, 255], K = COL.dark || [20, 20, 26];
+        var hurtP = function (d, k) { try { target.hurt(d, { type: 'mob', attacker: self, knockFrom: k ? self.pos : undefined }); } catch (e) { } };
+        var col = function (x, y, z) { return g.world ? false : false; };
+        switch (ab) {
+          case 0: { // 黑曜石立方困住目标
+            for (var dx = -1; dx <= 1; dx++) for (var dz = -1; dz <= 1; dz++) for (var dy = 0; dy <= 2; dy++) if (!(dx === 0 && dz === 0 && dy < 2)) avObsidianAt(g, px + dx, py + dy, pz + dz);
+            burst(g, px, py + 1, pz, C, 24, 0.3, 'poof'); vfx({ type: 'flash', col: C, dur: 400, a: 0.35 }); sndAv('ground_slam1.ogg', 0.8); break; }
+          case 1: { // 陨石雨
+            for (var i = 0; i < 10; i++) { var a = Math.random() * 6.283, r = Math.random() * 5; var mx = px + Math.cos(a) * r, mz = pz + Math.sin(a) * r; burst(g, mx, py + 4 + Math.random() * 3, mz, [255, 130, 40], 18, 0.4, 'flame'); burst(g, mx, py + 0.3, mz, [255, 90, 30], 16, 0.35, 'explosion'); }
+            hurtP(8); vfx({ type: 'flash', col: [255, 120, 40], dur: 600, a: 0.45 }); sndAv('ground_slam1.ogg', 0.9); break; }
+          case 2: { // 黑曜石十字架
+            for (var d = -2; d <= 2; d++) { avObsidianAt(g, px + d, py, pz); avObsidianAt(g, px, py + d, pz); }
+            burst(g, px, py + 1, pz, V, 26, 0.3, 'portal'); sndAv('ob_place1.ogg', 0.8); break; }
+          case 3: { // 近身锁喉
+            if (Math.hypot(self.pos[0] - px, self.pos[2] - pz) < 6) { hurtP(14, true); try { target.vel[1] = 0.25; } catch (e) { } vfx({ type: 'slash', col: C, dur: 300 }); sndAv('heavy_hit.ogg', 0.9); }
+            break; }
+          case 4: { // 瞬移到玩家身后 + 黑曜石
+            var yaw = target.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+            self.pos[0] = px - fx * 2.5; self.pos[1] = py; self.pos[2] = pz - fz * 2.5;
+            try { self.savePrev && self.savePrev(); } catch (e) { }
+            avObsidianAt(g, px, py, pz); avObsidianAt(g, px, py + 1, pz);
+            burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], K, 22, 0.3, 'poof'); sndAv('teleport.ogg', 0.8); break; }
+          case 5: { // 黑曜石柱群
+            for (var j = 0; j < 6; j++) { var a2 = j * 1.047, r2 = 2 + (j % 2) * 2; var sx = px + Math.cos(a2) * r2, sz = pz + Math.sin(a2) * r2;
+              for (var y2 = 0; y2 < 6; y2++) avObsidianAt(g, sx, py + y2, sz); }
+            burst(g, px, py + 1, pz, V, 30, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.8); break; }
+          case 6: { // 暗影黑曜石十字
+            for (var d2 = -3; d2 <= 3; d2++) { avObsidianAt(g, px + d2, py, pz); avObsidianAt(g, px, py + 1, pz + d2); }
+            burst(g, px, py + 1, pz, K, 30, 0.35, 'portal'); sndAv('ob_place2.ogg', 0.85); break; }
+          case 7: case 14: { // 黑曜石连射
+            for (var k = 0; k < 5; k++) { burst(g, self.pos[0], self.pos[1] + 1.4, self.pos[2], K, 8, 0.2, 'poof'); hurtP(3); }
+            vfx({ type: 'flash', col: K, dur: 420, a: 0.3 }); sndAv('heavy_hit.ogg', 0.8); break; }
+          case 8: { // 万剑齐发
+            for (var w = 0; w < 6; w++) { burst(g, px, py + 1 + Math.random(), pz, [200, 220, 255], 10, 0.25, 'critical'); hurtP(3); }
+            vfx({ type: 'slash', col: [200, 220, 255], dur: 380 }); sndAv('heavy_hit.ogg', 0.9); break; }
+          case 9: { // 黑洞吸引
+            var dx = self.pos[0] - px, dz = self.pos[2] - pz, dl = Math.hypot(dx, dz) || 1;
+            try { target.vel[0] += dx / dl * 0.55; target.vel[2] += dz / dl * 0.55; target.vel[1] += 0.12; } catch (e) { }
+            for (var q = 0; q < 12; q++) burst(g, px + (Math.random() - 0.5) * 4, py + 1 + Math.random() * 2, pz + (Math.random() - 0.5) * 4, K, 6, 0.15, 'portal');
+            hurtP(5); vfx({ type: 'flash', col: [20, 10, 40], dur: 700, a: 0.5 }); sndAv('teleport.ogg', 0.9); break; }
+          case 10: { // 召唤分身
+            var cnt = 0; for (var z = 0; z < g.entities.length; z++) if (g.entities[z] && g.entities[z].isAvNpc && g.entities[z].npcId === 'clone') cnt++;
+            if (cnt < 6) for (var c = 0; c < 2; c++) { try { spawnAvNpc(g, 'clone', self.pos[0] + (Math.random() - 0.5) * 3, self.pos[1], self.pos[2] + (Math.random() - 0.5) * 3); } catch (e) { } }
+            burst(g, self.pos[0], self.pos[1] + 1, self.pos[2], V, 26, 0.3, 'portal'); sndAv('teleport.ogg', 0.8); break; }
+          case 11: { // 践踏
+            if (Math.hypot(self.pos[0] - px, self.pos[2] - pz) < 7) { hurtP(10, true); try { target.vel[1] = 0.6; } catch (e) { } }
+            burst(g, self.pos[0], self.pos[1] + 0.3, self.pos[2], [120, 120, 130], 36, 0.4, 'poof'); vfx({ type: 'crack', col: [120, 120, 130], dur: 800 }); sndAv('ground_slam1.ogg', 1.0); break; }
+          case 12: case 13: { // 黑曜石尖刺
+            var rad = ab === 12 ? 2.5 : 4.5;
+            for (var s2 = 0; s2 < 8; s2++) { var a3 = s2 * 0.785, sx2 = px + Math.cos(a3) * rad, sz2 = pz + Math.sin(a3) * rad;
+              for (var h2 = 0; h2 < (ab === 12 ? 2 : 3); h2++) avObsidianAt(g, sx2, py + h2, sz2); }
+            if (Math.hypot(self.pos[0] - px, self.pos[2] - pz) < rad + 2) hurtP(ab === 12 ? 6 : 9, true);
+            burst(g, px, py + 0.5, pz, V, 24, 0.3, 'poof'); sndAv('ground_slam1.ogg', 0.9); break; }
+        }
+      }
       class AvNpcCls extends Mob {
         constructor(g, npcId, x, y, z) {
           var isVillager = npcId === 'villager';
@@ -591,7 +661,10 @@
           this.w = 0.6; this.h = 1.95; this.persistent = true;
           this.heldId = (typeof ITEM_KEY !== 'undefined' && ITEM_KEY[D.weapon] !== undefined) ? ITEM_KEY[D.weapon] : null;
           this.avStyle = D.style; this.avCombo = 0; this.avIdx = 0; this.swingT = 0; this.swingDur = 6;
-          this.attackCd = 10; this.pitch = 0; this.headYaw = 0;
+          this.attackCd = 10; this.pitch = 0; this.headYaw = 0; this.castCd = 70; this.castIdx = 0;
+          var sid = isVillager ? 'villager' : npcId; if (!AV_SKINS[sid] && sid === 'villager') sid = 'villager'; if (!AV_SKINS[sid] && !AV_SKINS.steve) avLoadSkin('steve'); avLoadSkin(sid);
+          this.avSkinId = sid;
+          this.skin = (function (self) { return function (r) { return avSkinTex(r, self.avSkinId); }; })(this);
           this.isAvNpc = true;
         }
         pose(a) {
@@ -630,6 +703,19 @@
             }
           } catch (e) { }
           super.tick();
+          // Herobrine 本体每 6 秒轮流释放 Java 的 15 种神之能力
+          try {
+            if (this.npcId === 'herobrine') {
+              if (this.castCd > 0) this.castCd--;
+              var pt = this.game.player;
+              if (this.castCd <= 0 && pt && this._target === pt && pt.deathTime === 0 && Math.hypot(pt.pos[0] - this.pos[0], pt.pos[2] - this.pos[2]) < 26) {
+                this.castCd = 120;
+                avGodAbility(this.game, this, this.castIdx % 15, pt);
+                this.castIdx = (this.castIdx + 1) % 15;
+                this.swingT = 8; this.swingDur = 8;
+              }
+            }
+          } catch (e) { }
           if (this.swingT > 0 && prev <= 0) {
             // 新一次攻击：按 Java RigCombatStyle 的五段连击推进
             var st = ANIM.STYLES[this.avStyle];
