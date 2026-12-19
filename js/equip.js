@@ -784,9 +784,9 @@ Game.prototype.heldAttach = function (e, model, main, off, lt, env) {
   // av_rig（烦人的村民分段骨架）：手持物挂到前臂末端（对应 Java ModelRig 的 right_tool / left_tool）
   const seg = model === 'av_rig';
   if (scoping(main, false)) out.head = (hm) => this.drawSpyglassAtEye(hm, main, false, lt, env);
-  else if (main && pivot(seg ? 'rhand' : 'rarm') !== null) { const k = seg ? 'rhand' : 'rarm'; out[k] = (am) => { if (seg && e.avToolRot) { M4.rotX(am, e.avToolRot[0] || 0); M4.rotY(am, e.avToolRot[0] * 0.3 || 0); } this.drawHeldItem(am, main, false, lt, env, e, seg ? 0 : -(pivot('rarm') - 5) / 16); }; }
+  else if (main && pivot(seg ? 'rhand' : 'rarm') !== null) { const k = seg ? 'rhand' : 'rarm'; out[k] = (am) => { if (seg && e.avToolRot) { var tr = e.avToolRot[0] || [0,0,0]; M4.rotX(am, tr[0] || 0); M4.rotY(am, tr[1] || 0); M4.rotZ(am, tr[2] || 0); } this.drawHeldItem(am, main, false, lt, env, e, seg ? 0 : -(pivot('rarm') - 5) / 16); }; }
   if (scoping(off, true)) out.head = (hm) => this.drawSpyglassAtEye(hm, off, true, lt, env);
-  else if (off && pivot(seg ? 'lhand' : 'larm') !== null) { const k = seg ? 'lhand' : 'larm'; out[k] = (am) => { if (seg && e.avToolRot) { M4.rotX(am, e.avToolRot[1] || 0); M4.rotY(am, -e.avToolRot[1] * 0.3 || 0); } this.drawHeldItem(am, off, true, lt, env, e, seg ? 0 : (pivot('larm') - 5) / 16); }; }
+  else if (off && pivot(seg ? 'lhand' : 'larm') !== null) { const k = seg ? 'lhand' : 'larm'; out[k] = (am) => { if (seg && e.avToolRot) { var tl = e.avToolRot[1] || [0,0,0]; M4.rotX(am, tl[0] || 0); M4.rotY(am, tl[1] || 0); M4.rotZ(am, tl[2] || 0); } this.drawHeldItem(am, off, true, lt, env, e, seg ? 0 : (pivot('larm') - 5) / 16); }; }
   return out;
 };
 // vanilla ItemInHandLayer.renderArmWithSpyglass: from the head (back in vanilla's space), the hat position

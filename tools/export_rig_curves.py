@@ -21,20 +21,22 @@ for style,folder in MAP.items():
     if not atk: continue
     rows=[]
     for k in atk:
-        dur,chans=defs[k]; N=10; arr=[[0]*N for _ in BONES]
+        dur,chans=defs[k]; N=21; arr=[]
         for bi,b in enumerate(BONES):
             kfs=chans.get(b)
-            if not kfs: continue
-            for j in range(N):
-                t=dur*j/(N-1)
-                if t<=kfs[0][0]: v=kfs[0]
-                elif t>=kfs[-1][0]: v=kfs[-1]
-                else:
-                    v=kfs[-1]
-                    for a,bb in zip(kfs,kfs[1:]):
-                        if a[0]<=t<=bb[0]:
-                            u=(t-a[0])/max(1e-6,bb[0]-a[0]); v=tuple(a[q]+(bb[q]-a[q])*u for q in range(4)); break
-                arr[bi][j]=round(v[1],1)
+            ax=[[0]*N for _ in range(3)]
+            if kfs:
+                for j in range(N):
+                    t=dur*j/(N-1)
+                    if t<=kfs[0][0]: v=kfs[0]
+                    elif t>=kfs[-1][0]: v=kfs[-1]
+                    else:
+                        v=kfs[-1]
+                        for a,bb in zip(kfs,kfs[1:]):
+                            if a[0]<=t<=bb[0]:
+                                u=(t-a[0])/max(1e-6,bb[0]-a[0]); v=tuple(a[q]+(bb[q]-a[q])*u for q in range(4)); break
+                    for q in range(3): ax[q][j]=round(v[1+q],1)
+            arr.extend(ax)
         rows.append([round(dur,2)]+arr)
     out[style]=rows
 json.dump(out,open('tools/rig_curves.json','w'),separators=(',',':'))
